@@ -1,0 +1,9 @@
+-- Copies to Storyteller (docs/cross-server-copy-storyteller-plan.md): which source a copy goes
+-- to ('library' is Parrot Cloud, as every row so far), which server entry, the authors for the
+-- metadata after an audio upload, and the tus upload to resume.
+ALTER TABLE copy_job ADD COLUMN target_source TEXT NOT NULL DEFAULT 'library';
+ALTER TABLE copy_job ADD COLUMN target_server_id TEXT;
+ALTER TABLE copy_job ADD COLUMN authors TEXT;
+ALTER TABLE copy_job ADD COLUMN upload_url TEXT;
+ALTER TABLE copy_job ADD COLUMN uploaded_bytes INTEGER;
+ALTER TABLE copy_job ADD COLUMN uploaded_files INTEGER NOT NULL DEFAULT 0;

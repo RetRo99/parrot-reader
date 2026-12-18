@@ -1,0 +1,41 @@
+-- R6 override sync: book_override is keyed by the book's portable copy key instead of this
+-- device's server entry id, and remembers Parrot Cloud's revision (NULL: not sent yet).
+-- Library and Parrot Cloud books ('local', 'parrot-cloud') become library:<id>; server books take
+-- their source from the cached book (or another cached book of the same entry). Two entries for
+-- one server give one key: the later edit is kept. A row whose source is unknown keeps a
+-- device-only key ('device:<server_id>:<uuid>') that never syncs, so no edit is lost.
+CREATE TABLE book_override_new (
+    copy_key TEXT NOT NULL PRIMARY KEY,
+    title TEXT,
+    authors TEXT,
+    series_name TEXT,
+    series_number TEXT,
+    description TEXT,
+    cover BLOB,
+    cover_type TEXT,
+    updated_at INTEGER NOT NULL,
+    synced_revision INTEGER
+);
+
+INSERT OR REPLACE INTO book_override_new(copy_key, title, authors, series_name, series_number,
+    description, cover, cover_type, updated_at)
+SELECT
+    CASE
+        WHEN o.server_id IN ('local', 'parrot-cloud') THEN 'library:' || o.book_uuid
+        ELSE CASE coalesce(
+            (SELECT b.server_type FROM books b WHERE b.server_id = o.server_id AND b.uuid = o.book_uuid),
+            (SELECT b.server_type FROM books b WHERE b.server_id = o.server_id AND b.server_type IS NOT NULL LIMIT 1)
+        )
+            WHEN 'storyteller' THEN 'storyteller:' || o.book_uuid
+            WHEN 'audiobookshelf' THEN 'audiobookshelf:' || o.book_uuid
+            WHEN 'local' THEN 'library:' || o.book_uuid
+            WHEN 'parrot-cloud' THEN 'library:' || o.book_uuid
+            ELSE 'device:' || o.server_id || ':' || o.book_uuid
+        END
+    END,
+    o.title, o.authors, o.series_name, o.series_number, o.description, o.cover, o.cover_type, o.updated_at
+FROM book_override o
+ORDER BY o.updated_at;
+
+DROP TABLE book_override;
+ALTER TABLE book_override_new RENAME TO book_override;

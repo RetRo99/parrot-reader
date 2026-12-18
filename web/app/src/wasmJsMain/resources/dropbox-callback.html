@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Parrot</title>
+<style>body { font: 16px system-ui, sans-serif; margin: 2rem; color: #222; background: #fff; } @media (prefers-color-scheme: dark) { body { color: #eee; background: #121212; } }</style>
+</head>
+<body>
+<p id="note">Going back to Parrot…</p>
+<script>
+// Dropbox sends the browser back here with ?code&state (or ?error) after "Allow" (cloud-config.js names
+// this page as the return address). The Parrot tab that started the sign-in listens on this channel
+// (Main.kt; same origin only) and finishes it. The code leaves the address bar at once.
+(() => {
+    const address = location.href;
+    history.replaceState(null, "", location.pathname);
+    const channel = new BroadcastChannel("parrot-dropbox");
+    channel.postMessage(address);
+    setTimeout(() => {
+        channel.close();
+        window.close();
+        // Still open: this tab was not opened by Parrot, or the browser keeps it.
+        document.getElementById("note").textContent = "You can close this tab and go back to Parrot.";
+    }, 200);
+})();
+</script>
+</body>
+</html>

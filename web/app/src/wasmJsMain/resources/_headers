@@ -1,0 +1,33 @@
+# Cloudflare Pages, https://parrotapp.dev (docs/web-launch-report.txt, HOST SETTINGS; checked by
+# web/tools/launch-check.mjs). Every rule a path matches applies, in this order; a header set
+# twice is joined with a comma, so a later rule first takes the earlier value off ("! Name").
+# Cross-origin isolation, so onnxruntime-web can run Kokoro on several threads (SharedArrayBuffer;
+# docs/web-tts-threads-plan.md). Chrome 137+ takes the first; Firefox (no Document-Isolation-Policy)
+# takes the pair; Safari has neither and stays on one thread. Same values in web/tools/serve.mjs ISOLATION.
+/*
+  Cache-Control: no-cache
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  Document-Isolation-Policy: isolate-and-credentialless
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: credentialless
+
+# The app's two .wasm files are named by their content: a new build has new names.
+/*.wasm
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# onnxruntime-web sits in a folder named by its version (ort-1.30.0/): a new version is a new folder (one splat per rule: add its rule then).
+/ort-1.30.0/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# The MOBI worker's files keep their names from build to build.
+/mobi-worker/*
+  ! Cache-Control
+  Cache-Control: no-cache
+
+# sql.js's file keeps its name from build to build.
+/sql-wasm.wasm
+  ! Cache-Control
+  Cache-Control: no-cache

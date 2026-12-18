@@ -1,0 +1,35 @@
+-- ============================================
+-- LIBRARY AUDIO TRACKS (a library audiobook's files on this device)
+-- ============================================
+-- One row per track of a library book's audiobook, in play order. The folder is the book's
+-- device_files row (media type 'audiobook'); file_name is the name inside it ('0001.mp3').
+-- Device-only: rows go with that device_files row.
+
+CREATE TABLE IF NOT EXISTS library_audio_tracks (
+    library_book_id TEXT NOT NULL,
+    track_index INTEGER NOT NULL,      -- 0-based play order
+    file_name TEXT NOT NULL,           -- '0001.mp3'
+    size_bytes INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,        -- SHA-256 of the track
+    duration_ms INTEGER,               -- NULL until measured
+    PRIMARY KEY (library_book_id, track_index)
+);
+
+insertTrack:
+INSERT OR REPLACE INTO library_audio_tracks(library_book_id, track_index, file_name, size_bytes, content_hash, duration_ms)
+VALUES (?, ?, ?, ?, ?, ?);
+
+getTracksForBook:
+SELECT * FROM library_audio_tracks WHERE library_book_id = ? ORDER BY track_index ASC;
+
+observeAllTracks:
+SELECT * FROM library_audio_tracks ORDER BY library_book_id ASC, track_index ASC;
+
+setTrackDuration:
+UPDATE library_audio_tracks SET duration_ms = ? WHERE library_book_id = ? AND track_index = ?;
+
+deleteTracksForBook:
+DELETE FROM library_audio_tracks WHERE library_book_id = ?;
+
+moveTracks:
+UPDATE library_audio_tracks SET library_book_id = ? WHERE library_book_id = ?;

@@ -1,0 +1,16 @@
+-- Highlights already sent to Readwise from this profile, on this device only (design/READWISE_DESIGN.md).
+-- Kept on disconnect, so reconnecting the same account sends nothing twice.
+CREATE TABLE IF NOT EXISTS readwise_sent (
+    highlight_id TEXT NOT NULL PRIMARY KEY,
+    book_key TEXT NOT NULL,
+    sent_at INTEGER NOT NULL
+);
+
+insertSent:
+INSERT OR IGNORE INTO readwise_sent(highlight_id, book_key, sent_at) VALUES (?, ?, ?);
+
+selectSent:
+SELECT highlight_id, book_key FROM readwise_sent;
+
+moveSentToBook:
+UPDATE readwise_sent SET book_key = :intoKey WHERE book_key = :fromKey;

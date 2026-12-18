@@ -1,0 +1,62 @@
+PARROT CONNECTOR: STORE LISTING (Chrome Web Store, Microsoft Edge Add-ons; Brave uses the Chrome
+Web Store). Version 0.1.0. Package: build/connector/parrot-connector-0.1.0.zip, made by
+node web/connector/build.mjs. Draft for the owner; nothing has been submitted.
+
+NAME
+Parrot Connector
+
+SHORT DESCRIPTION (Chrome: at most 132 characters)
+Lets the Parrot web app reach the book servers you approve, such as your own Storyteller or Audiobookshelf.
+
+CATEGORY
+Productivity (Chrome: "Tools" is the alternative)
+
+LONG DESCRIPTION
+Parrot is a reading app. On a phone it talks to your own book server directly. In a browser it
+cannot: browsers do not let a web page read answers from another server unless that server
+allows it, and home servers such as Storyteller and Audiobookshelf do not. Parrot Connector
+fills that gap for the Parrot web app only.
+
+What it does
+- When you add a server in the Parrot web app, Parrot Connector asks you, in its own window,
+  whether Parrot may reach that one server. Your browser then asks you to confirm.
+- After that, the Parrot web app can sign in to that server and load your book list, covers and
+  books through the extension.
+- It works with servers at home (http://192.168.1.20:8001, http://nas.home:8001) as well as
+  servers on the internet.
+
+What it does not do
+- It works only for the Parrot web app. No other website can use it.
+- It reaches only the servers you approved, one address at a time.
+- It never sends your browser's cookies, and it does not read or change the pages you visit.
+- It collects nothing and sends nothing to us or anyone else. It has no analytics.
+
+You can see and remove approved servers at any time in the extension's options.
+
+SINGLE PURPOSE (Chrome asks for one sentence)
+Let the Parrot web app send requests to book servers the user has approved, which the browser
+would otherwise block.
+
+SCREENSHOTS (1280x800, in images/; made 2026-10-16 from the development build in headless Brave
+with the harness in web/connector/checks/, Day theme)
+1. images/1-approval.png: the approval window, "Let Parrot reach this server?", for
+   https://www.gutenberg.org from the Parrot page, over the web app's download page. A composite:
+   the window and the page are real captures, placed together, and the page origin shown is the
+   release address https://parrotapp.dev.
+2. images/2-options.png: the options page with two approved servers (a home Storyteller at
+   http://nas.home:8796 and https://www.gutenberg.org), with a heading above it.
+3. images/3-library.png: the Parrot web app's library, six public-domain books loaded from a
+   Storyteller server through the extension.
+The same three serve Edge Add-ons and addons.mozilla.org.
+
+ICONS
+icons/icon-128.png (store icon), from web/app/src/wasmJsMain/resources/icons/icon-512.png.
+Small promo tile (Chrome Web Store, 440x280): images/promo-tile-440x280.png, the same icon with
+the name and "Your own book servers, in the Parrot web app."
+
+WEBSITE, SUPPORT, PRIVACY POLICY URL
+Website https://parrot.lunariastudios.dev (the landing site; the web app itself is
+https://parrotapp.dev), support rok@parrotapp.dev, privacy policy
+https://parrot.lunariastudios.dev/connector-privacy (the landing site's page
+website/src/pages/connector-privacy.astro, made from privacy.txt; live once the landing site
+deploys again, see docs/connector-store-prep-report.txt).

@@ -1,0 +1,2 @@
+-- The reader's Readium position count per copy, so the book page shows the same page count as the reader. Local only.
+ALTER TABLE book_length ADD COLUMN positions INTEGER;

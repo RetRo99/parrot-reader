@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="tts_voice_preparation_channel_name" tools:ignore="MissingTranslation">Neural voice preparation</string>
+    <string name="tts_voice_preparation_channel_description" tools:ignore="MissingTranslation">Shows neural voice pack preparation progress</string>
+    <string name="tts_voice_preparation_notification_title" tools:ignore="MissingTranslation">Preparing neural voices</string>
+    <string name="tts_voice_preparation_notification_downloading" tools:ignore="MissingTranslation">Downloading %1$d%% · %2$d of %3$d MB</string>
+    <string name="tts_voice_preparation_notification_downloading_unknown" tools:ignore="MissingTranslation">Downloading · %1$d MB received</string>
+    <string name="tts_voice_preparation_notification_preparing" tools:ignore="MissingTranslation">Preparing %1$d%% · %2$d of %3$d MB</string>
+    <string name="tts_voice_preparation_notification_finalizing" tools:ignore="MissingTranslation">Finishing neural voice setup…</string>
+    <string name="tts_voice_preparation_notification_cancel" tools:ignore="MissingTranslation">Cancel</string>
+    <string name="tts_chapter_preparation_channel_name" tools:ignore="MissingTranslation">Chapter audio preparation</string>
+    <string name="tts_chapter_preparation_channel_description" tools:ignore="MissingTranslation">Shows the progress of preparing a chapter for instant listening</string>
+    <!-- The public version, which a locked screen shows: it never names a book or a
+         chapter. The private one below is the design's. -->
+    <string name="tts_chapter_preparation_notification_title" tools:ignore="MissingTranslation">Preparing chapter audio</string>
+    <string name="tts_chapter_preparation_notification_title_private" tools:ignore="MissingTranslation">Preparing %1$s</string>
+    <!-- Phase B: the queue behind the chapter being prepared. A count names nobody, so it
+         is in the public version too. -->
+    <string name="tts_chapter_preparation_notification_title_queue" tools:ignore="MissingTranslation">Preparing chapter audio · %1$d more in the queue</string>
+    <string name="tts_chapter_preparation_notification_title_private_queue" tools:ignore="MissingTranslation">Preparing %1$s · %2$d more in the queue</string>
+    <string name="tts_chapter_preparation_notification_stop" tools:ignore="MissingTranslation">Stop</string>
+    <string name="tts_chapter_preparation_notification_open_queue" tools:ignore="MissingTranslation">Open queue</string>
+    <string name="tts_chapter_preparation_notification_ready_to" tools:ignore="MissingTranslation">Ready up to audio part %1$d of %2$d</string>
+    <string name="tts_chapter_preparation_notification_ready_to_left" tools:ignore="MissingTranslation">Ready up to audio part %1$d of %2$d · about %3$d min left</string>
+    <string name="tts_chapter_preparation_notification_ready_to_left_hours" tools:ignore="MissingTranslation">Ready up to audio part %1$d of %2$d · about %3$d h %4$d min left</string>
+    <string name="tts_chapter_preparation_notification_ready_to_left_short" tools:ignore="MissingTranslation">Ready up to audio part %1$d of %2$d · under a minute left</string>
+    <string name="tts_chapter_preparation_notification_part_ready" tools:ignore="MissingTranslation">Ready: audio part %1$d of %2$d</string>
+    <string name="tts_chapter_preparation_notification_part_ready_left" tools:ignore="MissingTranslation">Ready: audio part %1$d of %2$d · about %3$d min left</string>
+    <string name="tts_chapter_preparation_notification_part_ready_left_hours" tools:ignore="MissingTranslation">Ready: audio part %1$d of %2$d · about %3$d h %4$d min left</string>
+    <string name="tts_chapter_preparation_notification_part_ready_left_short" tools:ignore="MissingTranslation">Ready: audio part %1$d of %2$d · under a minute left</string>
+    <string name="tts_chapter_preparation_notification_parts_ready" tools:ignore="MissingTranslation">Ready: audio parts %1$d–%2$d of %3$d</string>
+    <string name="tts_chapter_preparation_notification_parts_ready_left" tools:ignore="MissingTranslation">Ready: audio parts %1$d–%2$d of %3$d · about %4$d min left</string>
+    <string name="tts_chapter_preparation_notification_parts_ready_left_hours" tools:ignore="MissingTranslation">Ready: audio parts %1$d–%2$d of %3$d · about %4$d h %5$d min left</string>
+    <string name="tts_chapter_preparation_notification_parts_ready_left_short" tools:ignore="MissingTranslation">Ready: audio parts %1$d–%2$d of %3$d · under a minute left</string>
+    <string name="tts_chapter_preparation_notification_starting_at" tools:ignore="MissingTranslation">Starting at audio part %1$d of %2$d</string>
+    <string name="tts_chapter_preparation_notification_filling" tools:ignore="MissingTranslation">Filling in the beginning · %1$d of %2$d audio parts</string>
+    <string name="tts_chapter_preparation_notification_slowed" tools:ignore="MissingTranslation">Slower while reading aloud</string>
+    <string name="tts_chapter_preparation_notification_cancelling" tools:ignore="MissingTranslation">Stopping…</string>
+    <string name="tts_chapter_preparation_done_title" tools:ignore="MissingTranslation">Chapter audio ready</string>
+    <string name="tts_chapter_preparation_done_title_private" tools:ignore="MissingTranslation">%1$s is ready to listen to without pauses</string>
+    <string name="tts_chapter_preparation_notification_cancel" tools:ignore="MissingTranslation">Cancel</string>
+    <!-- Same words as reader_tts_chapter_range(_more) in composeResources: a chapter name made from a file's Contents entries. -->
+    <string name="tts_chapter_name_range" tools:ignore="MissingTranslation">%1$s – %2$s</string>
+    <string name="tts_chapter_name_range_more" tools:ignore="MissingTranslation">%1$s and %2$s more</string>
+    <string name="tts_chapter_export_channel_name" tools:ignore="MissingTranslation">Chapter audio export</string>
+    <string name="tts_chapter_export_notification_title" tools:ignore="MissingTranslation">Exporting chapter audio</string>
+    <string name="tts_chapter_export_notification_progress" tools:ignore="MissingTranslation">%1$d of %2$d audio parts</string>
+    <string name="tts_chapter_export_notification_cancel" tools:ignore="MissingTranslation">Cancel</string>
+</resources>

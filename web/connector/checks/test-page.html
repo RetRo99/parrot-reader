@@ -1,0 +1,6 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Parrot Connector test page</title>
+<p>Test page of the Parrot Connector checks: loads client.js (globalThis.connector); the checks run from here over DevTools.</p>
+<script type="module">import { relayRuntime } from "/connector.mjs"; if (!globalThis.chrome?.runtime?.connect) globalThis.relayRuntime = relayRuntime(window);</script>
+<script src="/client.js"></script>

@@ -1,0 +1,59 @@
+PARROT CONNECTOR FOR FIREFOX: addons.mozilla.org (AMO) LISTING AND REVIEWER NOTES
+Version 0.1.0. Package: build/connector/parrot-connector-firefox-0.1.0.zip, made by
+node web/connector/build.mjs (build/connector/firefox-release). Draft for the owner; nothing has
+been submitted. The name, description, category, privacy text and screenshots are the same as
+for Chrome (listing.txt, privacy.txt); only what AMO asks differently is here.
+
+ADD-ON ID
+parrot-connector@parrotapp.dev (browser_specific_settings.gecko.id; fixed, so an update keeps
+the user's approvals). Firefox 128 or later (optional_host_permissions). Desktop only.
+
+SUMMARY (AMO: at most 250 characters)
+Lets the Parrot web app reach the book servers you approve, such as your own Storyteller or
+Audiobookshelf at home. Works only for the Parrot web app; never sends your cookies.
+
+DATA COLLECTION (AMO form, and the manifest's data_collection_permissions)
+None. The extension collects and transmits nothing to the developer or anyone else.
+
+SOURCE CODE (AMO asks whether the package is made from code a reviewer cannot read)
+No separate source upload is needed: every file in the package is the plain, unminified source
+from web/connector/ in the Parrot repository. build.mjs only writes manifest.json and copies the
+files; there is no bundler, transpiler or minifier.
+
+PERMISSIONS AND WHY (Firefox's manifest differs from Chromium's)
+optional_host_permissions "http://*/*", "https://*/*"
+  Requested for one server at a time, only after the user clicks Allow in the extension's own
+  approval window; Firefox then shows its own prompt. In Firefox a host permission covers every
+  port of that host (Firefox match patterns cannot name a port), so the extension also keeps the
+  exact approved addresses (scheme, host and port) and refuses any other port of the same host.
+storage
+  That list of exact approved addresses. Nothing else is stored.
+content_scripts: relay.js on https://parrotapp.dev/* only
+  Firefox has no externally_connectable, so a small content script on the Parrot web app's page
+  carries the page's requests to the extension and the answers back (window.postMessage). It
+  accepts messages only from that page's own window (not from frames or other windows), reads
+  nothing on the page, and runs on no other site.
+content_security_policy.extension_pages "script-src 'self'"
+  Firefox's default adds upgrade-insecure-requests, which would turn every request to a home
+  server at http://192.168.x.x or http://nas.home into https and break it. The extension's
+  pages still load only their own scripts.
+Not used: tabs, cookies, webRequest, declarativeNetRequest, scripting, remote code.
+
+REVIEWER NOTES (to paste)
+Parrot Connector is the companion of the Parrot web app (https://parrotapp.dev), a reading app.
+Users host their own book servers (for example Storyteller on a home NAS); a web page cannot
+read those servers' answers (no CORS headers; mixed content for http). The extension fetches on
+behalf of the Parrot page only, only for servers the user approved one by one, with credentials
+"omit" (no cookies). To test without a server of your own, use Project Gutenberg's public catalogue (no account
+needed anywhere):
+1. Install the extension, open https://parrotapp.dev and choose "Open Parrot, no account needed".
+2. Series > Connect a server > Add server > Book catalogue (OPDS). Catalogue address:
+   https://www.gutenberg.org/ebooks.opds/ and press Add catalogue.
+3. Open Project Gutenberg > Popular, open any book and press Download (EPUB).
+4. The extension's window asks "Let Parrot reach this server?" for https://www.gutenberg.org.
+   Press Allow, then confirm the browser's own prompt. The book downloads; press Read now.
+The catalogue pages load without the extension (Gutenberg sends CORS headers for them); the
+book file itself comes from an address that does not, which is what the extension is for.
+Pressing Don't allow instead leaves the download failed and grants nothing. The approved
+server is listed, and can be removed, in the extension's options.
+Protocol: docs/web-connector-protocol.txt in the repository.

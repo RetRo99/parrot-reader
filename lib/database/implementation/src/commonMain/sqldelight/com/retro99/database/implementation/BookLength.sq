@@ -1,0 +1,52 @@
+-- Each copy's length as the reader counted it on this device, for "finished"; local only, never synced (59.sqm).
+CREATE TABLE IF NOT EXISTS book_length (
+    book_uuid TEXT NOT NULL PRIMARY KEY,
+    words INTEGER,
+    back_matter_words INTEGER NOT NULL DEFAULT 0,
+    pages INTEGER,
+    measured_at INTEGER NOT NULL,
+    positions INTEGER
+);
+
+-- The words save is these two statements (this SQLDelight dialect has no ON CONFLICT upsert). Neither reads a row
+-- and writes it back, so a positions save landing between them is never lost.
+insertLength:
+INSERT OR IGNORE INTO book_length(book_uuid, words, back_matter_words, pages, measured_at) VALUES (?, ?, ?, ?, ?);
+
+-- The reader's page count stays unless the word total changed (then the file did).
+updateLength:
+UPDATE book_length SET
+    positions = CASE WHEN words IS NULL OR words IS :words THEN positions ELSE NULL END,
+    words = :words, back_matter_words = :backMatterWords, pages = :pages, measured_at = :measuredAt
+WHERE book_uuid = :bookUuid;
+
+-- With no readable text, replace stale length data with the currently measured position count.
+replaceLengthWithPositions:
+UPDATE book_length SET words = NULL, back_matter_words = 0, pages = NULL,
+    positions = :positions, measured_at = :measuredAt
+WHERE book_uuid = :bookUuid;
+
+-- The positions save touches only the page count; a copy not counted yet gets a row with no words.
+insertPositions:
+INSERT OR IGNORE INTO book_length(book_uuid, words, back_matter_words, pages, measured_at, positions) VALUES (?, NULL, 0, NULL, ?, ?);
+
+updatePositions:
+UPDATE book_length SET positions = :positions WHERE book_uuid = :bookUuid;
+
+deleteLength:
+DELETE FROM book_length WHERE book_uuid = ?;
+
+deleteForRemovedBook:
+-- A book removed from the device that no server still has: its length goes with it.
+DELETE FROM book_length
+WHERE book_uuid = :bookUuid
+  AND book_uuid NOT IN (SELECT uuid FROM books);
+
+selectAll:
+SELECT book_uuid, words, back_matter_words, pages, measured_at, positions FROM book_length;
+
+moveToBook:
+UPDATE OR IGNORE book_length SET book_uuid = :intoId WHERE book_uuid = :fromId;
+
+deleteForBook:
+DELETE FROM book_length WHERE book_uuid = :bookId;

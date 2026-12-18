@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "kokoro-misaki",
+      "version": "v1_0-kokoro-misaki-v1_0-20261102",
+      "files": [
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261011/kokoro-LICENSE",
+          "path": "LICENSE",
+          "size": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261011/kokoro-lexicon-gb-en.txt",
+          "path": "lexicon-gb-en.txt",
+          "size": 6366635,
+          "sha256": "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261011/kokoro-lexicon-us-en.txt",
+          "path": "lexicon-us-en.txt",
+          "size": 5956885,
+          "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261102/kokoro-model-20261102.int8.onnx",
+          "path": "model.int8.onnx",
+          "size": 114202993,
+          "sha256": "75635ea3b85a32d00094dcdd61a258aba87c160f7c264c304a7b3ae9d734195e",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261011/kokoro-tokens.txt",
+          "path": "tokens.txt",
+          "size": 687,
+          "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-v1_0-20261011/kokoro-voices.bin",
+          "path": "voices.bin",
+          "size": 28200960,
+          "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-misaki-us-extra.tsv",
+          "path": "misaki-us-extra.tsv",
+          "size": 319507,
+          "sha256": "c620a1098ea065f35fc19f4767b5e470cadac9ccdb80d533467ebc6d7760aa8f",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-misaki-gb-extra.tsv",
+          "path": "misaki-gb-extra.tsv",
+          "size": 327513,
+          "sha256": "d0142bea5a9fa26ea4aff53efa7546e4d97f91ab77a8edb08139bcb29f86b288",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-cmudict.dict",
+          "path": "cmudict.dict",
+          "size": 3618488,
+          "sha256": "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-g2p_en.bin",
+          "path": "g2p_en.bin",
+          "size": 3339696,
+          "sha256": "79f71caabf1581a19c89016de8816b14e266376f08dcd32f74113a78ed516ba2",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-misaki-LICENSE",
+          "path": "misaki-LICENSE",
+          "size": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-cmudict-LICENSE",
+          "path": "cmudict-LICENSE",
+          "size": 1754,
+          "sha256": "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-kokoro-misaki-v1_0-20261016/kokoro-g2p_en-LICENSE",
+          "path": "g2p_en-LICENSE",
+          "size": 11357,
+          "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+          "extractTo": null
+        }
+      ],
+      "updateSizeBytes": 114202993
+    },
+    {
+      "id": "supertonic",
+      "version": "20260928123911-4",
+      "files": [
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-LICENSE",
+          "path": "LICENSE",
+          "size": 1070,
+          "sha256": "0dfe0d0ba84416fe3879d9a34f4909d8d0137c78d1e95834177b0414ac096fa2",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-README.md",
+          "path": "README.md",
+          "size": 19518,
+          "sha256": "a96c347945f7c8bc1673bea3525b1ac8d36fdde556e1e0a6a186052429caf863",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-duration_predictor.int8.onnx",
+          "path": "duration_predictor.int8.onnx",
+          "size": 3700147,
+          "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-text_encoder.int8.onnx",
+          "path": "text_encoder.int8.onnx",
+          "size": 36416150,
+          "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-tts.json",
+          "path": "tts.json",
+          "size": 8253,
+          "sha256": "42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-unicode_indexer.bin",
+          "path": "unicode_indexer.bin",
+          "size": 262144,
+          "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-vector_estimator.int8.onnx",
+          "path": "vector_estimator.int8.onnx",
+          "size": 78400833,
+          "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-vocoder.int8.onnx",
+          "path": "vocoder.int8.onnx",
+          "size": 25991073,
+          "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152",
+          "extractTo": null
+        },
+        {
+          "url": "https://github.com/RetRo99/tts-models/releases/download/models-20260928123911-4/supertonic-voice.bin",
+          "path": "voice.bin",
+          "size": 517168,
+          "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8",
+          "extractTo": null
+        }
+      ]
+    }
+  ]
+}

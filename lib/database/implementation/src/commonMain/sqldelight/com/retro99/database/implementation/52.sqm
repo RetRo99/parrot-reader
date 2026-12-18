@@ -1,0 +1,21 @@
+-- Copies of server books into Parrot Cloud (cross-server copy, run R1). One row per copy;
+-- it survives the app closing so the copy resumes on the next start.
+CREATE TABLE IF NOT EXISTS copy_job (
+    job_id TEXT NOT NULL PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    source_server_id TEXT NOT NULL,
+    source_file_path TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    size_bytes INTEGER,
+    local_profile_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    failure TEXT,
+    staging_path TEXT,
+    downloaded_bytes INTEGER,
+    target_key TEXT,
+    target_media_type TEXT,
+    transfer_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);

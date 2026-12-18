@@ -1,0 +1,209 @@
+-- Shelves and tags the reader makes; they sync through Parrot Cloud (50.sqm). Not the server `collections`/`tags`.
+-- remote_revision NULL: Parrot Cloud does not have the row as it is now.
+CREATE TABLE user_shelf (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    remote_revision INTEGER
+);
+
+CREATE TABLE user_shelf_book (
+    shelf_id TEXT NOT NULL,
+    book_uuid TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    remote_revision INTEGER,
+    PRIMARY KEY (shelf_id, book_uuid)
+);
+
+CREATE INDEX idx_user_shelf_book_book ON user_shelf_book(book_uuid);
+
+CREATE TABLE user_book_tag (
+    book_uuid TEXT NOT NULL,
+    tag TEXT NOT NULL COLLATE NOCASE,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    remote_revision INTEGER,
+    PRIMARY KEY (book_uuid, tag)
+);
+
+CREATE INDEX idx_user_book_tag_tag ON user_book_tag(tag);
+
+-- Smart shelves and highlight tags (58.sqm); they sync through Parrot Cloud like the rows above.
+CREATE TABLE user_smart_shelf (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    match_all INTEGER NOT NULL,
+    rules_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    remote_revision INTEGER
+);
+
+CREATE TABLE saved_item_tag (
+    saved_item_id TEXT NOT NULL,
+    tag TEXT NOT NULL COLLATE NOCASE,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    remote_revision INTEGER,
+    PRIMARY KEY (saved_item_id, tag)
+);
+
+CREATE INDEX idx_saved_item_tag_tag ON saved_item_tag(tag);
+
+getAllShelves:
+SELECT * FROM user_shelf ORDER BY position ASC, created_at ASC;
+
+insertShelf:
+INSERT INTO user_shelf(id, name, position, created_at, updated_at)
+VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM user_shelf), ?, ?);
+
+renameShelf:
+UPDATE user_shelf SET name = ?, updated_at = ?, remote_revision = NULL WHERE id = ?;
+
+setShelfPosition:
+UPDATE user_shelf SET position = :position, updated_at = :updatedAt, remote_revision = NULL
+WHERE id = :id AND position != :position;
+
+deleteShelf:
+DELETE FROM user_shelf WHERE id = ?;
+
+deleteShelfBooks:
+DELETE FROM user_shelf_book WHERE shelf_id = ?;
+
+addBookToShelf:
+INSERT OR IGNORE INTO user_shelf_book(shelf_id, book_uuid, position, added_at, updated_at)
+VALUES (:shelfId, :bookUuid, (SELECT COALESCE(MAX(position), -1) + 1 FROM user_shelf_book WHERE shelf_id = :shelfId), :addedAt, :addedAt);
+
+removeBookFromShelf:
+DELETE FROM user_shelf_book WHERE shelf_id = ? AND book_uuid = ?;
+
+setShelfBookPosition:
+UPDATE user_shelf_book SET position = :position, updated_at = :updatedAt, remote_revision = NULL
+WHERE shelf_id = :shelfId AND book_uuid = :bookUuid AND position != :position;
+
+getAllShelfBooks:
+SELECT shelf_id, book_uuid FROM user_shelf_book ORDER BY shelf_id, position ASC, added_at ASC, book_uuid ASC;
+
+-- A merged book keeps its shelves: rows already on the target are dropped, the rest move.
+mergeShelfBooks:
+UPDATE OR IGNORE user_shelf_book SET book_uuid = :intoId, remote_revision = NULL WHERE book_uuid = :fromId;
+
+deleteShelfBooksForBook:
+DELETE FROM user_shelf_book WHERE book_uuid = ?;
+
+addTag:
+INSERT OR IGNORE INTO user_book_tag(book_uuid, tag, added_at, updated_at) VALUES (:bookUuid, :tag, :addedAt, :addedAt);
+
+removeTag:
+DELETE FROM user_book_tag WHERE book_uuid = ? AND tag = ?;
+
+getAllBookTags:
+SELECT book_uuid, tag FROM user_book_tag ORDER BY tag ASC;
+
+mergeTags:
+UPDATE OR IGNORE user_book_tag SET book_uuid = :intoId, remote_revision = NULL WHERE book_uuid = :fromId;
+
+deleteTagsForBook:
+DELETE FROM user_book_tag WHERE book_uuid = ?;
+
+-- Parrot Cloud sync (WP5).
+getUnsyncedShelves:
+SELECT * FROM user_shelf WHERE remote_revision IS NULL;
+
+getUnsyncedShelfBooks:
+SELECT * FROM user_shelf_book WHERE remote_revision IS NULL;
+
+getUnsyncedTags:
+SELECT * FROM user_book_tag WHERE remote_revision IS NULL;
+
+getShelf:
+SELECT * FROM user_shelf WHERE id = ?;
+
+getShelfBook:
+SELECT * FROM user_shelf_book WHERE shelf_id = ? AND book_uuid = ?;
+
+getTag:
+SELECT * FROM user_book_tag WHERE book_uuid = ? AND tag = ?;
+
+markShelfSynced:
+UPDATE user_shelf SET remote_revision = :revision WHERE id = :id AND updated_at = :updatedAt;
+
+markShelfBookSynced:
+UPDATE user_shelf_book SET remote_revision = :revision
+WHERE shelf_id = :shelfId AND book_uuid = :bookUuid AND updated_at = :updatedAt;
+
+markTagSynced:
+UPDATE user_book_tag SET remote_revision = :revision WHERE book_uuid = :bookUuid AND tag = :tag AND updated_at = :updatedAt;
+
+putShelf:
+INSERT OR REPLACE INTO user_shelf(id, name, position, created_at, updated_at, remote_revision) VALUES (?, ?, ?, ?, ?, ?);
+
+putShelfBook:
+INSERT OR REPLACE INTO user_shelf_book(shelf_id, book_uuid, position, added_at, updated_at, remote_revision) VALUES (?, ?, ?, ?, ?, ?);
+
+putTag:
+INSERT OR REPLACE INTO user_book_tag(book_uuid, tag, added_at, updated_at, remote_revision) VALUES (?, ?, ?, ?, ?);
+
+deleteAllShelfData {
+    DELETE FROM user_shelf_book;
+    DELETE FROM user_shelf;
+    DELETE FROM user_book_tag;
+    DELETE FROM user_smart_shelf;
+    DELETE FROM saved_item_tag;
+}
+
+getAllSmartShelves:
+SELECT * FROM user_smart_shelf ORDER BY position ASC, created_at ASC;
+
+getSmartShelf:
+SELECT * FROM user_smart_shelf WHERE id = ?;
+
+insertSmartShelf:
+INSERT INTO user_smart_shelf(id, name, position, match_all, rules_json, created_at, updated_at)
+VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM user_smart_shelf), ?, ?, ?, ?);
+
+updateSmartShelf:
+UPDATE user_smart_shelf SET name = ?, match_all = ?, rules_json = ?, updated_at = ?, remote_revision = NULL WHERE id = ?;
+
+deleteSmartShelf:
+DELETE FROM user_smart_shelf WHERE id = ?;
+
+getUnsyncedSmartShelves:
+SELECT * FROM user_smart_shelf WHERE remote_revision IS NULL;
+
+markSmartShelfSynced:
+UPDATE user_smart_shelf SET remote_revision = :revision WHERE id = :id AND updated_at = :updatedAt;
+
+putSmartShelf:
+INSERT OR REPLACE INTO user_smart_shelf(id, name, position, match_all, rules_json, created_at, updated_at, remote_revision)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- In the order they were added: exports keep it.
+getAllSavedItemTags:
+SELECT saved_item_id, tag FROM saved_item_tag ORDER BY added_at ASC, rowid ASC;
+
+getSavedItemTag:
+SELECT * FROM saved_item_tag WHERE saved_item_id = ? AND tag = ?;
+
+getSavedItemTagsForItem:
+SELECT * FROM saved_item_tag WHERE saved_item_id = ?;
+
+addSavedItemTag:
+INSERT OR IGNORE INTO saved_item_tag(saved_item_id, tag, added_at, updated_at) VALUES (:itemId, :tag, :addedAt, :addedAt);
+
+removeSavedItemTag:
+DELETE FROM saved_item_tag WHERE saved_item_id = ? AND tag = ?;
+
+getUnsyncedSavedItemTags:
+SELECT * FROM saved_item_tag WHERE remote_revision IS NULL;
+
+markSavedItemTagSynced:
+UPDATE saved_item_tag SET remote_revision = :revision WHERE saved_item_id = :itemId AND tag = :tag AND updated_at = :updatedAt;
+
+putSavedItemTag:
+INSERT OR REPLACE INTO saved_item_tag(saved_item_id, tag, added_at, updated_at, remote_revision) VALUES (?, ?, ?, ?, ?);

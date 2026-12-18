@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Parrot</string>
+    <!-- Home-screen widget (ContinueReadingWidget). English only for now. -->
+    <string name="widget_continue_reading_description">The book you are reading, with your progress and streak</string>
+    <string name="widget_continue_reading_empty">Open a book in Parrot and it will appear here</string>
+    <string name="widget_continue_reading_percent">%1$d%% read</string>
+    <plurals name="widget_continue_reading_streak">
+        <item quantity="one">%1$d-day streak</item>
+        <item quantity="other">%1$d-day streak</item>
+    </plurals>
+    <!-- Audiobook pairing notification. English only for now. -->
+    <string name="cast_channel_name">Cast</string>
+    <string name="cast_notification_title">Finding who speaks</string>
+</resources>

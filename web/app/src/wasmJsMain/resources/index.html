@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- A site opened from the app (Look up, Translate) is told the app's origin, never a path with a book id. -->
+    <meta name="referrer" content="strict-origin">
+    <!-- Pages have their own addresses (/library, /book/...): every file comes from the app's root. -->
+    <base href="/">
+    <!-- What a search engine or a link preview reads: they see this file, not the app's screens.
+         The app's private page addresses use this file and name the landing page as canonical.
+         Self-check of the head, icons, manifest and addresses: node web/tools/launch-check.mjs <built folder> -->
+    <title>Parrot · Read and listen to your ebooks in the browser</title>
+    <meta name="description" content="Read your EPUB, PDF and comic books right in your browser, and hear EPUBs read aloud. Works offline. With Parrot Cloud your shelf follows you to Android.">
+    <link rel="canonical" href="https://parrotapp.dev/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Parrot">
+    <meta property="og:url" content="https://parrotapp.dev/">
+    <meta property="og:title" content="Parrot · Read and listen, right in the browser">
+    <meta property="og:description" content="Read your EPUB, PDF and comic books right in your browser, and hear EPUBs read aloud. Works offline. With Parrot Cloud your shelf follows you to Android.">
+    <meta property="og:image" content="https://parrotapp.dev/icons/social-1200x630.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Parrot's start page: Read and listen, right in the browser, beside an open book.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#16110D">
+    <link rel="icon" href="favicon.ico">
+    <link rel="icon" href="icons/icon-32.png" sizes="32x32" type="image/png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <style>
+        html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+        /* A column, so the server notice (server-notice.mjs) sits above the app instead of over it. */
+        body { display: flex; flex-direction: column; }
+        #root { flex: 1 1 0; min-height: 0; }
+        /* Readium leaves the size of its page frames to the host page. */
+        .readium-navigator-iframe { width: 100%; height: 100%; border: none; }
+        /* The frames are absolutely positioned; size them to the page column, not the whole area. */
+        .parrot-reader-page, .parrot-preview-page { position: relative; }
+        /* The first screen (first-load.js): plain HTML, so it shows before the app's files are in. Ember colours, night by default. */
+        #first-load { --bg: #16110D; --ink: #F2E8DA; --ink2: #B3A594; --accent: #D98A4E; --on-accent: #1C0F05; --track: #3A2E23;
+            position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 14px; padding: 24px; box-sizing: border-box; text-align: center; background: var(--bg); color: var(--ink);
+            font: 400 16px/1.4 Figtree, system-ui, -apple-system, "Segoe UI", sans-serif; }
+        @media (prefers-color-scheme: light) { #first-load { --bg: #F7F1E8; --ink: #221A13; --ink2: #5E5145; --accent: #A9561F; --on-accent: #FFFFFF; --track: #EADFCF; } }
+        #first-load img { width: 56px; height: 56px; border-radius: 14px; }
+        #first-load h1 { margin: 0; font: 500 28px/1.2 Fraunces, Georgia, serif; }
+        #first-load p { margin: 0; max-width: 28em; }
+        #first-load [data-detail] { color: var(--ink2); font-size: 14px; min-height: 1.4em; }
+        #first-load [data-bar] { width: min(280px, 70vw); height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+        #first-load [data-bar]::after { content: ""; display: block; height: 100%; width: var(--done, 0%); background: var(--accent); }
+        /* No number to show: a bar that is only half full, moving unless the person asked for no motion. */
+        #first-load:not([data-phase="downloading"]) [data-bar]::after { width: 35%; }
+        @media (prefers-reduced-motion: no-preference) {
+            #first-load:not([data-phase="downloading"]) [data-bar]::after { animation: first-load-slide 1.6s ease-in-out infinite alternate; }
+            @keyframes first-load-slide { from { margin-left: 0; } to { margin-left: 65%; } }
+        }
+        #first-load[data-phase="failed"] [data-bar], #first-load[data-phase="unsupported"] [data-bar], #first-load[data-phase="failed"] [data-detail], #first-load[data-phase="unsupported"] [data-detail], #first-load:not([data-phase="failed"]) [data-retry] { display: none; }
+        #first-load [data-retry] { min-height: 48px; padding: 0 28px; border: 0; border-radius: 24px; background: var(--accent); color: var(--on-accent); font: 700 16px Figtree, system-ui, sans-serif; cursor: pointer; }
+        #first-load [data-retry]:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+    </style>
+</head>
+<body>
+<div id="first-load" data-phase="starting">
+    <img src="icons/icon-192.png" alt="">
+    <h1>Parrot</h1>
+    <p data-status role="status" aria-live="polite">Loading Parrot…</p>
+    <div data-bar role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100"></div>
+    <p data-detail aria-hidden="true"></p>
+    <button type="button" data-retry hidden>Retry</button>
+</div>
+<div id="root"></div>
+<noscript>
+    <h1>Parrot</h1>
+    <p>Parrot opens your EPUB, PDF and comic books in the browser and reads EPUBs aloud. It needs JavaScript and WebAssembly turned on.</p>
+    <p><a href="/ebook-to-audiobook">Ebook to Audiobook converter</a></p>
+</noscript>
+<!-- First: the page's content policy (page-policy.js); nothing runs before it. -->
+<script src="page-policy.js"></script>
+<!-- The first screen: progress while the files come in (first-load.js). -->
+<script src="first-load.js"></script>
+<!-- On any host but this machine the address aids are taken out of the address. -->
+<script src="address-aids.js"></script>
+<!-- Nothing is cleared at start: the database, the books and the settings are kept across
+     reloads. Opening with ?reset starts clean, on localhost only (see Main.kt, address-aids.js). -->
+<script src="error-recorder.js"></script>
+<script src="shell.js"></script>
+<script src="credential-form.js"></script>
+<script src="cloud-config.js"></script>
+<script src="sql-wasm.js"></script>
+<script src="db-journal.js"></script>
+<script src="sealed-settings.js"></script>
+<script src="parrot.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS cloud_content_notice (
+    id TEXT NOT NULL PRIMARY KEY,
+    library_book_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revision INTEGER NOT NULL
+);

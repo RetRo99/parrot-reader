@@ -1,0 +1,15 @@
+-- Book details the reader edited on this device (WP6). Local only, never synced; a server
+-- refresh never touches it. A NULL column keeps the book's own value; '' clears it (not title).
+CREATE TABLE book_override (
+    server_id TEXT NOT NULL,
+    book_uuid TEXT NOT NULL,
+    title TEXT,
+    authors TEXT,
+    series_name TEXT,
+    series_number TEXT,
+    description TEXT,
+    cover BLOB,
+    cover_type TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (server_id, book_uuid)
+);

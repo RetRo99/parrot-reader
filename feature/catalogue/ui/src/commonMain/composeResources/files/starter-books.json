@@ -1,0 +1,20 @@
+{
+  "catalogue": "bundled-standard-ebooks",
+  "books": [
+    {
+      "title": "Pride and Prejudice",
+      "author": "Jane Austen",
+      "address": "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice"
+    },
+    {
+      "title": "Frankenstein",
+      "author": "Mary Shelley",
+      "address": "https://standardebooks.org/ebooks/mary-shelley/frankenstein"
+    },
+    {
+      "title": "The Adventures of Sherlock Holmes",
+      "author": "Arthur Conan Doyle",
+      "address": "https://standardebooks.org/ebooks/arthur-conan-doyle/the-adventures-of-sherlock-holmes"
+    }
+  ]
+}

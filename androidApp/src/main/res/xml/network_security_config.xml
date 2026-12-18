@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Users run Storyteller/Audiobookshelf over plain http on their LAN,
+         so cleartext stays allowed for arbitrary user-entered servers. -->
+    <base-config cleartextTrafficPermitted="true" />
+
+    <!-- Hosts the app itself talks to must never be reached over http. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">supabase.co</domain>
+        <domain includeSubdomains="true">supabase.in</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">crashlytics.com</domain>
+        <domain includeSubdomains="true">app-measurement.com</domain>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,49 @@
+*.iml
+.kotlin
+.serena/
+.gradle
+**/build/
+xcuserdata
+!src/**/build/
+local.properties
+.idea
+.DS_Store
+captures
+.externalNativeBuild
+.cxx
+*.xcodeproj/*
+!*.xcodeproj/project.pbxproj
+!*.xcodeproj/xcshareddata/
+!*.xcodeproj/project.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+**/xcshareddata/WorkspaceSettings.xcsettings
+node_modules/
+
+# CocoaPods
+iosApp/Pods/
+
+# Signing keys
+*.jks
+*.keystore
+keystore.properties
+signing_key.txt
+*.p12
+*.p8
+*.pem
+*.mobileprovision
+
+# Local secrets
+.env*
+!.env.example
+supabase/.temp/
+supabase/.branches/
+
+# Local-only manual QA scratch output. Retained QA reports, bug records, and
+# evidence outside these explicit scratch locations remain versioned.
+.qa-scratch/
+docs/manual-qa-evidence/**/scratch/
+
+# Agent worktrees (each is its own checkout; its branch is pushed instead)
+.claude/worktrees/
+__pycache__/
+*.pyc

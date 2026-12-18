@@ -1,0 +1,41 @@
+PARROT CONNECTOR: PRIVACY
+Draft, 2026-10-14. Published on the landing site as /connector-privacy
+(website/src/pages/connector-privacy.astro; change both together) and linked from the store
+listing. Not legal advice; the bracketed parts are for the owner to fill (in the page they come
+from website/src/config.ts; docs/website-legal-launch-checklist.md).
+
+Parrot Connector is a browser extension made by Lunaria (Ljubljana, Slovenia) for the Parrot web app.
+
+What it does with data
+- It sends requests from the Parrot web app to the book servers you approve, and passes their
+  answers back to the Parrot web app. Those requests can carry what the Parrot web app puts in
+  them, such as your server user name and password when you sign in, or a sign-in token. They go
+  only to the server you approved, directly from your browser.
+- It does not send your browser's cookies with these requests and does not keep the cookies the
+  servers send.
+
+What it stores
+- Only the list of servers you approved. Your browser keeps this list as the extension's
+  permissions. You can see it and remove servers on the extension's options page, or in your
+  browser's extension settings.
+
+What it does not do
+- It does not collect, store or send any information to Lunaria or to anyone other
+  than the servers you approved.
+- It has no analytics, no crash reporting and no advertising.
+- It does not read or change the web pages you visit, and no website other than the Parrot web
+  app can use it.
+- It does not sell or transfer data, and does not use it for anything other than the requests
+  the Parrot web app makes for you.
+
+What the Parrot web app does with your server data is described in Parrot's privacy policy:
+https://parrot.lunariastudios.dev/privacy.
+
+Contact: rok@parrotapp.dev.
+
+STORE DATA-USE ANSWERS (Chrome Web Store "Privacy practices")
+- Data collected: none of the listed types is collected by the developer. (Authentication
+  information passes through to the user's own server at the user's request and is not
+  collected, stored or sent to the developer.) [Owner to confirm the wording the form accepts.]
+- Certifications: not sold to third parties; not used or transferred for purposes unrelated
+  to the single purpose; not used for creditworthiness or lending.

@@ -1,0 +1,4 @@
+-- Book kind ('epub', 'pdf' or 'cbz') of a library book's file on this device, as on media_files
+-- (51.sqm). Every library file so far is an EPUB; NULL reads as EPUB.
+ALTER TABLE device_files ADD COLUMN kind TEXT;
+UPDATE device_files SET kind = 'epub' WHERE media_type IN ('ebook', 'readaloud');

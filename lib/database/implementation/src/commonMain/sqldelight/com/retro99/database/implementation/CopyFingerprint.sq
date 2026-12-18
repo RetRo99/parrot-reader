@@ -1,0 +1,35 @@
+-- The fingerprint of each file a downloaded server copy holds, local only (64.sqm).
+CREATE TABLE IF NOT EXISTS copy_fingerprint (
+    server_id TEXT NOT NULL,
+    copy_uuid TEXT NOT NULL,
+    file_role TEXT NOT NULL,
+    algorithm TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (server_id, copy_uuid, file_role)
+);
+
+CREATE INDEX IF NOT EXISTS idx_copy_fingerprint_hash ON copy_fingerprint(algorithm, hash);
+
+upsertFingerprint:
+INSERT OR REPLACE INTO copy_fingerprint(server_id, copy_uuid, file_role, algorithm, hash, size, computed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectForCopy:
+SELECT * FROM copy_fingerprint WHERE server_id = ? AND copy_uuid = ? ORDER BY file_role;
+
+selectAll:
+SELECT * FROM copy_fingerprint ORDER BY server_id, copy_uuid, file_role;
+
+deleteForCopy:
+DELETE FROM copy_fingerprint WHERE copy_uuid = ?;
+
+copyExists:
+SELECT EXISTS(SELECT 1 FROM books WHERE server_id = ? AND uuid = ?);
+
+deleteForServer:
+DELETE FROM copy_fingerprint WHERE server_id = ?;
+
+deleteAll:
+DELETE FROM copy_fingerprint;

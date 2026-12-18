@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Approve a server - Parrot Connector</title>
+<link rel="stylesheet" href="style.css">
+<h1><img src="icons/icon-32.png" alt="">Let Parrot reach this server?</h1>
+<p>Server</p>
+<span class="addr" id="server"></span>
+<p>Asked by the Parrot page</p>
+<span class="addr" id="page"></span>
+<p class="muted">Parrot will be able to send requests to this server through the extension, such as
+signing in and downloading your books. Your browser's cookies are never sent. You can take this back
+at any time in the extension's options.</p>
+<div class="actions"><button id="allow" class="primary">Allow</button><button id="deny">Don't allow</button></div>
+<p id="status" role="status"></p>
+<script src="common.js"></script>
+<script src="approve.js"></script>

@@ -1,0 +1,5 @@
+# onnxruntime's C API from the vendored iosApp/Frameworks/onnxruntime.xcframework (R19).
+# The app links the framework in Xcode; iPhone test binaries get it from the root build file.
+package = com.retro99.onnxruntime
+headers = onnxruntime_c_api.h
+headerFilter = onnxruntime_*.h

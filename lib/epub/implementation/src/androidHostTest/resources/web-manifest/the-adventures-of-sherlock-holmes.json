@@ -1,0 +1,213 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "href": "manifest.json",
+      "rel": "self",
+      "type": "application/webpub+json"
+    },
+    {
+      "href": "positions.json",
+      "type": "application/vnd.readium.position-list+json"
+    }
+  ],
+  "metadata": {
+    "@type": "http://schema.org/Book",
+    "author": "Arthur Conan Doyle",
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
+    "description": "<p><i>The Adventures of Sherlock Holmes</i> was the first collection of <a href=\"https://standardebooks.org/collections/sherlock-holmes\">Sherlock Holmes</a> short stories <a href=\"https://standardebooks.org/ebooks/arthur-conan-doyle\">Conan Doyle</a> published in book form, following the popular success of the novels <a href=\"https://standardebooks.org/ebooks/arthur-conan-doyle/a-study-in-scarlet\"><i>A Study in Scarlet</i></a> and <a href=\"https://standardebooks.org/ebooks/arthur-conan-doyle/the-sign-of-the-four\"><i>The Sign of the Four</i></a>, which introduced the characters of Dr. John Watson and the austere analytical detective Sherlock Holmes.</p>\n\t\t\t<p>The collection contains twelve stories, all originally published in <i>The Strand Magazine</i> between July 1891 and June 1892. Narrated by the first-person voice of Dr. Watson, they involve him and Holmes solving a series of mysterious cases.</p>\n\t\t\t<p>Some of the more well-known stories in this collection are “A Scandal in Bohemia,” in which Holmes comes up against a worthy opponent in the form of Irene Adler, whom Holmes forever after admiringly refers to as <em>the</em> woman; “The Redheaded League,” involving a bizarre scheme offering a well-paid sinecure to redheaded men; and “The Speckled Band,” in which Holmes and Watson save a young woman from a terrible death.</p>",
+    "identifier": "https://standardebooks.org/ebooks/arthur-conan-doyle/the-adventures-of-sherlock-holmes",
+    "language": "en-GB",
+    "published": "2018-05-08T02:24:50Z",
+    "title": "The Adventures of Sherlock Holmes"
+  },
+  "readingOrder": [
+    {
+      "href": "epub/text/titlepage.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/imprint.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/a-scandal-in-bohemia.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-redheaded-league.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/a-case-of-identity.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-boscombe-valley-mystery.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-five-orange-pips.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-man-with-the-twisted-lip.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-blue-carbuncle.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-speckled-band.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-engineers-thumb.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-noble-bachelor.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-beryl-coronet.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-copper-beeches.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/colophon.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/uncopyright.xhtml",
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "resources": [
+    {
+      "href": "epub/css/core.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/css/local.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/css/se.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/images/cover.jpg",
+      "rel": "cover",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "epub/images/logo.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/logo-2x.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/titlepage.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/titlepage-2x.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/toc.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/toc.ncx",
+      "type": "application/x-dtbncx+xml"
+    }
+  ],
+  "toc": [
+    {
+      "href": "epub/text/titlepage.xhtml",
+      "title": "Titlepage"
+    },
+    {
+      "href": "epub/text/imprint.xhtml",
+      "title": "Imprint"
+    },
+    {
+      "children": [
+        {
+          "href": "epub/text/a-scandal-in-bohemia.xhtml#a-scandal-in-bohemia-1",
+          "title": "I"
+        },
+        {
+          "href": "epub/text/a-scandal-in-bohemia.xhtml#a-scandal-in-bohemia-2",
+          "title": "II"
+        },
+        {
+          "href": "epub/text/a-scandal-in-bohemia.xhtml#a-scandal-in-bohemia-3",
+          "title": "III"
+        }
+      ],
+      "href": "epub/text/a-scandal-in-bohemia.xhtml",
+      "title": "A Scandal in Bohemia"
+    },
+    {
+      "href": "epub/text/the-redheaded-league.xhtml",
+      "title": "The Redheaded League"
+    },
+    {
+      "href": "epub/text/a-case-of-identity.xhtml",
+      "title": "A Case of Identity"
+    },
+    {
+      "href": "epub/text/the-boscombe-valley-mystery.xhtml",
+      "title": "The Boscombe Valley Mystery"
+    },
+    {
+      "href": "epub/text/the-five-orange-pips.xhtml",
+      "title": "The Five Orange Pips"
+    },
+    {
+      "href": "epub/text/the-man-with-the-twisted-lip.xhtml",
+      "title": "The Man with the Twisted Lip"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-blue-carbuncle.xhtml",
+      "title": "The Adventure of the Blue Carbuncle"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-speckled-band.xhtml",
+      "title": "The Adventure of the Speckled Band"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-engineers-thumb.xhtml",
+      "title": "The Adventure of the Engineer’s Thumb"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-noble-bachelor.xhtml",
+      "title": "The Adventure of the Noble Bachelor"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-beryl-coronet.xhtml",
+      "title": "The Adventure of the Beryl Coronet"
+    },
+    {
+      "href": "epub/text/the-adventure-of-the-copper-beeches.xhtml",
+      "title": "The Adventure of the Copper Beeches"
+    },
+    {
+      "href": "epub/text/colophon.xhtml",
+      "title": "Colophon"
+    },
+    {
+      "href": "epub/text/uncopyright.xhtml",
+      "title": "Uncopyright"
+    }
+  ]
+}

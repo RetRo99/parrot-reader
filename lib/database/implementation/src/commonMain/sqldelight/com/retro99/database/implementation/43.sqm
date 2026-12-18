@@ -1,0 +1,36 @@
+-- The durable chapter-audio preparation queue: a new table, and nothing else.
+--
+-- No existing table is touched, so every other table comes out of this upgrade
+-- exactly as it went in. The queue is new behaviour, not a change to any fact a
+-- device already holds, so there is nothing to backfill and nothing to migrate.
+--
+-- Profile scoping needs no column: the app opens one database file per profile.
+CREATE TABLE IF NOT EXISTS tts_preparation_jobs (
+    job_id TEXT NOT NULL PRIMARY KEY,
+    book_id TEXT NOT NULL,
+    server_id TEXT,
+    chapter_href TEXT NOT NULL,
+    chapter_title TEXT,
+    voice_id TEXT,
+    model_version TEXT,
+    rate_hundredths INTEGER NOT NULL,
+    pitch_hundredths INTEGER NOT NULL,
+    voice_kind TEXT NOT NULL,
+    start_sentence_index INTEGER NOT NULL DEFAULT 0,
+    origin TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    extraction_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tts_preparation_jobs_identity
+ON tts_preparation_jobs(
+    book_id, server_id, chapter_href, voice_id, model_version,
+    rate_hundredths, pitch_hundredths
+);
+
+CREATE INDEX IF NOT EXISTS idx_tts_preparation_jobs_order
+ON tts_preparation_jobs(status, origin, sequence);

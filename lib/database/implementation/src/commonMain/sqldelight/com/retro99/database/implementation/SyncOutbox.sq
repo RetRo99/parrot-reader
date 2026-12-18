@@ -1,0 +1,205 @@
+CREATE TABLE IF NOT EXISTS sync_outbox (
+    local_mutation_sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    mutation_id TEXT NOT NULL UNIQUE,
+    cloud_user_id TEXT,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    base_revision INTEGER,
+    local_generation INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sync_outbox_entity
+ON sync_outbox(entity_type, entity_id);
+
+enqueueMutation:
+INSERT INTO sync_outbox(
+    mutation_id,
+    cloud_user_id,
+    entity_type,
+    entity_id,
+    operation,
+    payload,
+    base_revision,
+    local_generation,
+    state,
+    created_at,
+    attempt_count,
+    next_attempt_at,
+    last_error
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+bindUnassignedMutations:
+UPDATE sync_outbox
+SET cloud_user_id = CASE
+    WHEN entity_type = 'pen_stroke' AND operation = 'delete' THEN COALESCE(
+        (SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner'), :cloudUserId
+    )
+    ELSE :cloudUserId
+END
+WHERE cloud_user_id IS NULL;
+
+getLatestLibraryBookMutation:
+SELECT * FROM sync_outbox
+WHERE entity_type = 'library_book' AND entity_id = ?
+ORDER BY local_mutation_sequence DESC
+LIMIT 1;
+
+getPendingMutations:
+SELECT * FROM sync_outbox
+WHERE cloud_user_id = ?
+ORDER BY local_mutation_sequence ASC;
+
+getEligibleMutations:
+SELECT * FROM sync_outbox
+WHERE cloud_user_id = :cloudUserId
+AND state IN ('pending', 'dispatched')
+AND (next_attempt_at IS NULL OR next_attempt_at <= :now
+    -- A reopened row's time is the clock at the reopen: one more than the spacing ahead of :horizon (now plus the spacing) came
+    -- from a clock that has since been corrected, and would hold the row until then. Parrot's own retry delay is never that long.
+    -- Only a row not tried since its reopen (the reopen zeroes attempt_count): a server's Retry-After is recorded by a failed try,
+    -- and the horizon may shorten Parrot's backoff, never a wait the server asked for.
+    OR (entity_type IN ('library_book', 'reading_session', 'book_link_decision') AND local_generation > 0 AND attempt_count = 0 AND next_attempt_at > :horizon))
+ORDER BY local_mutation_sequence ASC;
+
+getPendingIncludingUnassigned:
+SELECT * FROM sync_outbox
+WHERE cloud_user_id = :cloudUserId
+   OR (cloud_user_id IS NULL AND (
+       entity_type <> 'pen_stroke' OR operation <> 'delete' OR NOT EXISTS (
+           SELECT 1 FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner' AND remote_account_id <> :cloudUserId
+       )
+   ))
+ORDER BY local_mutation_sequence ASC;
+
+getPreservedProgressConflicts:
+SELECT * FROM sync_outbox
+WHERE entity_type = 'reading_position' AND entity_id = ? AND state = 'conflict_preserved'
+ORDER BY local_mutation_sequence ASC;
+
+markMutationDispatched:
+UPDATE sync_outbox
+SET state = 'dispatched'
+WHERE mutation_id = ?;
+
+markMutationConflict:
+UPDATE sync_outbox
+SET state = 'conflict_preserved',
+    last_error = ?
+WHERE mutation_id = ?;
+
+-- Kinds the server can safely answer again: a session is idempotent by its id, a decision is
+-- last-write-wins on decided_at, and a book it already has comes back as its copy.
+reopenPreservedNonProgressConflicts:
+-- A resend is a new attempt: the server replays its stored first answer for a mutation id it knows,
+-- so each reopened row gets a fresh uuid v4 (randomblob is evaluated per row).
+-- It is also bounded (SyncOutboxEntry.reopenDueAt is the same rule in Kotlin): local_generation, unused by these kinds,
+-- counts the reopens up to :limit, and next_attempt_at, which a refusal leaves alone, holds the time of the last one;
+-- a row is reopened again only when that was before :cutoff (:now minus the spacing), or after :horizon (:now plus the spacing:
+-- a clock that was ahead and has been corrected, which would otherwise strand the row).
+UPDATE sync_outbox
+SET state = 'pending',
+    next_attempt_at = :now,
+    attempt_count = 0,
+    local_generation = local_generation + 1,
+    mutation_id = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2)
+        || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))
+WHERE cloud_user_id = :cloudUserId
+AND state = 'conflict_preserved'
+AND entity_type IN ('library_book', 'reading_session', 'book_link_decision')
+AND local_generation < :limit
+-- A change parked for a missing book is not waiting and nothing reopens it here (settleParked gives it back when the book lands):
+-- SyncOutboxEntry.isParked is the same rule in Kotlin.
+AND (last_error IS NULL OR last_error NOT IN ('library_book_never_landed', 'library_book_never_landed_after_resend'))
+AND (next_attempt_at IS NULL OR next_attempt_at <= :cutoff OR next_attempt_at > :horizon);
+
+collapsePreservedProgressConflicts:
+DELETE FROM sync_outbox
+WHERE entity_type = 'reading_position'
+AND state = 'conflict_preserved'
+AND EXISTS (
+    SELECT 1 FROM sync_outbox AS newer
+    WHERE newer.entity_type = 'reading_position'
+    AND newer.state = 'conflict_preserved'
+    AND newer.entity_id = sync_outbox.entity_id
+    AND (newer.local_generation > sync_outbox.local_generation
+        OR (newer.local_generation = sync_outbox.local_generation
+            AND newer.local_mutation_sequence > sync_outbox.local_mutation_sequence))
+);
+
+updateBaseRevision:
+UPDATE sync_outbox
+SET base_revision = ?
+WHERE mutation_id = ?;
+
+rebaseQueuedProgressBaseRevision:
+UPDATE sync_outbox
+SET base_revision = ?
+WHERE cloud_user_id = ?
+AND entity_type = 'reading_position'
+AND entity_id = ?
+AND state IN ('pending', 'dispatched')
+AND (base_revision IS NULL OR base_revision < ?);
+
+-- One statement: the row keeps its sequence number (its place among the mutations of its entity), attempt count and retry time.
+renewMutationId:
+UPDATE sync_outbox
+SET mutation_id = ?,
+    state = 'pending',
+    last_error = ?
+WHERE mutation_id = ?;
+
+recordMutationFailure:
+UPDATE sync_outbox
+SET attempt_count = attempt_count + 1,
+    next_attempt_at = ?,
+    last_error = ?
+WHERE mutation_id = ?;
+
+deletePendingMutationsForEntity:
+DELETE FROM sync_outbox
+WHERE cloud_user_id IS ?
+AND entity_type = ?
+AND entity_id = ?
+AND state = 'pending';
+
+deletePendingMutationsForEntityAnyUser:
+DELETE FROM sync_outbox
+WHERE entity_type = ?
+AND entity_id = ?
+AND state = 'pending';
+
+countSentMutationsForEntity:
+SELECT COUNT(*) FROM sync_outbox
+WHERE entity_type = ?
+AND entity_id = ?
+AND state != 'pending';
+
+deleteMutation:
+DELETE FROM sync_outbox WHERE mutation_id = ?;
+
+deleteSupersededProgress:
+DELETE FROM sync_outbox
+WHERE entity_type = 'reading_position' AND entity_id = :bookUuid
+AND (state = 'conflict_preserved' OR :destinationId IS NULL OR cloud_user_id = :destinationId);
+
+deleteMutationsByEntityType:
+DELETE FROM sync_outbox WHERE entity_type = ?;
+
+-- Sign-out clears the queue, but not an erase of a pen stroke: the stroke row is already gone, so the queued delete is the only
+-- thing that tells Parrot Cloud. The row stays bound to its owner and waits for that account to return.
+deleteAllMutations:
+DELETE FROM sync_outbox WHERE entity_type <> 'pen_stroke' OR operation <> 'delete';
+
+getAllMutations:
+SELECT * FROM sync_outbox ORDER BY local_mutation_sequence ASC;
+
+rewriteMutation:
+UPDATE sync_outbox SET entity_id = ?, payload = ? WHERE mutation_id = ?;

@@ -1,0 +1,91 @@
+CREATE TABLE IF NOT EXISTS tts_device_voice_chapter_history (
+    book_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    last_heard_at INTEGER NOT NULL,
+    last_sentence_index INTEGER NOT NULL,
+    voice_kind TEXT NOT NULL,
+    voice_id TEXT,
+    model_version TEXT,
+    rate_hundredths INTEGER NOT NULL,
+    pitch_hundredths INTEGER NOT NULL,
+    sentence_count INTEGER NOT NULL,
+    content_fingerprint TEXT NOT NULL,
+    heard_sentence_indices TEXT NOT NULL,
+    system_voice_engine TEXT,
+    system_voice_name TEXT,
+    system_voice_locale TEXT,
+    PRIMARY KEY (book_id, server_id, chapter_href)
+);
+
+CREATE TABLE IF NOT EXISTS tts_auto_prepare_skips (
+    book_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    checkpoint_at INTEGER NOT NULL,
+    PRIMARY KEY (book_id, server_id, chapter_href)
+);
+
+CREATE TABLE IF NOT EXISTS tts_auto_prepare_summary (
+    profile_id TEXT NOT NULL PRIMARY KEY,
+    completed_at INTEGER,
+    local_night_key TEXT,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    book_id TEXT,
+    cloud_count INTEGER NOT NULL DEFAULT 0
+);
+
+selectDeviceVoiceHistory:
+SELECT * FROM tts_device_voice_chapter_history
+ORDER BY last_heard_at DESC;
+
+upsertDeviceVoiceHistory:
+INSERT OR REPLACE INTO tts_device_voice_chapter_history(
+    book_id, server_id, chapter_href, last_heard_at, last_sentence_index,
+    voice_kind, voice_id, model_version, rate_hundredths, pitch_hundredths,
+    sentence_count, content_fingerprint, heard_sentence_indices,
+    system_voice_engine, system_voice_name, system_voice_locale
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getDeviceVoiceHistory:
+SELECT * FROM tts_device_voice_chapter_history
+WHERE book_id = ? AND server_id = ? AND chapter_href = ?;
+
+selectAllDeviceVoiceHistory:
+SELECT * FROM tts_device_voice_chapter_history
+ORDER BY last_heard_at DESC;
+
+selectAutoPrepareSkips:
+SELECT * FROM tts_auto_prepare_skips
+ORDER BY book_id, server_id, chapter_href;
+
+upsertAutoPrepareSkip:
+INSERT OR REPLACE INTO tts_auto_prepare_skips(book_id, server_id, chapter_href, checkpoint_at)
+VALUES (?, ?, ?, ?);
+
+deleteAutoPrepareSkip:
+DELETE FROM tts_auto_prepare_skips
+WHERE book_id = ? AND server_id = ? AND chapter_href = ?;
+
+selectAutoPrepareSummary:
+SELECT * FROM tts_auto_prepare_summary WHERE profile_id = ?;
+
+upsertAutoPrepareSummary:
+INSERT OR REPLACE INTO tts_auto_prepare_summary(
+    profile_id, completed_at, local_night_key, chapter_count, book_id, cloud_count
+) VALUES (?, ?, ?, ?, ?, ?);
+
+moveHistoryToBook:
+UPDATE OR IGNORE tts_device_voice_chapter_history SET book_id = :intoId WHERE book_id = :fromId;
+
+deleteHistoryForBook:
+DELETE FROM tts_device_voice_chapter_history WHERE book_id = :bookId;
+
+moveSkipsToBook:
+UPDATE OR IGNORE tts_auto_prepare_skips SET book_id = :intoId WHERE book_id = :fromId;
+
+deleteSkipsForBook:
+DELETE FROM tts_auto_prepare_skips WHERE book_id = :bookId;
+
+moveSummaryToBook:
+UPDATE tts_auto_prepare_summary SET book_id = :intoId WHERE book_id = :fromId;

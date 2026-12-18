@@ -1,0 +1,45 @@
+PARROT CONNECTOR: WHY EACH PERMISSION IS NEEDED
+For the store's "Privacy practices" tab (Chrome) and the reviewer notes (Chrome, Edge).
+
+The manifest asks for no permission at install. It declares:
+
+optional_host_permissions: "http://*/*", "https://*/*"
+  Requested one origin at a time (for example "http://192.168.1.20:8001/*"), only after the user
+  clicks Allow in the extension's own approval window, and the browser then asks the user to
+  confirm. Nothing is granted at install, and the extension never asks for all sites.
+  Why any address: Parrot users run their own book servers (Storyteller, Audiobookshelf, Komga,
+  Kavita, Calibre-Web, OPDS catalogues) at addresses only they know: a home-network address, a
+  plain name such as nas.home, or their own domain, on any port, over http or https. A fixed
+  list cannot name them in advance.
+  Why the extension's own request: these servers do not send the CORS headers a web page needs,
+  and browsers keep pages from reaching home-network addresses and plain http names. The
+  extension makes the request for the Parrot page, only to the approved address, without
+  cookies, and hands the answer back.
+
+externally_connectable: the Parrot web app's address only
+  So that the Parrot web app, and no other page, can send it requests.
+
+Not used: tabs, storage, cookies, webRequest, declarativeNetRequest, scripting, content scripts,
+remote code. The extension's only stored state is the browser's own record of granted
+permissions.
+
+REVIEWER NOTES (to paste)
+Parrot Connector is the companion of the Parrot web app (a reading app). The web app talks to
+book servers that users host themselves (for example Storyteller on a home NAS). Browsers block
+those requests from a web page (no CORS headers; Local Network Access; mixed content for
+http names). The extension fetches on behalf of the Parrot page only (externally_connectable
+lists only Parrot's address), only for origins the user approved through
+chrome.permissions.request (optional host permissions, one exact origin each), with credentials
+"omit". It has no content scripts, reads no pages, collects no data and loads no remote code.
+To test without a server of your own, use Project Gutenberg's public catalogue (no account
+needed anywhere):
+1. Install the extension, open https://parrotapp.dev and choose "Open Parrot, no account needed".
+2. Series > Connect a server > Add server > Book catalogue (OPDS). Catalogue address:
+   https://www.gutenberg.org/ebooks.opds/ and press Add catalogue.
+3. Open Project Gutenberg > Popular, open any book and press Download (EPUB).
+4. The extension's window asks "Let Parrot reach this server?" for https://www.gutenberg.org.
+   Press Allow, then confirm the browser's own prompt. The book downloads; press Read now.
+The catalogue pages load without the extension (Gutenberg sends CORS headers for them); the
+book file itself comes from an address that does not, which is what the extension is for.
+Pressing Don't allow instead leaves the download failed and grants nothing. The approved
+server is listed, and can be removed, in the extension's options.

@@ -1,0 +1,42 @@
+CREATE TABLE IF NOT EXISTS sync_checkpoints (
+    destination_id TEXT NOT NULL,
+    remote_account_id TEXT NOT NULL,
+    cursor TEXT,
+    updated_at TEXT NOT NULL,
+    status TEXT,
+    pending_mutation_count INTEGER NOT NULL DEFAULT 0,
+    last_successful_at TEXT,
+    last_error TEXT,
+    PRIMARY KEY (destination_id, remote_account_id)
+);
+
+upsertCheckpoint:
+INSERT OR REPLACE INTO sync_checkpoints(
+    destination_id,
+    remote_account_id,
+    cursor,
+    updated_at,
+    status,
+    pending_mutation_count,
+    last_successful_at,
+    last_error
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+getCheckpoint:
+SELECT *
+FROM sync_checkpoints
+WHERE destination_id = ?
+  AND remote_account_id = ?;
+
+-- Sign-out clears the checkpoints, but not whose ink the pen strokes are (PenStrokesSqlDelightDao's owner row): the strokes stay
+-- on the phone, so the next account must not become their first owner.
+deleteAllCheckpoints:
+DELETE FROM sync_checkpoints WHERE destination_id <> 'pen_strokes_owner';
+
+-- The account a kind's rows on this phone belong to is kept as a checkpoint of its own destination (pen strokes).
+getCheckpointAccounts:
+SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = ?;
+
+deleteCheckpointsForDestination:
+DELETE FROM sync_checkpoints WHERE destination_id = ?;

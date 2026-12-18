@@ -1,0 +1,27 @@
+CREATE TABLE IF NOT EXISTS reader_settings (
+    setting_key TEXT NOT NULL PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    remote_revision INTEGER,
+    deleted_at TEXT
+);
+
+upsertReaderSettings:
+INSERT OR REPLACE INTO reader_settings(
+    setting_key,
+    setting_value,
+    remote_revision,
+    deleted_at
+)
+VALUES (?, ?, ?, ?);
+
+getAllReaderSettings:
+SELECT * FROM reader_settings;
+
+-- The registry still has the source. Retire the optimistic sync snapshot only if this exact
+-- mutation and the value it wrote are still present, so a newer pulled row stays intact.
+discardOptimisticReaderSetting:
+UPDATE reader_settings
+SET deleted_at = :discardedAt
+WHERE setting_key = :key AND setting_value = :payload AND remote_revision IS :baseRevision
+AND deleted_at IS NULL
+AND EXISTS (SELECT 1 FROM sync_outbox WHERE mutation_id = :mutationId);

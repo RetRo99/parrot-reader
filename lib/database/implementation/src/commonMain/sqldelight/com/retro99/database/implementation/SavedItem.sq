@@ -1,0 +1,122 @@
+-- ============================================
+-- SAVED ITEMS (bookmarks, highlights and notes)
+-- ============================================
+-- One row per item. id is a random UUID chosen on the device that made the
+-- item; it never changes, so edits on two devices update the same row.
+-- book_key is the portable copy key (library:<id>, storyteller:<uuid>,
+-- audiobookshelf:<itemId>) shared across devices; book_uuid is the local id.
+-- A "note" is any item with note text. Deletes are tombstones (deleted_at)
+-- until Parrot Cloud has them. Created in 34.sqm, replacing bookmarks.
+
+CREATE TABLE IF NOT EXISTS saved_items (
+    id TEXT NOT NULL PRIMARY KEY,
+    book_key TEXT NOT NULL,
+    book_uuid TEXT NOT NULL,
+    book_title TEXT,
+    book_author TEXT,
+    type TEXT NOT NULL,
+    href TEXT NOT NULL,
+    media_type TEXT,
+    progression REAL,
+    total_progression REAL,
+    position INTEGER,
+    chapter_title TEXT,
+    text_before TEXT,
+    text_quote TEXT,
+    text_after TEXT,
+    color TEXT,
+    note TEXT,
+    audio_href TEXT,
+    audio_ms INTEGER,
+    snippet_pending INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    remote_revision INTEGER,
+    word_selected TEXT,
+    word_headword TEXT,
+    word_language TEXT,
+    word_gloss TEXT,
+    word_part_of_speech TEXT,
+    dropbox_chapter_ref TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_items_book_key ON saved_items(book_key, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_saved_items_book_uuid ON saved_items(book_uuid);
+CREATE INDEX IF NOT EXISTS idx_saved_items_updated ON saved_items(updated_at);
+
+upsertSavedItem:
+INSERT OR REPLACE INTO saved_items(
+    id, book_key, book_uuid, book_title, book_author, type, href, media_type,
+    progression, total_progression, position, chapter_title,
+    text_before, text_quote, text_after, color, note, audio_href, audio_ms,
+    snippet_pending, created_at, updated_at, deleted_at, remote_revision, word_selected, word_headword, word_language, word_gloss,
+    word_part_of_speech, dropbox_chapter_ref
+)
+VALUES (
+    :id, :book_key, :book_uuid, :book_title, :book_author, :type, :href, :media_type,
+    :progression, :total_progression, :position, :chapter_title,
+    :text_before, :text_quote, :text_after, :color, :note, :audio_href, :audio_ms,
+    :snippet_pending, :created_at, :updated_at, :deleted_at, :remote_revision, :word_selected, :word_headword, :word_language, :word_gloss,
+    :word_part_of_speech, (SELECT dropbox_chapter_ref FROM saved_items WHERE id = :id AND book_key = :book_key AND href = :href)
+);
+
+getDropboxChapterRef:
+SELECT dropbox_chapter_ref FROM saved_items
+WHERE id = :id AND book_key = :bookKey AND href = :href AND deleted_at IS NULL;
+
+rememberDropboxChapterRef:
+UPDATE saved_items SET dropbox_chapter_ref = :chapterRef
+WHERE id = :id AND book_key = :bookKey AND href = :href AND deleted_at IS NULL
+AND dropbox_chapter_ref IS NOT :chapterRef;
+
+getSavedItemById:
+SELECT * FROM saved_items WHERE id = ?;
+
+-- Book order: whole-book progression, then position inside the chapter.
+getLiveSavedItemsForBooks:
+SELECT * FROM saved_items
+WHERE (book_key IN :bookKeys OR book_uuid IN :bookUuids) AND deleted_at IS NULL
+ORDER BY total_progression IS NULL, total_progression ASC, href ASC,
+    progression ASC, created_at ASC;
+
+getAllLiveSavedItems:
+SELECT * FROM saved_items
+WHERE deleted_at IS NULL
+ORDER BY updated_at DESC;
+
+getSnippetPendingItems:
+SELECT * FROM saved_items
+WHERE book_uuid = ? AND snippet_pending = 1 AND deleted_at IS NULL;
+
+moveSavedItems:
+UPDATE saved_items SET book_uuid = :intoUuid, book_key = :intoKey,
+    dropbox_chapter_ref = CASE WHEN book_key = :intoKey THEN dropbox_chapter_ref END
+WHERE book_uuid = :fromUuid OR book_key = :fromKey;
+
+-- A really deleted book: its live items become tombstones (QA-BUG-0487).
+-- An item is the book's by its local id or by its portable key: a pulled item can carry only the key.
+getLiveSavedItemIdsForBook:
+SELECT id, remote_revision FROM saved_items WHERE (book_uuid = :bookUuid OR book_key = :bookKey) AND deleted_at IS NULL;
+
+tombstoneSavedItem:
+UPDATE saved_items SET deleted_at = :now, updated_at = :now WHERE id = :id;
+
+deleteAllSavedItems:
+DELETE FROM saved_items;
+
+-- Items Parrot Cloud has never acknowledged and that have nothing queued,
+-- such as bookmarks migrated from before saved items synced. A tombstone is never swept up: a device-only removal
+-- tombstones an item that may have reached the cloud with its ack lost, and must not delete it there.
+getUnsyncedSavedItems:
+SELECT * FROM saved_items
+WHERE remote_revision IS NULL
+AND deleted_at IS NULL
+AND id NOT IN (SELECT entity_id FROM sync_outbox WHERE entity_type = 'saved_item');
+
+countPendingSavedItemMutations:
+-- A preserved change (refused for good, or parked for a book that never lands) is not waiting for anything.
+SELECT COUNT(*) FROM sync_outbox WHERE entity_type = 'saved_item' AND state <> 'conflict_preserved';
+
+setSavedItemRemoteRevision:
+UPDATE saved_items SET remote_revision = :revision WHERE id = :id;

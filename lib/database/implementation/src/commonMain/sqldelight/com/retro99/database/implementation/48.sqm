@@ -1,0 +1,27 @@
+-- Shelves and tags the reader makes (local; sync comes later). Not the server `collections`/`tags`.
+CREATE TABLE user_shelf (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE user_shelf_book (
+    shelf_id TEXT NOT NULL,
+    book_uuid TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (shelf_id, book_uuid)
+);
+
+CREATE INDEX idx_user_shelf_book_book ON user_shelf_book(book_uuid);
+
+CREATE TABLE user_book_tag (
+    book_uuid TEXT NOT NULL,
+    tag TEXT NOT NULL COLLATE NOCASE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (book_uuid, tag)
+);
+
+CREATE INDEX idx_user_book_tag_tag ON user_book_tag(tag);

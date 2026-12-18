@@ -1,0 +1,12 @@
+# Cloudflare Pages, https://parrotapp.dev (docs/web-launch-report.txt, HOST SETTINGS; checked by
+# web/tools/launch-check.mjs). Pages applies these before it looks for a file, so no rule may match
+# a file of the build: no "/* /index.html 200", which would answer index.html for parrot.js and
+# the .wasm too. Every path that is not a file gets index.html with 200 from Pages itself, because
+# the folder has no 404.html. The phone apps link these two (CloudTermsAcceptanceLinks.kt).
+# Clean addresses need no line: Pages answers /ebook-to-audiobook with ebook-to-audiobook.html (200) and
+# sends /ebook-to-audiobook.html to /ebook-to-audiobook (308), as it does for /dropbox-callback
+# (checked on parrotapp.dev 2026-11-17). A rule here would only be at risk of catching a file.
+/privacy   https://parrot.lunariastudios.dev/privacy  301
+/privacy/  https://parrot.lunariastudios.dev/privacy  301
+/terms     https://parrot.lunariastudios.dev/terms    301
+/terms/    https://parrot.lunariastudios.dev/terms    301

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="strict-origin">
+    <base href="/">
+    <title>Ebook to Audiobook · Free EPUB to MP3 Converter | Parrot</title>
+    <meta name="description" content="Convert an EPUB chapter to an MP3 audiobook with Parrot. Choose an English voice, preview a sample and download the chapter. Free, private and no account needed.">
+    <link rel="canonical" href="https://parrotapp.dev/ebook-to-audiobook">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Parrot">
+    <meta property="og:title" content="Ebook to Audiobook · Parrot">
+    <meta property="og:description" content="Turn an EPUB chapter into a downloadable MP3 on your device.">
+    <meta property="og:url" content="https://parrotapp.dev/ebook-to-audiobook">
+    <meta name="theme-color" content="#F7F1E8" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#16110D" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="/icons/icon-32.png" type="image/png">
+    <link rel="stylesheet" href="/ebook-audiobook.css">
+    <script src="/page-policy.js"></script>
+    <script type="module" src="/ebook-audiobook.mjs"></script>
+</head>
+<body>
+<header class="site-header">
+    <a class="brand" href="/"><img src="/icons/icon-192.png" alt="" width="32" height="32">Parrot</a>
+    <a href="/">Open Parrot <span aria-hidden="true">↗</span></a>
+</header>
+<main data-audiobook-converter>
+    <section class="intro" aria-labelledby="page-title">
+        <h1 id="page-title">Ebook to<br> <em>Audiobook</em></h1>
+        <p class="intro-copy">Turn a chapter of your EPUB into an MP3 you can listen to anywhere.</p>
+        <p class="privacy">Free to use. No account needed. Your book and audio stay in your browser.</p>
+    </section>
+    <section class="converter" aria-labelledby="converter-title">
+        <h2 id="converter-title">Convert a chapter</h2>
+        <label for="ebook">EPUB file</label>
+        <input id="ebook" type="file" accept=".epub,application/epub+zip" aria-describedby="file-help" disabled>
+        <p id="file-help" class="help">Choose an EPUB without copy protection.</p>
+        <noscript><p>Turn on JavaScript to use the converter.</p></noscript>
+        <div id="options" hidden>
+            <div class="selection">
+                <label for="chapter">Chapter</label>
+                <select id="chapter"></select>
+            </div>
+            <div class="voice-picker">
+                <p class="field-label" id="voice-label">English voice</p>
+                <div class="voice-controls">
+                    <button type="button" id="voice-toggle" class="secondary voice-toggle" aria-expanded="false" aria-controls="voice-choices">
+                        <span><span id="voice-name"></span><small id="voice-description"></small></span>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                            <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="preview" class="secondary">Preview voice</button>
+                </div>
+                <div id="voice-choices" hidden>
+                    <div class="voice-packs" role="group" aria-label="Voice pack">
+                        <button type="button" class="secondary" data-voice-pack="kokoro" aria-pressed="true">Kokoro</button>
+                        <button type="button" class="secondary" data-voice-pack="supertonic" aria-pressed="false">Supertonic</button>
+                    </div>
+                    <div id="voice-groups" class="voice-choices" role="radiogroup" aria-labelledby="voice-label"></div>
+                </div>
+                <div class="voice-terms" id="voice-terms" hidden>
+                    <p>Supertonic generates AI speech on your device. Read the <a href="/composeResources/resources.translations/files/supertonic_openrail_m_license.txt" target="_blank" rel="noopener">Supertonic model terms</a> before using it.</p>
+                    <button type="button" id="accept-voice-terms" class="secondary">Accept Supertonic terms</button>
+                </div>
+            </div>
+            <audio id="sample" controls preload="metadata" aria-label="Voice preview" hidden></audio>
+            <div class="actions">
+                <button type="button" id="convert">Generate MP3</button>
+            </div>
+        </div>
+        <div class="progress" id="work" hidden>
+            <progress id="progress" aria-label="Conversion progress"></progress>
+            <button type="button" id="cancel" class="secondary">Cancel</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+        <a id="download" class="download" hidden>Download MP3</a>
+    </section>
+    <section class="details" aria-labelledby="details-title">
+        <h2 id="details-title">Before you convert</h2>
+        <dl>
+            <div><dt>One MP3 per selection</dt><dd>Choose a chapter with readable text. Chapters that share a section in the EPUB are listed and exported together.</dd></div>
+            <div><dt>English voices on your device</dt><dd>The first preview or conversion downloads the voice pack you choose. Your browser can reuse it for the next chapter.</dd></div>
+        </dl>
+    </section>
+</main>
+<footer class="site-footer">
+    <a href="/privacy">Privacy</a>
+    <a href="/lamejs-1.2.7/notices.txt">MP3 encoder credits</a>
+</footer>
+</body>
+</html>

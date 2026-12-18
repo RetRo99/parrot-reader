@@ -1,0 +1,55 @@
+CREATE TABLE IF NOT EXISTS cloud_book_file_state (
+    library_book_id TEXT NOT NULL,
+    cloud_book_file_id TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    relative_path TEXT NOT NULL DEFAULT '',
+    file_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,
+    content_hash_algorithm TEXT NOT NULL,
+    remote_revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (library_book_id, media_type, relative_path)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_book_file_state_book
+ON cloud_book_file_state(library_book_id);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_book_file_state_hash
+ON cloud_book_file_state(content_hash_algorithm, content_hash);
+
+upsertCloudBookFileState:
+INSERT OR REPLACE INTO cloud_book_file_state(
+    library_book_id, cloud_book_file_id, media_type, relative_path,
+    file_name, status, size_bytes, content_hash, content_hash_algorithm, remote_revision, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getCloudBookFileStates:
+SELECT * FROM cloud_book_file_state WHERE library_book_id = ?;
+
+observeAllCloudBookFileStates:
+SELECT * FROM cloud_book_file_state ORDER BY updated_at DESC;
+
+deleteCloudBookFileState:
+DELETE FROM cloud_book_file_state
+WHERE library_book_id = ? AND media_type = ? AND relative_path = ?;
+
+deleteCloudBookFileStateUnlessStatus:
+DELETE FROM cloud_book_file_state
+WHERE library_book_id = ? AND media_type = ? AND relative_path = ? AND status != ?;
+
+deleteAllCloudBookFileStates:
+DELETE FROM cloud_book_file_state;
+
+findCloudFileByHash:
+SELECT * FROM cloud_book_file_state
+WHERE content_hash_algorithm = ? AND content_hash = ?
+ORDER BY updated_at ASC
+LIMIT 1;
+
+deleteCloudBookFileStatesForBook:
+DELETE FROM cloud_book_file_state WHERE library_book_id = ?;
+
+getCloudBookFileStateById:
+SELECT * FROM cloud_book_file_state WHERE cloud_book_file_id = ? LIMIT 1;

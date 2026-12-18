@@ -1,0 +1,3 @@
+# The landing page and ebook converter are public. App pages show each person's own books.
+User-agent: *
+Allow: /

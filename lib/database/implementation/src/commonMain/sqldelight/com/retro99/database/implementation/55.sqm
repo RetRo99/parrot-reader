@@ -1,0 +1,11 @@
+-- A library audiobook's tracks, in play order (docs/library-audiobooks-plan.md §2). The book's
+-- device_files row (media type 'audiobook') holds the folder; this table holds what is in it.
+CREATE TABLE IF NOT EXISTS library_audio_tracks (
+    library_book_id TEXT NOT NULL,
+    track_index INTEGER NOT NULL,
+    file_name TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    content_hash TEXT NOT NULL,
+    duration_ms INTEGER,
+    PRIMARY KEY (library_book_id, track_index)
+);

@@ -1,0 +1,236 @@
+[versions]
+agp = "9.1.0"
+compileSdk = "37"
+minSdk = "29"
+targetSdk = "36"
+androidx-activity = "1.13.0"
+androidx-appcompat = "1.7.1"
+androidx-browser = "1.9.0"
+androidx-core = "1.19.1"
+androidx-espresso = "3.7.0"
+androidx-fragment = "1.8.5"
+androidx-lifecycle = "2.11.0"
+androidx-work = "2.10.1"
+androidx-testExt = "1.3.0"
+androidx-baselineprofile = "1.5.0"
+composeHotReload = "1.2.0"
+composeMultiplatform = "1.13.0-alpha01"
+junit = "4.13.2"
+kotlin = "2.4.20"
+kotlinx-coroutines = "1.11.0"
+ksoup = "0.2.6"
+material3 = "1.12.0-alpha03"
+jdk = "17"
+# Additional versions from user reference
+kotlinResult = "2.3.1"
+ktor = "3.6.0"
+datetime = "0.8.0"
+koin = "4.2.2"
+koin-compiler-plugin = "1.2.1"
+serialization = "1.11.0"
+navigation3 = "1.1.2"
+navigation3-lifecycle = "2.11.0"
+coil = "3.6.3"
+multiplatformSettings = "1.3.0"
+firebase-gitlive-sdk = "2.7.0"
+firebase-bom = "34.19.0"
+gradlePlugins-crashlytics = "3.0.6"
+gradlePlugins-google-services = "4.4.2"
+kermit = "2.2.0"
+# 0.x: minor versions break the API (0.8.0 renamed apiKey to projectToken). Read the changelog before upgrading.
+posthog-kmp = "0.8.0"
+# Uploads the R8 mapping to PostHog error tracking (androidApp); needs posthog-cli on the machine that builds the release.
+posthog-gradle-plugin = "1.8.0"
+readium = "3.4.0"
+media3 = "1.11.1"
+xmlutil = "1.0.2"
+room = "2.8.5"
+ksp = "2.3.12"
+sqlite = "2.7.1"
+sqldelight = "2.4.0"
+multiplatformMarkdown = "0.45.0"
+filekit = "0.16.0"
+colorpicker = "1.3.0"
+reorderable = "3.1.0"
+supabase = "3.8.0"
+roborazzi = "1.76.0"
+robolectric = "4.17"
+
+
+[libraries]
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+junit = { module = "junit:junit", version.ref = "junit" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
+androidx-benchmark-macro = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "androidx-baselineprofile" }
+androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version = "2.3.0" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version = "1.4.1" }
+androidx-testExt-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-testExt" }
+androidx-espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "androidx-espresso" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "androidx-browser" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
+androidx-fragment = { module = "androidx.fragment:fragment-ktx", version.ref = "androidx-fragment" }
+compose-uiTooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.ref = "composeMultiplatform" }
+androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
+androidx-lifecycle-runtimeCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
+androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version = "2.11.0" }
+androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "androidx-work" }
+compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "material3" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
+compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
+compose-ui-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composeMultiplatform" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+mockk = { module = "io.mockk:mockk", version = "1.14.11" }
+compose-uiTestJunit4 = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "composeMultiplatform" }
+kotlinx-coroutinesSwing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
+
+# Ktor
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-http = { module = "io.ktor:ktor-http", version.ref = "ktor" }
+ktor-client-auth = { module = "io.ktor:ktor-client-auth", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+graphql-java = { module = "com.graphql-java:graphql-java", version = "22.3" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+
+# Kotlin Result
+kotlin-result = { module = "com.michael-bull.kotlin-result:kotlin-result", version.ref = "kotlinResult" }
+kotlin-result-coroutines = { module = "com.michael-bull.kotlin-result:kotlin-result-coroutines", version.ref = "kotlinResult" }
+
+# Coroutines
+ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
+coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
+mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
+coroutines-guava = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-guava", version.ref = "kotlinx-coroutines" }
+
+# DateTime
+datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "datetime" }
+
+# Koin
+koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
+koin-android = { module = "io.insert-koin:koin-android", version.ref = "koin" }
+koin-compose = { module = "io.insert-koin:koin-compose", version.ref = "koin" }
+koin-compose-viewmodel = { module = "io.insert-koin:koin-compose-viewmodel", version.ref = "koin" }
+koin-annotations = { module = "io.insert-koin:koin-annotations", version.ref = "koin" }
+
+# Serialization
+serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+
+# Navigation 3
+navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+navigation3-viewmodel = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "navigation3-lifecycle" }
+navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version = "1.1.0" }
+
+# Coil
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network-ktor = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
+
+
+# Archiving (bzip2 model extraction)
+
+# Multiplatform Settings
+multiplatformSettings = { module = "com.russhwolf:multiplatform-settings", version.ref = "multiplatformSettings" }
+multiplatformSettingsTest = { module = "com.russhwolf:multiplatform-settings-test", version.ref = "multiplatformSettings" }
+multiplatformSettingsCoroutines = { module = "com.russhwolf:multiplatform-settings-coroutines", version.ref = "multiplatformSettings" }
+
+# Markdown
+markdown = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "multiplatformMarkdown" }
+
+# Android Security
+androidx-security-crypto = { module = "androidx.security:security-crypto", version = "1.1.0-alpha06" }
+
+gitlive-firebase-kotlin-crashlytics = { module = "dev.gitlive:firebase-crashlytics", version.ref = "firebase-gitlive-sdk" }
+gitlive-firebase-kotlin-analytics = { module = "dev.gitlive:firebase-analytics", version.ref = "firebase-gitlive-sdk" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebase-bom" }
+firebase-crashlytics-android = { module = "com.google.firebase:firebase-crashlytics", version = "19.3.0" }
+firebase-analytics-android = { module = "com.google.firebase:firebase-analytics", version = "22.1.2" }
+# Huawei's install referrer, from developer.huawei.com/repo (settings.gradle.kts), pinned; 20 KB AAR with no dependencies.
+huawei-installreferrer = { module = "com.huawei.hms:ads-installreferrer", version = "3.4.91.301" }
+installreferrer = { module = "com.android.installreferrer:installreferrer", version = "2.2" }
+firebase-common = { module = "com.google.firebase:firebase-common", version = "21.0.0" }
+kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
+posthog-kmp = { module = "com.posthog:posthog-kmp", version.ref = "posthog-kmp" }
+# The session replay mask modifier lives here; posthog-kmp 0.8.0 pulls exactly this version.
+posthog-android = { module = "com.posthog:posthog-android", version = "3.66.0" }
+# The OkHttp the app really resolves: 5.5.0 (ktor-client-okhttp 3.6.0 pulls it over posthog-android's 4.12.0; checked with :androidApp:dependencies releaseRuntimeClasspath 2026-11-19). Only on the compile classpath of the replay upload gate; keep in step with that resolution.
+okhttp = { module = "com.squareup.okhttp3:okhttp", version = "5.5.0" }
+atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version = "0.23.1" }
+xmlutil-serialization = { module = "io.github.pdvrieze.xmlutil:serialization", version.ref = "xmlutil" }
+
+# Readium (Android-only EPUB reader SDK)
+readium-shared = { module = "org.readium.kotlin-toolkit:readium-shared", version.ref = "readium" }
+readium-streamer = { module = "org.readium.kotlin-toolkit:readium-streamer", version.ref = "readium" }
+readium-navigator = { module = "org.readium.kotlin-toolkit:readium-navigator", version.ref = "readium" }
+readium-navigatorMedia = { module = "org.readium.kotlin-toolkit:readium-navigator-media", version.ref = "readium" }
+readium-adapterExoplayer = { module = "org.readium.kotlin-toolkit:readium-adapter-exoplayer", version.ref = "readium" }
+readium-adapterPdfium = { module = "org.readium.kotlin-toolkit:readium-adapter-pdfium", version.ref = "readium" }
+# What readium-adapter-pdfium 3.4.0 brings; named here to tell a password-protected PDF on import.
+pdfiumAndroid = { module = "com.github.marain87:PdfiumAndroid", version = "1.9.8" }
+# PdfiumAndroid has no text API: pdfbox-android reads the first pages of an own PDF for the setup book card (QA-BUG-2877).
+pdfboxAndroid = { module = "com.tom-roush:pdfbox-android", version = "2.0.27.0" }
+# The PDF view readium-adapter-pdfium 3.4.0 brings; pen mode draws in its own draw pass.
+androidPdfViewer = { module = "com.github.marain87:AndroidPdfViewer", version = "3.2.8" }
+
+# Media3 (ExoPlayer for audio playback)
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-datasource = { module = "androidx.media3:media3-datasource", version.ref = "media3" }
+media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
+androidx-media = { module = "androidx.media:media", version = "1.7.0" }
+
+# Core library desugaring (required for Readium 3.0 on API < 26)
+desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.5" }
+
+# SQLDelight
+sqldelight-runtime = { module = "app.cash.sqldelight:runtime", version.ref = "sqldelight" }
+sqldelight-coroutines = { module = "app.cash.sqldelight:coroutines-extensions", version.ref = "sqldelight" }
+sqldelight-android-driver = { module = "app.cash.sqldelight:android-driver", version.ref = "sqldelight" }
+sqldelight-native-driver = { module = "app.cash.sqldelight:native-driver", version.ref = "sqldelight" }
+sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", version.ref = "sqldelight" }
+
+# FileKit (cross-platform file picker)
+filekit-core = { module = "io.github.vinceglb:filekit-core", version.ref = "filekit" }
+filekit-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
+
+# Color Picker (Kotlin Multiplatform)
+colorpicker-compose = { module = "com.github.skydoves:colorpicker-compose", version.ref = "colorpicker" }
+
+# Reorderable (drag-and-drop reordering for Compose Multiplatform)
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+supabase-auth = { module = "io.github.jan-tennert.supabase:auth-kt", version.ref = "supabase" }
+supabase-postgrest = { module = "io.github.jan-tennert.supabase:postgrest-kt", version.ref = "supabase" }
+supabase-storage = { module = "io.github.jan-tennert.supabase:storage-kt", version.ref = "supabase" }
+supabase-functions = { module = "io.github.jan-tennert.supabase:functions-kt", version.ref = "supabase" }
+
+[bundles]
+ktorClientBundle = [
+    "ktor-client-core",
+    "ktor-client-auth",
+    "ktor-client-content-negotiation",
+]
+
+[plugins]
+androidTest = { id = "com.android.test", version.ref = "agp" }
+baselineprofile = { id = "androidx.baselineprofile", version.ref = "androidx-baselineprofile" }
+androidApplication = { id = "com.android.application", version.ref = "agp" }
+androidKotlinMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
+composeHotReload = { id = "org.jetbrains.compose.hot-reload", version.ref = "composeHotReload" }
+composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+koinCompilerPlugin = { id = "io.insert-koin.compiler.plugin", version.ref = "koin-compiler-plugin" }
+kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+posthogAndroid = { id = "com.posthog.android", version.ref = "posthog-gradle-plugin" }
+crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "gradlePlugins-crashlytics" }
+googleServices = { id = "com.google.gms.google-services", version.ref = "gradlePlugins-google-services" }
+sqldelight = { id = "app.cash.sqldelight", version.ref = "sqldelight" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

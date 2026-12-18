@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. SecureSettings is keyed to this device's Keystore, so a
+     restored copy is unreadable; downloads and models are re-fetchable. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="SecureSettings.xml" />
+        <exclude domain="file" path="tts-models" />
+        <exclude domain="file" path="ebooks" />
+        <!-- Book files would blow the 25 MB cloud quota and fail the backup. -->
+        <exclude domain="file" path="library" />
+        <exclude domain="file" path="parrot_logs.txt" />
+        <exclude domain="file" path="parrot_logs_old.txt" />
+        <!-- Regenerable and large: prepared read-aloud audio (tens of MB per book)
+             and the dictionary copied out of the APK (21 MB) put a normal library
+             over the 25 MB Auto Backup quota, so no backup ever happened. -->
+        <exclude domain="file" path="tts-prepared" />
+        <exclude domain="file" path="tts-prepared-inbox" />
+        <exclude domain="file" path="tts-prepared-outbox" />
+        <exclude domain="file" path="packs" />
+        <!-- Covers come back with the book files, which are excluded too. -->
+        <exclude domain="file" path="imported_covers" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="SecureSettings.xml" />
+        <exclude domain="file" path="tts-models" />
+        <exclude domain="file" path="ebooks" />
+        <exclude domain="file" path="parrot_logs.txt" />
+        <exclude domain="file" path="parrot_logs_old.txt" />
+        <!-- Regenerable: prepared read-aloud audio and the bundled dictionary copy. -->
+        <exclude domain="file" path="tts-prepared" />
+        <exclude domain="file" path="tts-prepared-inbox" />
+        <exclude domain="file" path="tts-prepared-outbox" />
+        <exclude domain="file" path="packs" />
+    </device-transfer>
+</data-extraction-rules>

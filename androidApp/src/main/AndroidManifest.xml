@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Audio playback permissions -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Download service permissions -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- RA-14: preparation and read-aloud playback hold a partial wake lock (not only via work-runtime). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Own voice: asked only when the person taps Start in the recording dialog, never at app start. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- "Look up in..." and Translate: the apps that take selected text (dictionaries, translators). -->
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DEFINE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TRANSLATE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name="com.retro99.parrot.android.ParrotApplication"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Parrot.Starting">
+        <activity
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:name="com.retro99.parrot.android.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Deep link intent filter for notification clicks and external links -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="parrot" />
+                <data android:scheme="storyteller" />
+            </intent-filter>
+
+            <!-- Open with and share: EPUB, PDF, CBZ, Kindle and FB2 files from other apps (IncomingBook),
+                 the kinds the library's Files button imports; TXT, HTML and Word are only picked there, not
+                 offered every shared text. Many apps send
+                 application/octet-stream for a download; IncomingBook rejects a file of
+                 any other kind with a message. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:scheme="content" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fb2+zip" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- Audio files: one audiobook (an M4B is a book of its own). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:scheme="content" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-fb2+zip" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- Share text or a web link from any app: it becomes an article on the Read later shelf (IncomingBook.importText). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name="com.retro99.reader.ui.align.AlignForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <!-- Background jobs (Cast's analysis) show their notification through the work library's foreground service,
+             which must declare the type it is started with. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- Media playback foreground service for audio with Android Auto support -->
+        <service
+            android:name="com.retro99.reader.ui.playback.MediaPlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- Nothing goes to Firebase before the usage data choice is known; start-up turns it on from
+             that choice (UsageDataSharingManager). -->
+        <meta-data
+            android:name="firebase_analytics_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false" />
+        <!-- screen_view is sent by the app's own navigation (ScreenViewTracker), one per screen shown;
+             Firebase's automatic Activity reports would mix in on top. -->
+        <meta-data
+            android:name="google_analytics_automatic_screen_reporting_enabled"
+            android:value="false" />
+
+        <!-- Android Auto configuration -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <meta-data
+            android:name="com.retro99.parrot.SUPABASE_URL"
+            android:value="https://your-project.supabase.co" />
+        <meta-data
+            android:name="com.retro99.parrot.SUPABASE_PUBLISHABLE_KEY"
+            android:value="YOUR_SUPABASE_PUBLISHABLE_KEY" />
+
+        <!-- Dropbox's public app identifier for OAuth with PKCE. -->
+        <meta-data
+            android:name="com.retro99.parrot.DROPBOX_APP_KEY"
+            android:value="YOUR_DROPBOX_APP_KEY" />
+
+        <!-- Download foreground service for ebooks -->
+        <service
+            android:name="com.retro99.reader.data.download.DownloadForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Keeps copies to other servers running while Parrot is in the background -->
+        <service
+            android:name="com.retro99.books.ui.copy.CopyForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="com.retro99.reader.ui.tts.TtsVoicePreparationForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="com.retro99.reader.ui.m4b.M4bForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="com.retro99.reader.ui.tts.TtsChapterPreparationForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name="com.retro99.reader.ui.tts.ChapterExportForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- An update force-stops the app and Android drops its scheduled work; this starts it again. -->
+        <receiver
+            android:name="com.retro99.parrot.android.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- "Continue reading" home-screen widget. -->
+        <receiver
+            android:name="com.retro99.parrot.android.ContinueReadingWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/continue_reading_widget_info" />
+        </receiver>
+
+        <!-- FileProvider for sharing log files -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- onnxruntime's own provider loads libonnxruntime (32 MB) on the main thread before Application.onCreate
+             and starts a Microsoft telemetry client (device id, network and battery listeners) for every launch,
+             whether or not a voice is ever used. The native library loads by itself when the first neural
+             session opens. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            tools:node="remove" />
+    </application>
+
+</manifest>

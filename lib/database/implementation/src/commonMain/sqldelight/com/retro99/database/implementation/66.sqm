@@ -1,0 +1,2 @@
+-- A private ordinal to reuse when a previously mapped Dropbox saved item has no local book file.
+ALTER TABLE saved_items ADD COLUMN dropbox_chapter_ref TEXT;

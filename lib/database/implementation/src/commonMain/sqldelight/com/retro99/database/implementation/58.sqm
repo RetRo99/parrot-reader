@@ -1,0 +1,25 @@
+-- Smart shelves (saved rule filters) and highlight tags; both sync through Parrot Cloud
+-- (cloud_shelf_items kinds user_smart_shelf and user_saved_item_tag, server 20261016200000).
+-- remote_revision NULL: Parrot Cloud does not have the row as it is now.
+CREATE TABLE user_smart_shelf (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    match_all INTEGER NOT NULL,
+    rules_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    remote_revision INTEGER
+);
+
+-- Tags on saved highlights and notes: their own words, not user_book_tag's.
+CREATE TABLE saved_item_tag (
+    saved_item_id TEXT NOT NULL,
+    tag TEXT NOT NULL COLLATE NOCASE,
+    added_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    remote_revision INTEGER,
+    PRIMARY KEY (saved_item_id, tag)
+);
+
+CREATE INDEX idx_saved_item_tag_tag ON saved_item_tag(tag);

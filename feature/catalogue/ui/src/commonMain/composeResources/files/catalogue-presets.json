@@ -1,0 +1,64 @@
+[
+  {
+    "id": "wikisource-en",
+    "name": "Wikisource",
+    "address": "https://ws-export.wmcloud.org/opds/en/Ready_for_export.xml",
+    "description": "Older books that Wikisource volunteers have typed up and checked against printed editions, in English. Each book is made into an EPUB file when you download it, which can take a moment.",
+    "shortDescription": "Older books typed up and checked by volunteers, in English.",
+    "accountLabel": "No account needed",
+    "needsAccount": false,
+    "termsUrl": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+  },
+  {
+    "id": "project-gutenberg",
+    "name": "Project Gutenberg",
+    "address": "https://www.gutenberg.org/ebooks.opds/",
+    "listEntriesAreBooks": true,
+    "searchTemplate": "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}",
+    "description": "A volunteer-run library of older books, mostly ones whose US copyright has expired. Books come as EPUB files you can read in Parrot.",
+    "shortDescription": "Older books, mostly ones whose US copyright has expired.",
+    "accountLabel": "No account needed",
+    "needsAccount": false,
+    "termsUrl": "https://www.gutenberg.org/policy/terms_of_use.html"
+  },
+  {
+    "id": "unglue-it",
+    "name": "Unglue.it",
+    "address": "https://unglue.it/api/opds/",
+    "description": "Free books that authors and publishers have released under open licences, and some older books whose copyright has expired.",
+    "shortDescription": "Openly licensed books, and older ones out of copyright.",
+    "accountLabel": "No account needed",
+    "needsAccount": false,
+    "termsUrl": "https://unglue.it/terms/"
+  },
+  {
+    "id": "ebooks-libres-et-gratuits",
+    "name": "Ebooks libres et gratuits",
+    "address": "https://www.ebooksgratuits.com/opds/",
+    "description": "Classic French books, prepared and proofread by volunteers. The books are in French.",
+    "shortDescription": "Classic books in French.",
+    "accountLabel": "No account needed",
+    "needsAccount": false,
+    "termsUrl": "https://www.ebooksgratuits.com/droitaut.php"
+  },
+  {
+    "id": "textos-info",
+    "name": "textos.info",
+    "address": "https://www.textos.info/catalogo.atom",
+    "description": "An open, free library of classic books in Spanish.",
+    "shortDescription": "Classic books in Spanish.",
+    "accountLabel": "No account needed",
+    "needsAccount": false,
+    "termsUrl": "https://www.textos.info/informacion-legal"
+  },
+  {
+    "id": "standard-ebooks",
+    "name": "Standard Ebooks",
+    "address": "https://standardebooks.org/feeds/opds",
+    "description": "Carefully edited editions of classic books.",
+    "shortDescription": "Carefully edited editions of classic books.",
+    "accountLabel": "Patron account needed",
+    "needsAccount": true,
+    "termsUrl": null
+  }
+]

@@ -1,0 +1,74 @@
+-- ============================================
+-- BOOKS TABLE (main entity)
+-- ============================================
+
+-- Keyed by server entry and uuid: one server added under two entries gives two books with one uuid.
+CREATE TABLE IF NOT EXISTS books (
+    uuid TEXT NOT NULL,
+    server_id TEXT NOT NULL DEFAULT 'legacy',
+    server_type TEXT,
+    id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    language TEXT,
+    publication_date TEXT,
+    description TEXT,
+    rating REAL,
+    suffix TEXT,
+    status_uuid TEXT,
+    cover_url TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    isbn TEXT,
+    asin TEXT,
+    audio_duration_ms INTEGER,
+    -- Each audio file's length in ms, comma-separated in playlist order, when known.
+    audio_track_durations_ms TEXT,
+    PRIMARY KEY (server_id, uuid)
+);
+
+CREATE INDEX IF NOT EXISTS idx_books_title ON books(title);
+CREATE INDEX IF NOT EXISTS idx_books_rating ON books(rating);
+CREATE INDEX IF NOT EXISTS idx_books_status ON books(status_uuid);
+CREATE INDEX IF NOT EXISTS idx_books_server_id ON books(server_id);
+CREATE INDEX IF NOT EXISTS idx_books_uuid ON books(uuid);
+
+-- Queries for books
+upsertBook:
+INSERT OR REPLACE INTO books(uuid, server_id, server_type, id, title, subtitle, language, publication_date, description, rating, suffix, status_uuid, cover_url, created_at, updated_at, isbn, asin, audio_duration_ms, audio_track_durations_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getAllBooks:
+SELECT * FROM books ORDER BY title ASC;
+
+-- Any entry's row: every entry of one server describes the same item.
+getBookByUuid:
+SELECT * FROM books WHERE uuid = ? ORDER BY server_id LIMIT 1;
+
+getBooksByServer:
+SELECT * FROM books WHERE server_id = ? ORDER BY title ASC;
+
+getBookByServerAndUuid:
+SELECT * FROM books WHERE server_id = ? AND uuid = ?;
+
+deleteAllBooks:
+DELETE FROM books;
+
+deleteBook:
+DELETE FROM books WHERE uuid = ?;
+
+deleteBooksByServer:
+DELETE FROM books WHERE server_id = ?;
+
+getBooksCount:
+SELECT COUNT(*) FROM books;
+
+getBooksCountByServer:
+SELECT COUNT(*) FROM books WHERE server_id = ?;
+
+getBooksByRating:
+SELECT * FROM books WHERE rating >= ? ORDER BY rating DESC;
+
+searchBooksByTitle:
+SELECT * FROM books WHERE title LIKE ? ORDER BY title ASC;
+

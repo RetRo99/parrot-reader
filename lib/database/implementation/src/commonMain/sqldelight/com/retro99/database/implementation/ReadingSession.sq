@@ -1,0 +1,84 @@
+-- ============================================
+-- READING_SESSION TABLE
+-- Tracks individual reading sessions for statistics
+-- ============================================
+
+CREATE TABLE IF NOT EXISTS reading_session (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    book_uuid TEXT NOT NULL,
+    book_title TEXT NOT NULL,
+    book_type TEXT NOT NULL,
+    start_time INTEGER NOT NULL,
+    end_time INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    pages_read INTEGER,
+    start_progression REAL,
+    end_progression REAL,
+    reading_speed_wpm INTEGER,
+    -- session_recap.session_id of the same reader session (33.sqm). Local only.
+    recap_session_id TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_reading_session_book ON reading_session(book_uuid);
+CREATE INDEX IF NOT EXISTS idx_reading_session_start_time ON reading_session(start_time);
+
+-- Queries
+insertSession:
+INSERT INTO reading_session(
+    book_uuid, book_title, book_type, start_time, end_time, duration_ms,
+    pages_read, start_progression, end_progression, reading_speed_wpm,
+    recap_session_id
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getAllSessions:
+SELECT * FROM reading_session ORDER BY start_time DESC;
+
+getSessionsByBookUuid:
+SELECT * FROM reading_session WHERE book_uuid = ? ORDER BY start_time DESC;
+
+getRecentSessions:
+SELECT * FROM reading_session ORDER BY start_time DESC LIMIT ?;
+
+-- Get most read books
+getMostReadBooks:
+SELECT book_uuid, book_title, SUM(duration_ms) AS total_duration_ms, COUNT(*) AS session_count
+FROM reading_session
+WHERE start_time >= ? AND start_time <= ?
+GROUP BY book_uuid
+ORDER BY total_duration_ms DESC
+LIMIT ?;
+
+-- Get sessions inserted after a local id marker (for sync sweeps)
+getSessionsAfterId:
+SELECT * FROM reading_session
+WHERE id > ?
+ORDER BY id ASC
+LIMIT ?;
+
+-- Natural identity lookup used to deduplicate synchronized sessions
+getSessionByNaturalKey:
+SELECT * FROM reading_session
+WHERE book_uuid = ? AND book_type = ? AND start_time = ? AND end_time = ? AND duration_ms = ?
+LIMIT 1;
+
+deleteSession:
+DELETE FROM reading_session WHERE id = ?;
+
+deleteAllSessions:
+DELETE FROM reading_session;
+
+-- A deleted statistics session takes its recap with it.
+deleteRecapOfSession:
+DELETE FROM session_recap WHERE session_id = (
+    SELECT recap_session_id FROM reading_session WHERE id = ?
+);
+
+deleteLinkedRecaps:
+DELETE FROM session_recap WHERE session_id IN (
+    SELECT recap_session_id FROM reading_session WHERE recap_session_id IS NOT NULL
+);
+
+
+moveReadingSessions:
+UPDATE reading_session SET book_uuid = ? WHERE book_uuid = ?;

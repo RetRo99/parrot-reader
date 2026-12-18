@@ -1,0 +1,23 @@
+-- Install traits for analytics (lib/analytics/api InstallTraits): only counts and media types,
+-- never a title or an ID.
+
+-- Books on the active profile: the library (device and Parrot Cloud) plus every server's catalogue.
+libraryBookCount:
+SELECT (SELECT COUNT(*) FROM library_books WHERE deleted_at IS NULL) + (SELECT COUNT(*) FROM books) AS book_count;
+
+-- The media types those books come in ('ebook', 'readaloud', 'audiobook', ...). It runs again on
+-- every write to these tables, and a catalogue sync writes media_files row by row: the catalogue
+-- side asks for each type a server stores (lib/server-*) with a lookup that stops at the first
+-- match, instead of reading every row for DISTINCT.
+libraryMediaTypes:
+SELECT DISTINCT media_type FROM device_files
+WHERE library_book_id IN (SELECT library_book_id FROM library_books WHERE deleted_at IS NULL)
+UNION
+SELECT DISTINCT media_type FROM cloud_book_file_state
+WHERE library_book_id IN (SELECT library_book_id FROM library_books WHERE deleted_at IS NULL)
+UNION
+SELECT 'ebook' WHERE EXISTS (SELECT 1 FROM media_files WHERE type = 'ebook' LIMIT 1)
+UNION
+SELECT 'audiobook' WHERE EXISTS (SELECT 1 FROM media_files WHERE type = 'audiobook' LIMIT 1)
+UNION
+SELECT 'readaloud' WHERE EXISTS (SELECT 1 FROM media_files WHERE type = 'readaloud' LIMIT 1);

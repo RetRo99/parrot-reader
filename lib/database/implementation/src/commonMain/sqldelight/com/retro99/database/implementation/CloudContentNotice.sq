@@ -1,0 +1,26 @@
+CREATE TABLE IF NOT EXISTS cloud_content_notice (
+    id TEXT NOT NULL PRIMARY KEY,
+    library_book_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revision INTEGER NOT NULL
+);
+
+upsertCloudContentNotice:
+INSERT OR REPLACE INTO cloud_content_notice(id, library_book_id, outcome, created_at, revision)
+VALUES (?, ?, ?, ?, ?);
+
+observeCloudContentNotices:
+SELECT * FROM cloud_content_notice WHERE library_book_id = ? ORDER BY created_at DESC;
+
+observeCloudContentNoticeBookIds:
+SELECT DISTINCT library_book_id FROM cloud_content_notice;
+
+deleteCloudContentNotice:
+DELETE FROM cloud_content_notice WHERE id = ?;
+
+deleteAllCloudContentNotices:
+DELETE FROM cloud_content_notice;
+
+moveNoticesToBook:
+UPDATE cloud_content_notice SET library_book_id = :intoId WHERE library_book_id = :fromId;

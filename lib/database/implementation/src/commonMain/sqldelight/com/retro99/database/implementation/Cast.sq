@@ -1,0 +1,85 @@
+CREATE TABLE IF NOT EXISTS cast_character (
+    book_id TEXT NOT NULL,
+    character_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    aliases TEXT NOT NULL,
+    gender TEXT NOT NULL DEFAULT 'Unknown',
+    age_hint TEXT,
+    voice_id TEXT,
+    voice_locked INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (book_id, character_id)
+);
+
+CREATE TABLE IF NOT EXISTS cast_quote (
+    book_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    character_id INTEGER,
+    confidence REAL NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'rules',
+    PRIMARY KEY (book_id, chapter_href, start_offset)
+);
+
+CREATE TABLE IF NOT EXISTS cast_chapter (
+    book_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (book_id, chapter_href)
+);
+
+selectCastCharacters:
+SELECT * FROM cast_character WHERE book_id = ? ORDER BY character_id;
+
+upsertCastCharacter:
+INSERT OR REPLACE INTO cast_character(book_id, character_id, name, aliases, gender, age_hint, voice_id, voice_locked)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+setCastVoice:
+UPDATE cast_character SET voice_id = ?, voice_locked = ? WHERE book_id = ? AND character_id = ?;
+
+selectCastQuotes:
+SELECT * FROM cast_quote WHERE book_id = ? AND chapter_href = ? ORDER BY start_offset;
+
+upsertCastQuote:
+INSERT OR REPLACE INTO cast_quote(book_id, chapter_href, start_offset, end_offset, character_id, confidence, source)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteCastQuotesForChapter:
+DELETE FROM cast_quote WHERE book_id = ? AND chapter_href = ? AND source != 'user';
+
+selectCastChapters:
+SELECT chapter_href, revision FROM cast_chapter WHERE book_id = ?;
+
+markCastChapterDone:
+INSERT OR REPLACE INTO cast_chapter(book_id, chapter_href, revision) VALUES (?, ?, ?);
+
+deleteCastForBook:
+DELETE FROM cast_quote WHERE book_id = :bookId;
+
+deleteCastCharactersForBook:
+DELETE FROM cast_character WHERE book_id = ?;
+
+deleteCastChaptersForBook:
+DELETE FROM cast_chapter WHERE book_id = ?;
+
+deleteAllCast:
+DELETE FROM cast_quote;
+
+deleteAllCastCharacters:
+DELETE FROM cast_character;
+
+deleteAllCastChapters:
+DELETE FROM cast_chapter;
+
+selectCastQuoteCounts:
+SELECT character_id, COUNT(*) AS quotes FROM cast_quote WHERE book_id = ? AND character_id IS NOT NULL GROUP BY character_id;
+
+moveCastCharacters:
+UPDATE cast_character SET book_id = :intoId WHERE book_id = :fromId;
+
+moveCastQuotes:
+UPDATE cast_quote SET book_id = :intoId WHERE book_id = :fromId;
+
+moveCastChapters:
+UPDATE cast_chapter SET book_id = :intoId WHERE book_id = :fromId;

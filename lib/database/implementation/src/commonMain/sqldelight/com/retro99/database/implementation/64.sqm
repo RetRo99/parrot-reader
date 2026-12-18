@@ -1,0 +1,15 @@
+-- The fingerprint of each file a downloaded server copy holds (docs/release-1.0/BOOK-FINGERPRINT-DESIGN.md, stage S3),
+-- one row per copy and file role. Computed while the file is written; the row is kept when the cached file is deleted.
+-- Local only, never synced. A pure addition.
+CREATE TABLE IF NOT EXISTS copy_fingerprint (
+    server_id TEXT NOT NULL,
+    copy_uuid TEXT NOT NULL,
+    file_role TEXT NOT NULL,
+    algorithm TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    computed_at TEXT NOT NULL,
+    PRIMARY KEY (server_id, copy_uuid, file_role)
+);
+
+CREATE INDEX IF NOT EXISTS idx_copy_fingerprint_hash ON copy_fingerprint(algorithm, hash);

@@ -1,0 +1,591 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "href": "manifest.json",
+      "rel": "self",
+      "type": "application/webpub+json"
+    },
+    {
+      "href": "positions.json",
+      "type": "application/vnd.readium.position-list+json"
+    }
+  ],
+  "metadata": {
+    "@type": "http://schema.org/Book",
+    "author": "Jane Austen",
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
+    "description": "<p><i>Pride and Prejudice</i> may today be one of <a href=\"https://standardebooks.org/ebooks/jane-austen\">Jane Austen’s</a> most enduring novels, having been widely adapted to stage, screen, and other media since its publication in 1813. The novel tells the tale of five unmarried sisters and how their lives change when a wealthy eligible bachelor moves in to their neighborhood.</p>",
+    "identifier": "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice",
+    "language": "en-GB",
+    "published": "2014-05-25T00:00:00Z",
+    "title": "Pride and Prejudice"
+  },
+  "readingOrder": [
+    {
+      "href": "epub/text/titlepage.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/imprint.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-1.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-2.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-3.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-4.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-5.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-6.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-7.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-8.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-9.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-10.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-11.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-12.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-13.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-14.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-15.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-16.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-17.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-18.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-19.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-20.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-21.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-22.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-23.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-24.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-25.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-26.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-27.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-28.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-29.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-30.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-31.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-32.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-33.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-34.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-35.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-36.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-37.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-38.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-39.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-40.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-41.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-42.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-43.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-44.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-45.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-46.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-47.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-48.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-49.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-50.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-51.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-52.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-53.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-54.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-55.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-56.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-57.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-58.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-59.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-60.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/chapter-61.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/colophon.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/text/uncopyright.xhtml",
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "resources": [
+    {
+      "href": "epub/css/core.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/css/local.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/css/se.css",
+      "type": "text/css"
+    },
+    {
+      "href": "epub/images/cover.jpg",
+      "rel": "cover",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "epub/images/logo.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/logo-2x.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/titlepage.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/images/titlepage-2x.png",
+      "type": "image/png"
+    },
+    {
+      "href": "epub/toc.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "epub/toc.ncx",
+      "type": "application/x-dtbncx+xml"
+    }
+  ],
+  "toc": [
+    {
+      "href": "epub/text/titlepage.xhtml",
+      "title": "Titlepage"
+    },
+    {
+      "href": "epub/text/imprint.xhtml",
+      "title": "Imprint"
+    },
+    {
+      "href": "epub/text/chapter-1.xhtml",
+      "title": "I"
+    },
+    {
+      "href": "epub/text/chapter-2.xhtml",
+      "title": "II"
+    },
+    {
+      "href": "epub/text/chapter-3.xhtml",
+      "title": "III"
+    },
+    {
+      "href": "epub/text/chapter-4.xhtml",
+      "title": "IV"
+    },
+    {
+      "href": "epub/text/chapter-5.xhtml",
+      "title": "V"
+    },
+    {
+      "href": "epub/text/chapter-6.xhtml",
+      "title": "VI"
+    },
+    {
+      "href": "epub/text/chapter-7.xhtml",
+      "title": "VII"
+    },
+    {
+      "href": "epub/text/chapter-8.xhtml",
+      "title": "VIII"
+    },
+    {
+      "href": "epub/text/chapter-9.xhtml",
+      "title": "IX"
+    },
+    {
+      "href": "epub/text/chapter-10.xhtml",
+      "title": "X"
+    },
+    {
+      "href": "epub/text/chapter-11.xhtml",
+      "title": "XI"
+    },
+    {
+      "href": "epub/text/chapter-12.xhtml",
+      "title": "XII"
+    },
+    {
+      "href": "epub/text/chapter-13.xhtml",
+      "title": "XIII"
+    },
+    {
+      "href": "epub/text/chapter-14.xhtml",
+      "title": "XIV"
+    },
+    {
+      "href": "epub/text/chapter-15.xhtml",
+      "title": "XV"
+    },
+    {
+      "href": "epub/text/chapter-16.xhtml",
+      "title": "XVI"
+    },
+    {
+      "href": "epub/text/chapter-17.xhtml",
+      "title": "XVII"
+    },
+    {
+      "href": "epub/text/chapter-18.xhtml",
+      "title": "XVIII"
+    },
+    {
+      "href": "epub/text/chapter-19.xhtml",
+      "title": "XIX"
+    },
+    {
+      "href": "epub/text/chapter-20.xhtml",
+      "title": "XX"
+    },
+    {
+      "href": "epub/text/chapter-21.xhtml",
+      "title": "XXI"
+    },
+    {
+      "href": "epub/text/chapter-22.xhtml",
+      "title": "XXII"
+    },
+    {
+      "href": "epub/text/chapter-23.xhtml",
+      "title": "XXIII"
+    },
+    {
+      "href": "epub/text/chapter-24.xhtml",
+      "title": "XXIV"
+    },
+    {
+      "href": "epub/text/chapter-25.xhtml",
+      "title": "XXV"
+    },
+    {
+      "href": "epub/text/chapter-26.xhtml",
+      "title": "XXVI"
+    },
+    {
+      "href": "epub/text/chapter-27.xhtml",
+      "title": "XXVII"
+    },
+    {
+      "href": "epub/text/chapter-28.xhtml",
+      "title": "XXVIII"
+    },
+    {
+      "href": "epub/text/chapter-29.xhtml",
+      "title": "XXIX"
+    },
+    {
+      "href": "epub/text/chapter-30.xhtml",
+      "title": "XXX"
+    },
+    {
+      "href": "epub/text/chapter-31.xhtml",
+      "title": "XXXI"
+    },
+    {
+      "href": "epub/text/chapter-32.xhtml",
+      "title": "XXXII"
+    },
+    {
+      "href": "epub/text/chapter-33.xhtml",
+      "title": "XXXIII"
+    },
+    {
+      "href": "epub/text/chapter-34.xhtml",
+      "title": "XXXIV"
+    },
+    {
+      "href": "epub/text/chapter-35.xhtml",
+      "title": "XXXV"
+    },
+    {
+      "href": "epub/text/chapter-36.xhtml",
+      "title": "XXXVI"
+    },
+    {
+      "href": "epub/text/chapter-37.xhtml",
+      "title": "XXXVII"
+    },
+    {
+      "href": "epub/text/chapter-38.xhtml",
+      "title": "XXXVIII"
+    },
+    {
+      "href": "epub/text/chapter-39.xhtml",
+      "title": "XXXIX"
+    },
+    {
+      "href": "epub/text/chapter-40.xhtml",
+      "title": "XL"
+    },
+    {
+      "href": "epub/text/chapter-41.xhtml",
+      "title": "XLI"
+    },
+    {
+      "href": "epub/text/chapter-42.xhtml",
+      "title": "XLII"
+    },
+    {
+      "href": "epub/text/chapter-43.xhtml",
+      "title": "XLIII"
+    },
+    {
+      "href": "epub/text/chapter-44.xhtml",
+      "title": "XLIV"
+    },
+    {
+      "href": "epub/text/chapter-45.xhtml",
+      "title": "XLV"
+    },
+    {
+      "href": "epub/text/chapter-46.xhtml",
+      "title": "XLVI"
+    },
+    {
+      "href": "epub/text/chapter-47.xhtml",
+      "title": "XLVII"
+    },
+    {
+      "href": "epub/text/chapter-48.xhtml",
+      "title": "XLVIII"
+    },
+    {
+      "href": "epub/text/chapter-49.xhtml",
+      "title": "XLIX"
+    },
+    {
+      "href": "epub/text/chapter-50.xhtml",
+      "title": "L"
+    },
+    {
+      "href": "epub/text/chapter-51.xhtml",
+      "title": "LI"
+    },
+    {
+      "href": "epub/text/chapter-52.xhtml",
+      "title": "LII"
+    },
+    {
+      "href": "epub/text/chapter-53.xhtml",
+      "title": "LIII"
+    },
+    {
+      "href": "epub/text/chapter-54.xhtml",
+      "title": "LIV"
+    },
+    {
+      "href": "epub/text/chapter-55.xhtml",
+      "title": "LV"
+    },
+    {
+      "href": "epub/text/chapter-56.xhtml",
+      "title": "LVI"
+    },
+    {
+      "href": "epub/text/chapter-57.xhtml",
+      "title": "LVII"
+    },
+    {
+      "href": "epub/text/chapter-58.xhtml",
+      "title": "LVIII"
+    },
+    {
+      "href": "epub/text/chapter-59.xhtml",
+      "title": "LIX"
+    },
+    {
+      "href": "epub/text/chapter-60.xhtml",
+      "title": "LX"
+    },
+    {
+      "href": "epub/text/chapter-61.xhtml",
+      "title": "LXI"
+    },
+    {
+      "href": "epub/text/colophon.xhtml",
+      "title": "Colophon"
+    },
+    {
+      "href": "epub/text/uncopyright.xhtml",
+      "title": "Uncopyright"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+-- ============================================
+-- LIBRARY BOOKS TABLE (your library: device and Parrot Cloud)
+-- ============================================
+-- library_book_id is a random UUID chosen when the book is created. It never
+-- changes and is never derived from file content. The source hash is only a
+-- hint for spotting duplicates.
+
+CREATE TABLE IF NOT EXISTS library_books (
+    library_book_id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    author TEXT,
+    description TEXT,
+    cover_path TEXT,
+    publication_date TEXT,
+    source_content_hash TEXT,
+    source_content_hash_algorithm TEXT,
+    added_at TEXT NOT NULL,
+    last_opened_at TEXT,
+    remote_revision INTEGER,
+    deleted_at TEXT,
+    metadata_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_library_books_source_hash
+ON library_books(source_content_hash_algorithm, source_content_hash);
+
+upsertLibraryBook:
+INSERT OR REPLACE INTO library_books(
+    library_book_id,
+    title,
+    author,
+    description,
+    cover_path,
+    publication_date,
+    source_content_hash,
+    source_content_hash_algorithm,
+    added_at,
+    last_opened_at,
+    remote_revision,
+    deleted_at,
+    metadata_json
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getLibraryBookById:
+SELECT * FROM library_books WHERE library_book_id = ?;
+
+getDeletedLibraryBookIds:
+SELECT library_book_id FROM library_books WHERE deleted_at IS NOT NULL;
+
+observeLibraryBooks:
+SELECT * FROM library_books
+WHERE deleted_at IS NULL
+ORDER BY title ASC;
+
+findLibraryBookBySourceHash:
+SELECT * FROM library_books
+WHERE source_content_hash_algorithm = ?
+AND source_content_hash = ?
+AND deleted_at IS NULL
+ORDER BY added_at ASC
+LIMIT 1;
+
+countLibraryBooksWithDeviceFiles:
+SELECT COUNT(DISTINCT library_books.library_book_id) FROM library_books
+JOIN device_files ON device_files.library_book_id = library_books.library_book_id
+WHERE library_books.deleted_at IS NULL;
+
+deleteLibraryBook:
+DELETE FROM library_books WHERE library_book_id = ?;
+
+updateLastOpenedAt:
+UPDATE library_books SET last_opened_at = ? WHERE library_book_id = ?;

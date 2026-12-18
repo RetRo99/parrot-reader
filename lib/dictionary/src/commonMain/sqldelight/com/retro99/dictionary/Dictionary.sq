@@ -1,0 +1,40 @@
+CREATE TABLE entries (headword TEXT NOT NULL PRIMARY KEY, entry_json TEXT NOT NULL);
+CREATE TABLE forms (form TEXT NOT NULL, headword TEXT NOT NULL, PRIMARY KEY (form,headword)) WITHOUT ROWID;
+CREATE TABLE metadata (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE names (headword TEXT NOT NULL PRIMARY KEY, entry_json TEXT NOT NULL);
+CREATE TABLE descriptions (id INTEGER NOT NULL PRIMARY KEY, country TEXT NOT NULL, gloss TEXT NOT NULL);
+CREATE TABLE places (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, description_id INTEGER NOT NULL, population INTEGER NOT NULL);
+CREATE TABLE spellings (spelling TEXT NOT NULL, place_id INTEGER NOT NULL, PRIMARY KEY (spelling,place_id)) WITHOUT ROWID;
+
+CREATE TABLE people (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, english TEXT, slovene TEXT, sitelinks INTEGER NOT NULL);
+CREATE TABLE person_names (spelling TEXT NOT NULL, person_id INTEGER NOT NULL, match_rank INTEGER NOT NULL, PRIMARY KEY (spelling, person_id)) WITHOUT ROWID;
+
+-- Lookups
+entry:
+SELECT entry_json FROM entries WHERE headword = ?;
+
+forms:
+SELECT headword FROM forms WHERE form = ? ORDER BY headword;
+
+version:
+SELECT value FROM metadata WHERE key = 'version';
+
+nameEntry:
+SELECT entry_json FROM names WHERE headword = ?;
+
+placeMatches:
+SELECT places.name, descriptions.gloss FROM spellings
+JOIN places ON places.id = spellings.place_id
+JOIN descriptions ON descriptions.id = places.description_id
+WHERE spelling = :key AND (:country = '' OR descriptions.country = :country)
+GROUP BY places.name, descriptions.gloss
+ORDER BY MAX(places.population) DESC, places.name, descriptions.gloss
+LIMIT 4;
+
+personMatches:
+SELECT people.name, people.english, people.slovene FROM person_names
+JOIN people ON people.id = person_names.person_id
+WHERE spelling = ?
+ORDER BY match_rank, sitelinks DESC, people.id
+LIMIT 4;

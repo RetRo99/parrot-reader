@@ -1,0 +1,123 @@
+-- The durable chapter-audio preparation queue.
+--
+-- One row per chapter waiting to be prepared, plus at most one marked running.
+-- The queue survives an app restart and an app kill: the active job resumes and
+-- the waiting ones keep their order, because `origin` and `sequence` are on disk.
+--
+-- Profile scoping needs no column. The app opens one database file per profile
+-- (DatabaseNameProvider.buildDatabaseName), so this table is already per-profile
+-- and a second profile can neither see nor inherit the first one's queue.
+--
+-- A column added here must stay at the END of the table, where
+-- ALTER TABLE ... ADD COLUMN puts it on an upgraded device, or a freshly created
+-- database and an upgraded one disagree and verifySqlDelightMigration fails.
+CREATE TABLE IF NOT EXISTS tts_preparation_jobs (
+    job_id TEXT NOT NULL PRIMARY KEY,
+    book_id TEXT NOT NULL,
+    server_id TEXT,
+    -- The spine resource, fragment already dropped: two Contents entries that
+    -- point into one XHTML file are one chapter and one job.
+    chapter_href TEXT NOT NULL,
+    -- The queue sheet's row title and the notification's private line. Never
+    -- hashed into a path, never logged, never sent to analytics -- the same rule
+    -- the notification's private title already follows.
+    chapter_title TEXT,
+    voice_id TEXT,
+    model_version TEXT,
+    -- Hundredths, not REAL, because that is exactly the comparison
+    -- TtsPreparedStore.sameSettings makes: (rate * 100).toInt(). Two jobs are the
+    -- same job precisely when they would share one folder and one manifest, and a
+    -- float has no business in a UNIQUE index.
+    rate_hundredths INTEGER NOT NULL,
+    pitch_hundredths INTEGER NOT NULL,
+    voice_kind TEXT NOT NULL,
+    -- Where the work starts, zero-based. With the sentence count it is the whole
+    -- order of work, so a resume recomputes it instead of storing it.
+    start_sentence_index INTEGER NOT NULL DEFAULT 0,
+    -- 'manual' or 'automatic'. Manual sorts ahead of automatic.
+    origin TEXT NOT NULL,
+    -- FIFO within one origin. Monotonic and never reused.
+    sequence INTEGER NOT NULL,
+    -- 'queued' or 'running'. At most one row is running.
+    status TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    -- The headless extractor's version. A job written by an older one is
+    -- re-extracted rather than resumed against changed splitting rules.
+    extraction_version INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    -- Snapshot for validating System voice availability; never part of job/audio identity.
+    system_voice_engine TEXT,
+    system_voice_name TEXT,
+    system_voice_locale TEXT
+);
+
+-- This index *is* the de-duplication rule: a job is identified by book, server,
+-- chapter href and the frozen voice settings, never by the href alone.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tts_preparation_jobs_identity
+ON tts_preparation_jobs(
+    book_id, server_id, chapter_href, voice_id, model_version,
+    rate_hundredths, pitch_hundredths
+);
+
+CREATE INDEX IF NOT EXISTS idx_tts_preparation_jobs_order
+ON tts_preparation_jobs(status, origin, sequence);
+
+insertJob:
+INSERT INTO tts_preparation_jobs(
+    job_id, book_id, server_id, chapter_href, chapter_title, voice_id,
+    model_version, rate_hundredths, pitch_hundredths, voice_kind,
+    start_sentence_index, origin, sequence, status, attempt_count,
+    extraction_version, created_at, updated_at, system_voice_engine,
+    system_voice_name, system_voice_locale
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getJob:
+SELECT * FROM tts_preparation_jobs WHERE job_id = ?;
+
+-- The whole queue in the order it runs: the active job, then what the user asked
+-- for in the order they asked, then the automatic ones.
+observeQueue:
+SELECT * FROM tts_preparation_jobs
+ORDER BY
+    CASE status WHEN 'running' THEN 0 ELSE 1 END,
+    CASE origin WHEN 'manual' THEN 0 ELSE 1 END,
+    sequence;
+
+selectQueue:
+SELECT * FROM tts_preparation_jobs
+ORDER BY
+    CASE status WHEN 'running' THEN 0 ELSE 1 END,
+    CASE origin WHEN 'manual' THEN 0 ELSE 1 END,
+    sequence;
+
+countJobs:
+SELECT COUNT(*) FROM tts_preparation_jobs;
+
+nextSequence:
+SELECT COALESCE(MAX(sequence), 0) + 1 FROM tts_preparation_jobs;
+
+setStatus:
+UPDATE tts_preparation_jobs SET status = ?, updated_at = ? WHERE job_id = ?;
+
+countAttempt:
+UPDATE tts_preparation_jobs
+SET attempt_count = attempt_count + 1, updated_at = ?
+WHERE job_id = ?;
+
+-- A claim left behind by a process that is gone owns nothing, so it goes back to
+-- the queue rather than blocking it for ever.
+releaseRunningClaims:
+UPDATE tts_preparation_jobs SET status = 'queued', updated_at = ? WHERE status = 'running';
+
+deleteJob:
+DELETE FROM tts_preparation_jobs WHERE job_id = ?;
+
+deleteAllJobs:
+DELETE FROM tts_preparation_jobs;
+
+deleteJobsForBook:
+DELETE FROM tts_preparation_jobs WHERE book_id = ?;
+
+moveJobsToBook:
+UPDATE OR IGNORE tts_preparation_jobs SET book_id = :intoId WHERE book_id = :fromId;

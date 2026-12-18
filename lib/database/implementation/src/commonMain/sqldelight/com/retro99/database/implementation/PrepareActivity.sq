@@ -1,0 +1,46 @@
+CREATE TABLE IF NOT EXISTS prepare_activity (
+    device_id TEXT NOT NULL,
+    book_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    last_active_at INTEGER NOT NULL,
+    last_listened_at INTEGER,
+    device_kind TEXT,
+    voice_kind TEXT,
+    voice_id TEXT,
+    model_version TEXT,
+    rate_hundredths INTEGER,
+    pitch_hundredths INTEGER,
+    entered_json TEXT NOT NULL DEFAULT '[]',
+    remote_revision INTEGER,
+    PRIMARY KEY (device_id, book_id, server_id)
+);
+
+selectAll:
+SELECT * FROM prepare_activity
+ORDER BY last_active_at DESC;
+
+get:
+SELECT * FROM prepare_activity
+WHERE device_id = ? AND book_id = ? AND server_id = ?;
+
+upsert:
+INSERT OR REPLACE INTO prepare_activity(
+    device_id, book_id, server_id, chapter_href, last_active_at, last_listened_at,
+    device_kind, voice_kind, voice_id, model_version, rate_hundredths, pitch_hundredths,
+    entered_json, remote_revision
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+setRemoteRevision:
+UPDATE prepare_activity SET remote_revision = ?
+WHERE device_id = ? AND book_id = ? AND server_id = ?;
+
+purgeOlderThan:
+DELETE FROM prepare_activity WHERE last_active_at < ?;
+
+moveToBook:
+-- The server row is keyed by book id, so a moved row is new to the server.
+UPDATE OR IGNORE prepare_activity SET book_id = :intoId, remote_revision = NULL WHERE book_id = :fromId;
+
+deleteForBook:
+DELETE FROM prepare_activity WHERE book_id = :bookId;

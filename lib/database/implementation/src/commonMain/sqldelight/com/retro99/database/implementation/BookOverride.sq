@@ -1,0 +1,77 @@
+-- Book details the reader edited (WP6), keyed by the book's copy key (R6, 57.sqm): the same on
+-- every device, so edits sync through Parrot Cloud. A 'device:' key never syncs (BookEditKey).
+-- A server refresh never touches a row. A NULL column keeps the book's own value; '' clears it
+-- (not title). synced_revision is Parrot Cloud's revision of this row as it is; NULL: not sent yet.
+CREATE TABLE book_override (
+    copy_key TEXT NOT NULL PRIMARY KEY,
+    title TEXT,
+    authors TEXT,
+    series_name TEXT,
+    series_number TEXT,
+    description TEXT,
+    cover BLOB,
+    cover_type TEXT,
+    updated_at INTEGER NOT NULL,
+    synced_revision INTEGER
+);
+
+-- Without the cover bytes: lists read this on every change.
+getAllOverrides:
+SELECT copy_key, title, authors, series_name, series_number, description,
+    cover IS NOT NULL AS has_cover, updated_at
+FROM book_override;
+
+getOverride:
+SELECT * FROM book_override WHERE copy_key = ?;
+
+getUnsynced:
+SELECT * FROM book_override WHERE synced_revision IS NULL AND copy_key NOT LIKE 'device:%';
+
+getCover:
+SELECT cover, cover_type FROM book_override WHERE copy_key = ? AND cover IS NOT NULL;
+
+ensureOverride:
+INSERT OR IGNORE INTO book_override(copy_key, updated_at) VALUES (?, ?);
+
+updateFields:
+UPDATE book_override SET title = ?, authors = ?, series_name = ?, series_number = ?, description = ?,
+    updated_at = ?, synced_revision = NULL
+WHERE copy_key = ?;
+
+updateCover:
+UPDATE book_override SET cover = ?, cover_type = ? WHERE copy_key = ?;
+
+-- A row from Parrot Cloud, as it is there.
+putOverride:
+INSERT OR REPLACE INTO book_override(copy_key, title, authors, series_name, series_number, description,
+    cover, cover_type, updated_at, synced_revision)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Only while the row is still the version that was sent.
+markSynced:
+UPDATE book_override SET synced_revision = ? WHERE copy_key = ? AND updated_at = ?;
+
+-- A row that overrides nothing any more goes.
+deleteIfEmpty:
+DELETE FROM book_override WHERE copy_key = ?
+    AND title IS NULL AND authors IS NULL AND series_name IS NULL AND series_number IS NULL
+    AND description IS NULL AND cover IS NULL;
+
+deleteOverride:
+DELETE FROM book_override WHERE copy_key = ?;
+
+deleteAllOverrides:
+DELETE FROM book_override;
+
+-- A merged library book keeps its edits, unless the target has its own; sent again under its new key.
+mergeOverride:
+UPDATE OR IGNORE book_override SET copy_key = 'library:' || :intoId, synced_revision = NULL
+WHERE copy_key = 'library:' || :fromId;
+
+-- A removed server's book kept as a library book takes the server copy's edits (QA-BUG-0187).
+moveOverride:
+UPDATE OR IGNORE book_override SET copy_key = :intoKey, synced_revision = NULL
+WHERE copy_key = :fromKey;
+
+deleteOverridesForBook:
+DELETE FROM book_override WHERE copy_key = 'library:' || ?;

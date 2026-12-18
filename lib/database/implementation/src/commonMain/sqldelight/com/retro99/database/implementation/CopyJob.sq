@@ -1,0 +1,58 @@
+-- Copies of books to Parrot Cloud (R1) and Storyteller (R2, 56.sqm). Created by the copy_job migration (.sqm).
+
+CREATE TABLE IF NOT EXISTS copy_job (
+    job_id TEXT NOT NULL PRIMARY KEY,
+    source_key TEXT NOT NULL,
+    source_server_id TEXT NOT NULL,
+    source_file_path TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    size_bytes INTEGER,
+    local_profile_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    failure TEXT,
+    staging_path TEXT,
+    downloaded_bytes INTEGER,
+    target_key TEXT,
+    target_media_type TEXT,
+    transfer_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    target_source TEXT NOT NULL DEFAULT 'library',
+    target_server_id TEXT,
+    authors TEXT,
+    upload_url TEXT,
+    uploaded_bytes INTEGER,
+    uploaded_files INTEGER NOT NULL DEFAULT 0
+);
+
+upsertJob:
+INSERT OR REPLACE INTO copy_job(
+    job_id, source_key, source_server_id, source_file_path, media_type, title, size_bytes,
+    local_profile_id, state, failure, staging_path, downloaded_bytes, target_key,
+    target_media_type, transfer_id, created_at, updated_at, target_source, target_server_id,
+    authors, upload_url, uploaded_bytes, uploaded_files
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getJob:
+SELECT * FROM copy_job WHERE job_id = ?;
+
+getUnfinishedJobs:
+SELECT * FROM copy_job WHERE state NOT IN ? ORDER BY created_at, job_id;
+
+getAllJobs:
+SELECT * FROM copy_job ORDER BY created_at, job_id;
+
+deleteJob:
+DELETE FROM copy_job WHERE job_id = ?;
+
+deleteAllJobs:
+DELETE FROM copy_job;
+
+moveJobSourcesToBook:
+-- A job in flight keeps working on the book after a merge or rename.
+UPDATE copy_job SET source_key = :intoKey WHERE source_key = :fromKey;
+
+moveJobTargetsToBook:
+UPDATE copy_job SET target_key = :intoKey WHERE target_key = :fromKey;

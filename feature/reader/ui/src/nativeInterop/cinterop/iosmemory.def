@@ -1,0 +1,15 @@
+# Process memory numbers for the neural-voice memory guard: what iOS still lets this app allocate
+# (os_proc_available_memory) and what it counts against it (task_vm_info phys_footprint).
+package = com.retro99.iosmemory
+headers = os/proc.h mach/mach.h
+---
+static inline unsigned long long parrot_available_memory(void) {
+    return (unsigned long long) os_proc_available_memory();
+}
+
+static inline unsigned long long parrot_phys_footprint(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t) &info, &count) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
+}

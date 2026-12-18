@@ -1,0 +1,40 @@
+-- One server added under two entries gives two books with the same uuid. A book row is keyed by
+-- its server entry and uuid, so one entry's cache write or removal no longer replaces the other's.
+CREATE TABLE books_by_entry (
+    uuid TEXT NOT NULL,
+    server_id TEXT NOT NULL DEFAULT 'legacy',
+    server_type TEXT,
+    id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    language TEXT,
+    publication_date TEXT,
+    description TEXT,
+    rating REAL,
+    suffix TEXT,
+    status_uuid TEXT,
+    cover_url TEXT,
+    created_at TEXT,
+    updated_at TEXT,
+    isbn TEXT,
+    asin TEXT,
+    audio_duration_ms INTEGER,
+    audio_track_durations_ms TEXT,
+    PRIMARY KEY (server_id, uuid)
+);
+
+INSERT INTO books_by_entry
+SELECT uuid, server_id, server_type, id, title, subtitle, language, publication_date, description,
+    rating, suffix, status_uuid, cover_url, created_at, updated_at, isbn, asin, audio_duration_ms,
+    audio_track_durations_ms
+FROM books;
+
+DROP TABLE books;
+
+ALTER TABLE books_by_entry RENAME TO books;
+
+CREATE INDEX IF NOT EXISTS idx_books_title ON books(title);
+CREATE INDEX IF NOT EXISTS idx_books_rating ON books(rating);
+CREATE INDEX IF NOT EXISTS idx_books_status ON books(status_uuid);
+CREATE INDEX IF NOT EXISTS idx_books_server_id ON books(server_id);
+CREATE INDEX IF NOT EXISTS idx_books_uuid ON books(uuid);

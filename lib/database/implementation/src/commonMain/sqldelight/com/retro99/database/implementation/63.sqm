@@ -1,0 +1,14 @@
+-- Pen strokes drawn on PDF pages (docs/manual-qa-evidence/2026-11-14/feat-pen/PLAN.md): one row per
+-- stroke. Points are page-normalised (0..1 of the displayed page) float32 x,y pairs; width is a fraction
+-- of the page width. Local only, never synced. A pure addition.
+CREATE TABLE IF NOT EXISTS pen_strokes (
+    id TEXT NOT NULL PRIMARY KEY,
+    book_uuid TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    color INTEGER NOT NULL,
+    width REAL NOT NULL,
+    points BLOB NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pen_strokes_book_page ON pen_strokes(book_uuid, page, created_at);

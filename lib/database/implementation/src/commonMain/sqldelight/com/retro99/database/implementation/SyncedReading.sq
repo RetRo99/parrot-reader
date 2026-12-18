@@ -1,0 +1,41 @@
+-- Places other devices reached in each copy, per local year, as they synced here: every reading no
+-- other row is both as far and as late as (so the latest past any finish line stays); for the
+-- books goal (docs/finished-everywhere-plan.md, item 2). Local only, never synced (60.sqm).
+CREATE TABLE IF NOT EXISTS synced_reading (
+    book_uuid TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    progression REAL NOT NULL,
+    reached_at INTEGER NOT NULL,
+    PRIMARY KEY (book_uuid, year, reached_at)
+);
+
+recordReading {
+-- Kept unless a row that year is as far and as late; then the rows it is as far and as late as go.
+INSERT OR REPLACE INTO synced_reading(book_uuid, year, progression, reached_at)
+SELECT :bookUuid, :year, :progression, :reachedAt
+WHERE NOT EXISTS (
+    SELECT 1 FROM synced_reading
+    WHERE book_uuid = :bookUuid AND year = :year
+      AND progression >= :progression AND reached_at >= :reachedAt
+);
+DELETE FROM synced_reading
+WHERE book_uuid = :bookUuid AND year = :year
+  AND progression <= :progression AND reached_at <= :reachedAt
+  AND (progression < :progression OR reached_at < :reachedAt);
+}
+
+deleteForRemovedBook:
+-- A book removed from the device that no server still has: its synced reading goes with it.
+DELETE FROM synced_reading
+WHERE book_uuid = :bookUuid
+  AND book_uuid NOT IN (SELECT uuid FROM books);
+
+selectAll:
+SELECT book_uuid, year, progression, reached_at FROM synced_reading;
+
+moveToBook:
+-- A merged or renamed book: its yearly goal marks follow it (a mark both books hold stays once).
+UPDATE OR IGNORE synced_reading SET book_uuid = :intoId WHERE book_uuid = :fromId;
+
+deleteForBook:
+DELETE FROM synced_reading WHERE book_uuid = :bookUuid;

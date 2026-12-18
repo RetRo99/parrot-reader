@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Allow sharing files from the app's internal files directory -->
+    <files-path
+        name="internal_files"
+        path="." />
+    <cache-path name="auto_covers" path="auto-covers/" />
+    <cache-path name="chapter_exports" path="chapter-exports/" />
+</paths>
+

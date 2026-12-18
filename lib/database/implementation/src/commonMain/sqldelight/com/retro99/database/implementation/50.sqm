@@ -1,0 +1,10 @@
+-- Shelves and tags sync through Parrot Cloud (WP5). remote_revision NULL: Parrot Cloud does not
+-- have this row as it is now. Numbered 50 (to 51) after claude/edit-details' 49 (book_override),
+-- which this branch carries byte for byte because SQLDelight refuses a gap.
+ALTER TABLE user_shelf ADD COLUMN remote_revision INTEGER;
+ALTER TABLE user_shelf_book ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE user_shelf_book ADD COLUMN remote_revision INTEGER;
+ALTER TABLE user_book_tag ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE user_book_tag ADD COLUMN remote_revision INTEGER;
+UPDATE user_shelf_book SET updated_at = added_at;
+UPDATE user_book_tag SET updated_at = added_at;

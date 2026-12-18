@@ -1,0 +1,4 @@
+-- Book kind (EPUB, PDF, comic) of the ebook file: 'epub', 'pdf' or 'cbz'. NULL on audiobook rows,
+-- and NULL reads as EPUB (rows written by a server refresh, which does not know the kind).
+ALTER TABLE media_files ADD COLUMN kind TEXT;
+UPDATE media_files SET kind = 'epub' WHERE type IN ('ebook', 'readaloud');

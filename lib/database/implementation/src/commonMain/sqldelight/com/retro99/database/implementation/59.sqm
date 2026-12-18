@@ -1,0 +1,10 @@
+-- Each copy's length as the reader counted it on this device, for "finished" (docs/finished-by-words-plan.md):
+-- an EPUB's words (back_matter_words: a Project Gutenberg licence after the story), or a PDF's or comic's pages.
+-- Local only; never synced.
+CREATE TABLE IF NOT EXISTS book_length (
+    book_uuid TEXT NOT NULL PRIMARY KEY,
+    words INTEGER,
+    back_matter_words INTEGER NOT NULL DEFAULT 0,
+    pages INTEGER,
+    measured_at INTEGER NOT NULL
+);

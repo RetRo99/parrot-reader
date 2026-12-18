@@ -1,0 +1,1018 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "href": "manifest.json",
+      "rel": "self",
+      "type": "application/webpub+json"
+    },
+    {
+      "href": "positions.json",
+      "type": "application/vnd.readium.position-list+json"
+    }
+  ],
+  "metadata": {
+    "@type": "http://schema.org/Book",
+    "author": "Jane Austen",
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
+    "identifier": "http://www.gutenberg.org/1342",
+    "language": "en",
+    "published": "1998-06-01T00:00:00Z",
+    "title": "Pride and Prejudice"
+  },
+  "readingOrder": [
+    {
+      "href": "OEBPS/wrap0000.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-0.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-2.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-4.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-9.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-10.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-12.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-13.htm.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-14.htm.html",
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "resources": [
+    {
+      "href": "OEBPS/5444517785417546571_cover.jpg",
+      "rel": "cover",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_colophon.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_003.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_front.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_peacock-1894.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_008.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_010.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_026.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_030.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_031.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_034.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_035_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_035_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_038.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_039_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_039_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_041.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_044.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_047_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_047_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_051_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_051_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_053.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_055.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_056_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_056_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_060.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_065_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_065_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_069.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_073.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_074_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_074_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_082_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_082_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_089_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_089_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_096.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_098_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_098_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_104_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_104_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_107_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_107_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_113_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_113_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_116.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_118_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_118_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_124_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_124_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_126.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_137_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_137_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_142_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_142_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_147.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_161_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_161_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_168_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_168_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_172.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_175_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_175_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_177.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_183_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_183_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_185.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_190_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_190_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_195.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_197_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_197_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_204_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_204_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_206.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_210_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_210_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_218_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_218_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_223_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_223_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_227.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_229_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_229_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_238_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_238_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_240.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_242.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_244_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_244_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_250_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_250_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_254.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_257_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_257_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_264_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_264_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_272_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_272_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_282_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_282_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_285.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_290_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_290_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_292.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_296_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_296_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_299.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_301_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_301_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_307_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_307_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_312.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_314_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_314_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_319.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_323_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_323_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_330_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_330_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_347_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_347_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_350.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_356_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_356_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_363_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_363_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_368.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_374_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_374_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_388_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_388_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_392.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_397_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_397_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_399.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_406_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_406_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_414_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_414_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_422_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_422_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_433_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_433_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_444_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_444_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_449.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_451_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_451_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_460_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_460_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_463.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_471_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_471_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_477_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_477_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_486_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_486_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_495_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_495_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_501_a.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_501_b.png",
+      "type": "image/png"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_i_505.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/pgepub.css",
+      "type": "text/css"
+    },
+    {
+      "href": "OEBPS/0.css",
+      "type": "text/css"
+    },
+    {
+      "href": "OEBPS/5444517785417546571_cover.jpg.id-3816408760029930437.wrap-0.html.html",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/toc.ncx",
+      "type": "application/x-dtbncx+xml"
+    }
+  ],
+  "toc": [
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-0.htm.html#pgepubid00002",
+      "title": "PRIDE. and PREJUDICE"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-0.htm.html#pgepubid00022",
+      "title": "Chapter I."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00028",
+      "title": "I hope Mr. Bingley will like it. CHAPTER II."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00033",
+      "title": "He rode a black horse. CHAPTER III."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00041",
+      "title": "CHAPTER IV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00046",
+      "title": "CHAPTER V."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00052",
+      "title": "CHAPTER VI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-1.htm.html#pgepubid00062",
+      "title": "A note for Miss Bennet. CHAPTER VII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-2.htm.html#pgepubid00071",
+      "title": "Covering a screen. CHAPTER VIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-2.htm.html#pgepubid00079",
+      "title": "Mrs Bennet and her two youngest girls. CHAPTER IX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-2.htm.html#pgepubid00086",
+      "title": "CHAPTER X."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00096",
+      "title": "Piling up the fire. CHAPTER XI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00103",
+      "title": "CHAPTER XII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00106",
+      "title": "CHAPTER XIII"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00113",
+      "title": "CHAPTER XIV"
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00119",
+      "title": "CHAPTER XV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-3.htm.html#pgepubid00125",
+      "title": "CHAPTER XVI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-4.htm.html#pgepubid00138",
+      "title": "delighted to see their dear friend again. CHAPTER XVII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-4.htm.html#pgepubid00143",
+      "title": "CHAPTER XVIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-4.htm.html#pgepubid00162",
+      "title": "“to assure you in the most animated language.” CHAPTER XIX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00169",
+      "title": "CHAPTER XX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00176",
+      "title": "CHAPTER XXI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00185",
+      "title": "CHAPTER XXII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00193",
+      "title": "“Protested he must be entirely mistaken.” CHAPTER XXIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00200",
+      "title": "CHAPTER XXIV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-5.htm.html#pgepubid00208",
+      "title": "CHAPTER XXV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html#pgepubid00215",
+      "title": "“Will you come and see me.” CHAPTER XXVI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html#pgepubid00224",
+      "title": "“On the Stairs.” CHAPTERXXVII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html#pgepubid00229",
+      "title": "“At the door.” CHAPTERXXVIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html#pgepubid00236",
+      "title": "“Lady Catherine, said she, you have given me a treasure.” CHAPTER XXIX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-6.htm.html#pgepubid00246",
+      "title": "CHAPTER XXX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html#pgepubid00252",
+      "title": "CHAPTER XXXI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html#pgepubid00258",
+      "title": "CHAPTER XXXII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html#pgepubid00265",
+      "title": "“On looking up.” CHAPTER XXXIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html#pgepubid00272",
+      "title": "CHAPTER XXXIV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-7.htm.html#pgepubid00280",
+      "title": "“Hearing herself called.” CHAPTER XXXV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html#pgepubid00287",
+      "title": "CHAPTER XXXVI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html#pgepubid00295",
+      "title": "“His parting obeisance.” CHAPTER XXXVII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html#pgepubid00301",
+      "title": "“The elevation of his feelings.” CHAPTER XXXVIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html#pgepubid00307",
+      "title": "“How nicely we are crammed in.” CHAPTER XXXIX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-8.htm.html#pgepubid00313",
+      "title": "CHAPTER XL."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-9.htm.html#pgepubid00321",
+      "title": "“When Colonel Miller’s regiment went.” CHAPTER XLI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-9.htm.html#pgepubid00330",
+      "title": "“The arrival of the Gardiners.” CHAPTER XLII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-9.htm.html#pgepubid00337",
+      "title": "“Conjecturing as to the date.” CHAPTER XLIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-9.htm.html#pgepubid00355",
+      "title": "CHAPTER XLIV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-10.htm.html#pgepubid00364",
+      "title": "“Engaged by the river.” CHAPTER XLV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-10.htm.html#pgepubid00371",
+      "title": "Chapter XLVI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-10.htm.html#pgepubid00383",
+      "title": "“The first pleasing earnest of their welcome.” CHAPTER XLVII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html#pgepubid00397",
+      "title": "“The Post.” CHAPTER XLVIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html#pgepubid00407",
+      "title": "CHAPTER XLIX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html#pgepubid00417",
+      "title": "“The spiteful old ladies.” CHAPTER L."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html#pgepubid00425",
+      "title": "“With an affectionate smile.” CHAPTER LI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-11.htm.html#pgepubid00433",
+      "title": "“I am sure she did not listen.” CHAPTER LII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-12.htm.html#pgepubid00443",
+      "title": "“Mr. Darcy with him.” CHAPTER LIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-12.htm.html#pgepubid00454",
+      "title": "“Jane happened to look round.” CHAPTER LIV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-12.htm.html#pgepubid00462",
+      "title": "“Lizzy, my dear, I want to speak to you.” CHAPTER LV."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-12.htm.html#pgepubid00471",
+      "title": "CHAPTER LVI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-13.htm.html#pgepubid00482",
+      "title": "“But now it comes out.” CHAPTER LVII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-13.htm.html#pgepubid00488",
+      "title": "“The efforts of his aunt.” CHAPTER LVIII."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-13.htm.html#pgepubid00497",
+      "title": "“Unable to utter a syllable.” CHAPTER LIX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-13.htm.html#pgepubid00506",
+      "title": "“The obsequious civility.” CHAPTER LX."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-14.htm.html#pgepubid00512",
+      "title": "CHAPTER LXI."
+    },
+    {
+      "href": "OEBPS/6265119778213834401_1342-h-14.htm.html#pg-footer-heading",
+      "title": "THE FULL PROJECT GUTENBERG™ LICENSE"
+    }
+  ]
+}

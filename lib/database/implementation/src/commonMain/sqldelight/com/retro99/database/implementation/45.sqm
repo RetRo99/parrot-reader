@@ -1,0 +1,39 @@
+ALTER TABLE tts_preparation_jobs ADD COLUMN system_voice_engine TEXT;
+ALTER TABLE tts_preparation_jobs ADD COLUMN system_voice_name TEXT;
+ALTER TABLE tts_preparation_jobs ADD COLUMN system_voice_locale TEXT;
+
+CREATE TABLE tts_device_voice_chapter_history (
+    book_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    last_heard_at INTEGER NOT NULL,
+    last_sentence_index INTEGER NOT NULL,
+    voice_kind TEXT NOT NULL,
+    voice_id TEXT,
+    model_version TEXT,
+    rate_hundredths INTEGER NOT NULL,
+    pitch_hundredths INTEGER NOT NULL,
+    sentence_count INTEGER NOT NULL,
+    content_fingerprint TEXT NOT NULL,
+    heard_sentence_indices TEXT NOT NULL,
+    system_voice_engine TEXT,
+    system_voice_name TEXT,
+    system_voice_locale TEXT,
+    PRIMARY KEY (book_id, server_id, chapter_href)
+);
+
+CREATE TABLE tts_auto_prepare_skips (
+    book_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    chapter_href TEXT NOT NULL,
+    checkpoint_at INTEGER NOT NULL,
+    PRIMARY KEY (book_id, server_id, chapter_href)
+);
+
+CREATE TABLE tts_auto_prepare_summary (
+    profile_id TEXT NOT NULL PRIMARY KEY,
+    completed_at INTEGER,
+    local_night_key TEXT,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    book_id TEXT
+);

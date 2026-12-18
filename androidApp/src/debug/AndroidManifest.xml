@@ -1,0 +1,38 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <meta-data
+            android:name="firebase_analytics_collection_deactivated"
+            android:value="true"
+            tools:replace="android:value" />
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="false"
+            tools:replace="android:value" />
+        <!-- Second redirect form, db-<key>://1/connect, for the proof. -->
+        <activity
+            android:name="com.retro99.parrot.android.MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="db-YOUR_DROPBOX_APP_KEY" />
+            </intent-filter>
+        </activity>
+        <!-- Debug-only driver for the Dropbox proof run (see DropboxProofActivity). -->
+        <activity
+            android:name="com.retro99.parrot.android.qa.DropboxProofActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Debug-only starter for the audiobook pairing speed measurement (AlignDevReceiver). -->
+        <receiver
+            android:name="com.retro99.parrot.android.qa.AlignDevReceiver"
+            android:exported="true" />
+        <!-- Debug-only switch for first-run onboarding (OnboardingDevReceiver). The DUMP permission is held by adb's shell and not by other apps. -->
+        <receiver
+            android:name="com.retro99.parrot.android.qa.OnboardingDevReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

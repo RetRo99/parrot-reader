@@ -1,0 +1,149 @@
+-- Pen strokes on PDF pages (63.sqm). Strokes of library books sync through Parrot Cloud (65.sqm).
+CREATE TABLE IF NOT EXISTS pen_strokes (
+    id TEXT NOT NULL PRIMARY KEY,
+    book_uuid TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    color INTEGER NOT NULL,
+    width REAL NOT NULL,
+    points BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    remote_revision INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_pen_strokes_book_page ON pen_strokes(book_uuid, page, created_at);
+
+insertStroke:
+INSERT OR REPLACE INTO pen_strokes(id, book_uuid, page, color, width, points, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectForBook:
+SELECT id, book_uuid, page, color, width, points, created_at, remote_revision FROM pen_strokes
+WHERE book_uuid = ? ORDER BY created_at, id;
+
+selectById:
+SELECT id, book_uuid, page, color, width, points, created_at, remote_revision FROM pen_strokes WHERE id = ?;
+
+-- Strokes Parrot Cloud has never had, of a book that is neither a server book nor deleted account-wide, with no outbox entry yet.
+selectUnsyncedIds:
+SELECT id FROM pen_strokes
+WHERE remote_revision IS NULL
+  AND book_uuid NOT IN (SELECT uuid FROM books)
+  AND book_uuid NOT IN (SELECT library_book_id FROM library_books WHERE deleted_at IS NOT NULL)
+  AND NOT EXISTS (
+      SELECT 1 FROM sync_outbox
+      WHERE entity_type = 'pen_stroke' AND entity_id = pen_strokes.id
+      AND (cloud_user_id IS NULL OR cloud_user_id IN (
+          SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner'
+      ))
+  )
+ORDER BY created_at, id
+LIMIT :limit;
+
+-- Another account took over this phone: the ink here stays here (-1 is never sent, never retried, never queues an erase).
+keepAllLocal:
+UPDATE pen_strokes SET remote_revision = -1;
+
+-- Refused for good by Parrot Cloud (0), left by another account (-1) or refused at the storage cap (-2), on a library book: ink that stays only on this phone.
+countRefused:
+SELECT COUNT(*) FROM pen_strokes WHERE remote_revision IN (0, -1, -2) AND book_uuid NOT IN (SELECT uuid FROM books);
+
+-- A cloud acknowledgment or pull cannot claim local-only ink from a different account.
+setRemoteRevision:
+UPDATE pen_strokes SET remote_revision = :revision WHERE id = :id AND remote_revision IS NOT -1;
+
+-- The eraser's and an account-wide delete's question: does Parrot Cloud have it, or is an upload of it queued or on the way?
+selectSyncedIdsForBook:
+SELECT id FROM pen_strokes WHERE book_uuid = :bookUuid AND remote_revision > 0;
+
+hasOutboxEntry:
+SELECT EXISTS (
+    SELECT 1 FROM sync_outbox WHERE entity_type = 'pen_stroke' AND entity_id = :id
+    AND (cloud_user_id IS NULL OR cloud_user_id IN (
+        SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner'
+    ))
+);
+
+hasQueuedErase:
+SELECT EXISTS (
+    SELECT 1 FROM sync_outbox WHERE entity_type = 'pen_stroke' AND entity_id = :id AND operation = 'delete'
+    AND (cloud_user_id IS NULL OR cloud_user_id IN (
+        SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner'
+    ))
+);
+
+deletePendingOutboxEntries:
+DELETE FROM sync_outbox WHERE entity_type = 'pen_stroke' AND entity_id = :id AND state = 'pending'
+AND (cloud_user_id IS NULL OR cloud_user_id IN (
+    SELECT remote_account_id FROM sync_checkpoints WHERE destination_id = 'pen_strokes_owner'
+));
+
+-- An older build could have queued the erase without its persisted owner.
+bindUnownedErases:
+UPDATE sync_outbox SET cloud_user_id = :owner
+WHERE entity_type = 'pen_stroke' AND operation = 'delete' AND cloud_user_id IS NULL;
+
+discardQueuedUploads:
+DELETE FROM sync_outbox WHERE entity_type = 'pen_stroke' AND operation <> 'delete';
+
+-- The account that held this ink was deleted: the ink stays on this phone only (-1, as when another account takes over), so it never uploads to the next account; nothing queued for the gone account is of use.
+releaseAllInk:
+UPDATE pen_strokes SET remote_revision = -1;
+
+-- Refused at the storage cap (-2): tried once more, by the first pen sync of an app launch.
+requeueCapRefused:
+UPDATE pen_strokes SET remote_revision = NULL WHERE remote_revision = -2;
+
+discardQueuedPenEntries:
+DELETE FROM sync_outbox WHERE entity_type = 'pen_stroke';
+
+isServerBook:
+SELECT EXISTS(SELECT 1 FROM books WHERE uuid = :bookUuid);
+
+bookDeletedAccountWide:
+SELECT EXISTS(SELECT 1 FROM library_books WHERE library_book_id = :bookUuid AND deleted_at IS NOT NULL);
+
+deleteStroke:
+DELETE FROM pen_strokes WHERE id = ?;
+
+deleteCloudStroke:
+DELETE FROM pen_strokes WHERE id = ? AND remote_revision IS NOT -1;
+
+deleteForBook:
+DELETE FROM pen_strokes WHERE book_uuid = ?;
+
+deleteForRemovedBook:
+-- A library book removed from this device with no Parrot Cloud copy left: its strokes go with it.
+-- The caller decides about a cloud copy before it deletes the library row, so the order of deletes cannot defeat the rule.
+DELETE FROM pen_strokes
+WHERE book_uuid = :bookUuid
+  AND book_uuid NOT IN (SELECT uuid FROM books);
+
+deleteForGoneBook:
+-- A server book row deleted that no library copy still has.
+DELETE FROM pen_strokes
+WHERE book_uuid = :bookUuid
+  AND book_uuid NOT IN (SELECT uuid FROM books)
+  AND book_uuid NOT IN (SELECT library_book_id FROM library_books);
+
+-- Before the server's rows go: strokes of its books that no other server and no library copy has.
+deleteForServerBooks:
+DELETE FROM pen_strokes
+WHERE book_uuid IN (SELECT uuid FROM books WHERE server_id = :serverId)
+  AND book_uuid NOT IN (SELECT uuid FROM books WHERE server_id <> :serverId)
+  AND book_uuid NOT IN (SELECT library_book_id FROM library_books);
+
+-- Before every server row goes.
+deleteForAllServerBooks:
+DELETE FROM pen_strokes
+WHERE book_uuid IN (SELECT uuid FROM books)
+  AND book_uuid NOT IN (SELECT library_book_id FROM library_books);
+
+-- Library merge: strokes Parrot Cloud never had follow the surviving book with their ids (ids are unique, so both sets stay).
+-- A refusal (0) belonged to the old book, so the stroke is tried again under the new one; -1 (another account's ink) stays.
+moveStrokes:
+UPDATE pen_strokes SET book_uuid = ?, remote_revision = CASE WHEN remote_revision = 0 THEN NULL ELSE remote_revision END WHERE book_uuid = ?;
+
+bookExists:
+SELECT EXISTS(SELECT 1 FROM books WHERE uuid = :bookUuid)
+    OR EXISTS(SELECT 1 FROM library_books WHERE library_book_id = :bookUuid AND deleted_at IS NULL)
+    -- A library book removed from the device while Parrot Cloud holds it keeps its strokes (deleteForRemovedBook), so writes for it stay valid.
+    OR EXISTS(SELECT 1 FROM pen_strokes WHERE book_uuid = :bookUuid);

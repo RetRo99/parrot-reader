@@ -1,0 +1,4 @@
+-- Pen strokes sync through Parrot Cloud (docs/sync-pen-strokes-plan.md). NULL: Parrot Cloud does not have the stroke
+-- (every stroke drawn before this migration, so the next sync pass uploads it once); 0: it refused it for good;
+-- above 0: it has it. A pure addition.
+ALTER TABLE pen_strokes ADD COLUMN remote_revision INTEGER;

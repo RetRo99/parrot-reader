@@ -1,0 +1,95 @@
+CREATE TABLE IF NOT EXISTS cloud_file_transfers (
+    transfer_id TEXT NOT NULL PRIMARY KEY,
+    server_id TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    library_book_id TEXT NOT NULL,
+    cloud_book_file_id TEXT,
+    media_type TEXT NOT NULL,
+    staging_path TEXT,
+    size_bytes INTEGER NOT NULL,
+    bytes_transferred INTEGER NOT NULL DEFAULT 0,
+    content_hash TEXT,
+    content_hash_algorithm TEXT,
+    upload_id TEXT,
+    storage_path TEXT,
+    tus_upload_url TEXT,
+    tus_expires_at TEXT,
+    rights_attestation TEXT,
+    state TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    -- Added by 42.sqm. A column added here must stay at the END of the table,
+    -- where ALTER TABLE ... ADD COLUMN puts it on an upgraded device, or a
+    -- freshly created database and an upgraded one disagree and
+    -- verifySqlDelightMigration fails.
+    relative_path TEXT NOT NULL DEFAULT '',
+    source_path TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_file_transfers_eligible
+ON cloud_file_transfers(server_id, state, next_attempt_at);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_file_transfers_book
+ON cloud_file_transfers(server_id, library_book_id, created_at);
+
+insertCloudFileTransfer:
+INSERT OR REPLACE INTO cloud_file_transfers(
+    transfer_id, server_id, direction, library_book_id, cloud_book_file_id,
+    media_type, staging_path, size_bytes, bytes_transferred, content_hash,
+    content_hash_algorithm, upload_id, storage_path, tus_upload_url, tus_expires_at,
+    rights_attestation, state, attempt_count, next_attempt_at, last_error, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- A transfer that carries its own relative path and source bytes. The statement
+-- above is kept for the book's own file, where both take their column defaults.
+insertCloudFileTransferWithSource:
+INSERT OR REPLACE INTO cloud_file_transfers(
+    transfer_id, server_id, direction, library_book_id, cloud_book_file_id,
+    media_type, staging_path, size_bytes, bytes_transferred, content_hash,
+    content_hash_algorithm, upload_id, storage_path, tus_upload_url, tus_expires_at,
+    rights_attestation, state, attempt_count, next_attempt_at, last_error, created_at,
+    updated_at, relative_path, source_path
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+getCloudFileTransfer:
+SELECT * FROM cloud_file_transfers WHERE transfer_id = ?;
+
+deleteCloudFileTransfer:
+DELETE FROM cloud_file_transfers WHERE transfer_id = ?;
+
+getCloudFileTransfersByStates:
+SELECT * FROM cloud_file_transfers
+WHERE server_id = ? AND state IN ?
+ORDER BY created_at ASC;
+
+getCloudFileTransfersForCloudFile:
+SELECT * FROM cloud_file_transfers
+WHERE cloud_book_file_id = ?
+ORDER BY created_at ASC;
+
+observeCloudFileTransfersForBook:
+SELECT * FROM cloud_file_transfers
+WHERE server_id = ? AND library_book_id = ?
+ORDER BY created_at DESC;
+
+observeActiveCloudFileTransfers:
+SELECT * FROM cloud_file_transfers
+WHERE state IN ('pending', 'transferring', 'verifying', 'finalizing')
+ORDER BY created_at ASC;
+
+observeAllCloudFileTransfers:
+SELECT * FROM cloud_file_transfers ORDER BY created_at ASC;
+
+deleteAllCloudFileTransfers:
+DELETE FROM cloud_file_transfers;
+
+moveNonTerminalTransfers:
+UPDATE cloud_file_transfers SET library_book_id = ?
+WHERE library_book_id = ?
+AND state IN ('pending', 'transferring', 'verifying', 'finalizing');
+
+deleteTransfersForBook:
+DELETE FROM cloud_file_transfers WHERE library_book_id = ?;

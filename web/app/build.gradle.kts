@@ -167,18 +167,9 @@ tasks.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec>()
     )
 }
 // The map is named after the served .wasm (its name is a hash of its content, and a trace shows it).
-val postHogCliKey = providers.environmentVariable("POSTHOG_CLI_API_KEY")
-    .orElse(providers.gradleProperty("parrot.posthogCliApiKey"))
-val postHogCliHost = providers.gradleProperty("parrot.posthogCliHost").orElse("https://eu.posthog.com")
-val postHogCliProjectId = providers.gradleProperty("parrot.posthogCliProjectId").orElse("314294")
-val postHogCliExecutable = providers.gradleProperty("parrot.posthogCliExecutable").orElse("posthog-cli")
 tasks.named("wasmJsBrowserDistribution") {
     val symbols = releaseSymbols.get().asFile
     val release = webRelease
-    val cliKey = postHogCliKey
-    val cliHost = postHogCliHost
-    val cliProjectId = postHogCliProjectId
-    val cliExecutable = postHogCliExecutable
     doLast {
         val folder = outputs.files.files.first { it.isDirectory }
         val wasm = folder.listFiles { file -> file.name.endsWith(".wasm") }!!.maxBy { it.length() }
@@ -186,32 +177,10 @@ tasks.named("wasmJsBrowserDistribution") {
         val target = folder.parentFile.resolve("release-symbols").apply { mkdirs() }
         map.copyTo(target.resolve(wasm.name + ".symbols.txt"), overwrite = true)
         // The scripts' source maps are for developer tools and PostHog error tracking only: in a
-        // release they are injected and uploaded when credentials are present, kept beside the
-        // symbol map, never served, and dangling sourceMappingURL comments are stripped
-        // (docs/web-before-release.txt item 19; web/tools/release-check.mjs checks).
+        // release they are kept beside the symbol map, never served, and dangling sourceMappingURL
+        // comments are stripped (CI runs web/tools/posthog-sourcemaps.mjs after Gradle exits;
+        // docs/web-before-release.txt item 19; web/tools/release-check.mjs checks).
         if (release) {
-            val token = cliKey.orNull?.takeIf { it.isNotBlank() }
-            if (token == null) {
-                logger.warn("PostHog: web source maps were NOT uploaded (no POSTHOG_CLI_API_KEY or parrot.posthogCliApiKey). Release JS traces stay unreadable in PostHog.")
-            } else {
-                try {
-                    val process = ProcessBuilder(cliExecutable.get(), "sourcemap", "process", "--directory", folder.absolutePath)
-                        .apply {
-                            environment()["POSTHOG_CLI_TOKEN"] = token
-                            environment()["POSTHOG_CLI_ENV_ID"] = cliProjectId.get()
-                            environment()["POSTHOG_CLI_HOST"] = cliHost.get()
-                            redirectErrorStream(true)
-                        }
-                        .start()
-                    val output = process.inputStream.bufferedReader().readText()
-                    val exit = process.waitFor()
-                    if (exit != 0) {
-                        logger.warn("PostHog: web source maps were NOT uploaded (posthog-cli exited with $exit): $output")
-                    }
-                } catch (error: Exception) {
-                    logger.warn("PostHog: web source maps were NOT uploaded (${error.message}). Release JS traces stay unreadable in PostHog.")
-                }
-            }
             folder.walkTopDown().filter { it.isFile && it.name.endsWith(".map") }.toList().forEach {
                 it.copyTo(target.resolve("source-maps/" + it.relativeTo(folder).invariantSeparatorsPath), overwrite = true)
                 it.delete()

@@ -22,27 +22,39 @@ import com.retro99.base.ownvoice.wavToPcm16
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okio.Path
-import okio.Path.Companion.toOkioPath
 import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Single
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 /** The engine call's config for one unit: the shared reference settings plus the unit's own extra (frame limit, low temperature when short). */
 internal fun ownVoiceUnitConfig(config: GenerationConfig, unit: String, spokenChars: Int, retry: Boolean = false): GenerationConfig =
     config.copy(extra = ownVoiceEngineExtra(unit, spokenChars, retry))
 
+// Sherpa's JNI bridge looks up invoke([F)Ljava/lang/Integer; on the object.
+internal class OwnVoiceChunkCallback(
+    private val limit: Long,
+    private val request: CoroutineContext,
+    private val stopped: () -> Boolean,
+) : Function1<FloatArray, Int> {
+    private var received = 0L
+
+    override fun invoke(samples: FloatArray): Int {
+        received += samples.size
+        return if (!request.isActive || stopped() || received > limit) 0 else 1
+    }
+}
+
 /**
  * The person's own voice: Pocket TTS through sherpa-onnx, cloned from the recorded sample (the reference is sent with
  * every sentence; the engine caches its encoding). English only (the router refuses other languages first). About 600 MB
- * while loaded, so the engine is let go [IDLE_RELEASE_MS] after the last sentence. No voice is listed unless the flag is
+ * while loaded, so the engine is let go [OWN_VOICE_IDLE_RELEASE_MS] after the last sentence. No voice is listed unless the flag is
  * on, the phone passes the memory gate, the model is installed and a sample exists ([ownVoiceVoices]).
  */
 @Single
@@ -51,16 +63,16 @@ class OwnVoiceSynthesizer(
     private val environment: OwnVoiceEnvironment,
 ) : NeuralTtsSynthesizer {
 
-    private var tts: OfflineTts? = null
-    private val loadMutex = Mutex()
-    private val generationMutex = Mutex()
+    private val engineHolder = OwnVoiceEngine(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        open = ::loadModel,
+        close = OfflineTts::release,
+    )
     private val cancellation = AtomicInteger(0)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var idleRelease: Job? = null
 
-    override fun isReady(): Boolean = tts != null
+    override fun isReady(): Boolean = engineHolder.isReady()
 
-    override suspend fun awaitReady(timeoutMs: Long): Boolean = ensureLoaded() != null
+    override suspend fun awaitReady(timeoutMs: Long): Boolean = engineHolder.prepare()
 
     override fun availableVoices(): List<TtsVoice> {
         val availability = environment.availability
@@ -71,13 +83,13 @@ class OwnVoiceSynthesizer(
     override fun defaultVoice(): TtsVoice? = null
 
     override suspend fun prepareVoice(voiceId: String?, updateToLatest: Boolean, onProgress: (TtsPreparationProgress) -> Unit): Boolean =
-        ensureLoaded() != null
+        engineHolder.prepare()
 
     /** A new recording is a new model version, so chapters prepared with the old sample stop counting as prepared. */
     override fun activeModelVersion(voiceId: String?): String? =
         environment.samples.info()?.let { info -> "pocket-2026-01-26-${info.sha256.take(12)}" }
 
-    override suspend fun warmUp(voiceId: String?): Boolean = ensureLoaded() != null
+    override suspend fun warmUp(voiceId: String?): Boolean = engineHolder.prepare()
 
     override suspend fun synthesizeIfDownloaded(
         text: String, voiceId: String?, rate: Float, pitch: Float, outputFile: Path, language: String?,
@@ -88,24 +100,28 @@ class OwnVoiceSynthesizer(
     ): TtsSynthesisResult {
         ownVoiceRefusal(language)?.let { return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = it) }
         val file = outputFile.toFile()
-        val reference = referenceFor() ?: return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Your own voice has no recording")
-        val engine = ensureLoaded() ?: return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Your own voice could not be loaded")
+        val request = currentCoroutineContext()
         val generation = cancellation.get()
+        val stopped = { cancellation.get() != generation }
+        val reference = referenceFor() ?: return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Your own voice has no recording")
         return try {
-            file.parentFile?.mkdirs()
-            file.delete()
-            val startedAt = System.currentTimeMillis()
             // Book typography (curly quotes, em dashes, no-break spaces) is not what the model was trained on: plain text first.
             val clean = normalizeForOwnVoice(text)
             // What makes the model run on is taken out here (see ownVoiceEngineText); a text with nothing to say is a short silence.
             val units = ownVoiceSpokenUnits(mergeShortSentences(splitSentences(clean)).ifEmpty { listOf(clean) })
             val config = GenerationConfig(speed = 1f, referenceAudio = reference.samples, referenceSampleRate = reference.rate, silenceScale = 0f)
-            val audio = generationMutex.withLock {
+            var startedAt = 0L
+            val audio = engineHolder.withEngine(stopped) { engine ->
+                engine ?: return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Your own voice could not be loaded")
+                file.parentFile?.mkdirs()
+                file.delete()
+                startedAt = System.currentTimeMillis()
                 withContext(Dispatchers.Default) {
                     var sampleRate = 0
                     val parts = ArrayList<FloatArray>()
                     for (unit in units) {
-                        if (cancellation.get() != generation) return@withContext null
+                        request.ensureActive()
+                        if (stopped()) return@withContext null
                         // Digits and Roman numerals are read out longer than they are written ("1984." is "nineteen eighty-four").
                         val spoken = ownVoiceCapChars(unit)
                         val limit = engine.sampleRate().toLong() * ownVoiceMaxAudioMs(spoken) / 1000
@@ -116,18 +132,14 @@ class OwnVoiceSynthesizer(
                         // 1 sentence in 20 of a chapter does): the callback stops it past what the text can plausibly say, and a
                         // second try (the sampling is random) usually ends. A second run-on is cut and faded.
                         for (attempt in 1..ATTEMPTS) {
-                            // An object, not a lambda: the native code looks up `invoke([F)Ljava/lang/Integer;`, which a
-                            // desugared (invokedynamic) lambda does not have.
-                            val callback = object : Function1<FloatArray, Int> {
-                                var received = 0L
-                                override fun invoke(samples: FloatArray): Int {
-                                    received += samples.size
-                                    return if (cancellation.get() != generation || received > limit) 0 else 1
-                                }
-                            }
+                            val callback = OwnVoiceChunkCallback(limit, request, stopped)
                             val generated = engine.generateWithConfigAndCallback(unit, ownVoiceConfigFor(attempt, unitConfig, retryConfig), callback)
+                            if (!request.isActive) {
+                                Log.d(TAG, "own voice cancelled during native generation: samples=${generated.samples.size}")
+                                request.ensureActive()
+                            }
                             sampleRate = generated.sampleRate
-                            if (cancellation.get() != generation) return@withContext null
+                            if (stopped()) return@withContext null
                             if (generated.samples.size <= limit) {
                                 kept = generated.samples
                                 break
@@ -145,20 +157,11 @@ class OwnVoiceSynthesizer(
                         }
                         parts += checkNotNull(kept)
                     }
-                    if (cancellation.get() != generation) return@withContext null
+                    if (stopped()) return@withContext null
                     if (parts.isEmpty()) return@withContext FloatArray(engine.sampleRate() * SILENCE_MS / 1000) to engine.sampleRate()
-                    val gap = FloatArray(sampleRate * GAP_MS / 1000)
-                    FloatArray(parts.sumOf { it.size } + gap.size * (parts.size - 1).coerceAtLeast(0)).also { out ->
-                        var at = 0
-                        parts.forEachIndexed { index, part ->
-                            if (index > 0) at += gap.size
-                            part.copyInto(out, at)
-                            at += part.size
-                        }
-                    } to sampleRate
+                    joinPcm(parts, sampleRate * GAP_MS / 1000) to sampleRate
                 }
             }
-            scheduleIdleRelease()
             if (audio == null) {
                 return TtsSynthesisResult(TtsSynthesisStatus.CANCELLED, error = "Your own voice was stopped")
             }
@@ -186,8 +189,7 @@ class OwnVoiceSynthesizer(
 
     override suspend fun release() {
         stop()
-        idleRelease?.cancel()
-        loadMutex.withLock { generationMutex.withLock { tts?.release(); tts = null } }
+        engineHolder.release()
     }
 
     private fun fadeOut(samples: FloatArray, length: Int) {
@@ -211,55 +213,41 @@ class OwnVoiceSynthesizer(
         references.clear()
     }
 
-    private suspend fun ensureLoaded(): OfflineTts? {
-        tts?.let { return it }
-        return loadMutex.withLock {
-            tts?.let { return@withLock it }
-            if (!environment.modelInstalled() || environment.availability != com.retro99.base.ownvoice.OwnVoiceAvailability.Available) return@withLock null
-            // Once per load: a file that changed after the install (a flipped byte keeps its size) is never given to the engine.
-            if (!withContext(Dispatchers.IO) { environment.modelVerified() }) {
-                Log.w(TAG, "own voice not loaded: the model files do not match their install record")
-                return@withLock null
-            }
-            if (!ownVoiceHasFreeMemory(environment.availableMemoryBytes())) {
-                Log.w(TAG, "own voice not loaded: not enough free memory")
-                return@withLock null
-            }
-            withContext(Dispatchers.IO) {
-                try {
-                    val dir = environment.modelDirectory
-                    val config = OfflineTtsConfig(
-                        model = OfflineTtsModelConfig(
-                            pocket = OfflineTtsPocketModelConfig(
-                                lmFlow = (dir / "lm_flow.int8.onnx").toString(),
-                                lmMain = (dir / "lm_main.int8.onnx").toString(),
-                                encoder = (dir / "encoder.onnx").toString(),
-                                decoder = (dir / "decoder.int8.onnx").toString(),
-                                textConditioner = (dir / "text_conditioner.onnx").toString(),
-                                vocabJson = (dir / "vocab.json").toString(),
-                                tokenScoresJson = (dir / "token_scores.json").toString(),
-                            ),
-                            // The spike: more threads than fast cores is much slower; four is the measured best.
-                            numThreads = THREADS,
-                        ),
-                    )
-                    // A native abort here cannot be caught: the guard's marker is what the next start finds, and the voice
-                    // is then off on this phone (availability CrashedOnLoad) instead of crashing at every use.
-                    environment.loadGuard.loading { OfflineTts(config = config) }
-                        .also { tts = it; Log.i(TAG, "own voice loaded: sampleRate=${it.sampleRate()}") }
-                } catch (error: Throwable) {
-                    analytics.logException(Exception(error), DiagnosticContext(screen = "reader", operation = "load_own_voice", outcome = "failed"))
-                    null
-                }
-            }
+    private fun loadModel(): OfflineTts? {
+        if (!environment.modelInstalled() || environment.availability != OwnVoiceAvailability.Available) return null
+        // Once per load: a file that changed after the install (a flipped byte keeps its size) is never given to the engine.
+        if (!environment.modelVerified()) {
+            Log.w(TAG, "own voice not loaded: the model files do not match their install record")
+            return null
         }
-    }
-
-    private fun scheduleIdleRelease() {
-        idleRelease?.cancel()
-        idleRelease = scope.launch {
-            delay(IDLE_RELEASE_MS)
-            loadMutex.withLock { generationMutex.withLock { tts?.release(); tts = null } }
+        if (!ownVoiceHasFreeMemory(environment.availableMemoryBytes())) {
+            Log.w(TAG, "own voice not loaded: not enough free memory")
+            return null
+        }
+        return try {
+            val dir = environment.modelDirectory
+            val config = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    pocket = OfflineTtsPocketModelConfig(
+                        lmFlow = (dir / "lm_flow.int8.onnx").toString(),
+                        lmMain = (dir / "lm_main.int8.onnx").toString(),
+                        encoder = (dir / "encoder.onnx").toString(),
+                        decoder = (dir / "decoder.int8.onnx").toString(),
+                        textConditioner = (dir / "text_conditioner.onnx").toString(),
+                        vocabJson = (dir / "vocab.json").toString(),
+                        tokenScoresJson = (dir / "token_scores.json").toString(),
+                    ),
+                    // The spike: more threads than fast cores is much slower; four is the measured best.
+                    numThreads = THREADS,
+                ),
+            )
+            // A native abort here cannot be caught: the guard's marker is what the next start finds, and the voice
+            // is then off on this phone (availability CrashedOnLoad) instead of crashing at every use.
+            environment.loadGuard.loading { OfflineTts(config = config) }
+                .also { Log.i(TAG, "own voice loaded: sampleRate=${it.sampleRate()}") }
+        } catch (error: Throwable) {
+            analytics.logException(Exception(error), DiagnosticContext(screen = "reader", operation = "load_own_voice", outcome = "failed"))
+            null
         }
     }
 
@@ -269,6 +257,5 @@ class OwnVoiceSynthesizer(
         const val GAP_MS = 150
         const val SILENCE_MS = 500
         const val ATTEMPTS = 2
-        const val IDLE_RELEASE_MS = 120_000L
     }
 }

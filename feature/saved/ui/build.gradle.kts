@@ -42,6 +42,7 @@ kotlin {
             implementation(projects.base)
             implementation(projects.baseUi)
             implementation(projects.translations)
+            implementation(projects.lib.epub.api)
             implementation(projects.feature.saved.domain)
             implementation(projects.feature.books.domain)
             implementation(projects.feature.reader.domain)

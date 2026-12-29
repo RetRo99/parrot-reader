@@ -27,6 +27,7 @@ class FailureButtonsTest {
             AcquisitionState.Interrupted to FailureButton.StartAgain,
             AcquisitionState.Failed(AcquisitionFailureReason.SignIn) to FailureButton.SignIn,
             AcquisitionState.Failed(AcquisitionFailureReason.TooLarge) to FailureButton.Dismiss,
+            AcquisitionState.Failed(AcquisitionFailureReason.ConversionTooLarge) to FailureButton.Dismiss,
             AcquisitionState.Failed(AcquisitionFailureReason.Storage) to FailureButton.Retry,
         )
         cases.forEach { (state, button) -> assertEquals(listOf(button), failureButtons(downloadFixture(state), downloadBlocked = true, storeUrl = store), "$state") }

@@ -11,6 +11,7 @@ import com.retro99.sync.domain.SyncRequest
 import com.retro99.sync.domain.SyncResult
 import com.retro99.sync.domain.SyncStatus
 import com.retro99.analytics.api.Analytics
+import com.retro99.analytics.api.BillingAnalyticsEvent
 import com.retro99.analytics.api.SyncAnalyticsEvent
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -29,6 +30,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import com.retro99.sync.domain.SyncTriggerReason
 import com.retro99.database.api.sync.SyncCheckpoint
 import com.retro99.database.api.sync.SyncCheckpointDatabase
@@ -82,6 +85,7 @@ class SyncDataRepository(
             null
         }
         checkpoint?.toStatus()?.let { persistedStatus ->
+            syncLog.d { "restored saved status ${persistedStatus.describe()} (checkpoint status=${checkpoint.status})" }
             syncStatus.value = persistedStatus
             publishStatus()
         }
@@ -249,10 +253,12 @@ class SyncDataRepository(
                     }
                     result.takeUnless { it is SyncResult.Failed || it is SyncResult.Offline }
                 }
+                syncLog.d { "pass: cloud=${cloudResult::class.simpleName}${(cloudResult as? SyncResult.Failed)?.let { "(${it.message})" }.orEmpty()} destinations=${destinationResults.map { it::class.simpleName }}" }
                 lastResult = combineResults(cloudResult, destinationResults)
             }
             run.result.complete(lastResult)
             val terminalStatus = lastResult.toStatus(previousPendingCount, lastSuccessfulAt)
+            syncLog.d { "run finished: result=${lastResult::class.simpleName} -> status ${terminalStatus.describe()}" }
             syncStatus.value = terminalStatus
             publishStatus()
             persistStatus(terminalStatus)
@@ -280,6 +286,7 @@ class SyncDataRepository(
                 exception.message ?: "Synchronization failed",
             )
             val terminalStatus = failed.toStatus(previousPendingCount, lastSuccessfulAt)
+            syncLog.d(exception) { "run threw: status ${terminalStatus.describe()}" }
             syncStatus.value = terminalStatus
             publishStatus()
             persistStatus(terminalStatus)
@@ -300,22 +307,28 @@ class SyncDataRepository(
     ) {
         val completed = result as? SyncResult.Completed
         runCatching {
-            analytics?.logEvent(
-                SyncAnalyticsEvent.RunCompleted(
-                    trigger = request.reason.name,
-                    urgency = request.urgency.name,
-                    result = result.analyticsName(),
-                    durationMs = durationMs,
-                    pushedMutationCount = completed?.pushedMutationCount ?: 0,
-                    pulledChangeCount = completed?.pulledChangeCount ?: 0,
-                    pendingMutationCount = completed?.pendingMutationCount ?: 0,
-                    destinationCount = destinations.size,
-                    routineDirtyWaitMs = request.routineSchedule?.dirtyWaitMs,
-                    routineIntervalMs = request.routineSchedule?.intervalSincePreviousMs,
-                    routineForcedByMaximumWait = request.routineSchedule?.forcedByMaximumWait,
-                ),
+            // One event per day (QA-BUG-3300): sum runs into the stored day; send the day that just ended.
+            val step = addSyncRun(
+                stored = SyncDailyTotals.decode(preferences?.getStringOrNull(PreferencesKey.SyncDailyTotals)),
+                today = todayProvider(),
+                failed = result is SyncResult.Failed,
+                pushed = completed?.pushedMutationCount ?: 0,
+                pulled = completed?.pulledChangeCount ?: 0,
+                destinations = destinations.size,
+                durationMs = durationMs,
             )
+            val limit = (result as? SyncResult.Failed)?.let { cloudLimitType(it.message) }
+                ?.takeIf { it !in step.current.limitsSent }
+            val current = if (limit == null) step.current else step.current.copy(limitsSent = step.current.limitsSent + limit)
+            preferences?.putString(PreferencesKey.SyncDailyTotals, current.encode())
+            step.finished?.let { analytics?.logEvent(it.toEvent()) }
+            limit?.let { analytics?.logEvent(BillingAnalyticsEvent.LimitReached(it)) }
         }
+    }
+
+    /** The local calendar day; tests move it. */
+    internal var todayProvider: () -> String = {
+        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
     }
 
     private fun reportPhase(
@@ -333,6 +346,11 @@ class SyncDataRepository(
 
     private fun publishStatus() {
         status.update { mergeTransferStatuses(syncStatus.value, transferStatuses.value) }
+        // QA-BUG-3904: the card shows this value, so a failure on it names its origin here.
+        val shown = status.value
+        if (shown is SyncStatus.Failed || shown is SyncStatus.Offline) {
+            syncLog.d { "published ${shown.describe()}; run status ${syncStatus.value.describe()}; transfers ${transferStatuses.value.filterNotNull().map { "${it.phase}/active=${it.activeItems}/error=${it.error}" }}" }
+        }
     }
 
     private fun combineResults(
@@ -385,6 +403,14 @@ class SyncDataRepository(
 private fun offlineIssue(label: String, waiting: Int): String =
     "$label: server not reachable" + if (waiting > 0) ", $waiting waiting" else ""
 
+private val syncLog = Logger.withTag("SyncStatus")
+
+private fun SyncStatus.describe(): String = when (this) {
+    is SyncStatus.Failed -> "Failed(error=$error, lastSuccessfulAt=$lastSuccessfulAt)"
+    is SyncStatus.Offline -> "Offline(lastSuccessfulAt=$lastSuccessfulAt)"
+    else -> this::class.simpleName.orEmpty()
+}
+
 private const val DIAGNOSTICS_DESTINATION_ID = "__application_sync_status__"
 private const val DIAGNOSTICS_ACCOUNT_ID = "__application__"
 
@@ -411,18 +437,6 @@ private fun SyncResult.toStatus(
             canRetry = true,
             lastSuccessfulAt = lastSuccessfulAt,
         )
-    }
-}
-
-private fun SyncResult.analyticsName(): String {
-    return when (this) {
-        is SyncResult.Completed -> "completed"
-        SyncResult.NotConfigured -> "not_configured"
-        SyncResult.NotAuthenticated -> "not_authenticated"
-        SyncResult.ProfileNotLinked -> "profile_not_linked"
-        SyncResult.SyncDisabled -> "sync_disabled"
-        is SyncResult.Offline -> "offline"
-        is SyncResult.Failed -> "failed"
     }
 }
 

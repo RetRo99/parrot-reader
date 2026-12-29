@@ -31,7 +31,7 @@ interface StagedBookImportManager {
     suspend fun settleInterruptedImports()
 
     /**
-     * The library book that has a file on this device with exactly these bytes, or null.
+     * The library book on this device matching the original or imported file bytes, or null.
      *
      * @param contentSha256 lower-case hex SHA-256 of the whole file
      */

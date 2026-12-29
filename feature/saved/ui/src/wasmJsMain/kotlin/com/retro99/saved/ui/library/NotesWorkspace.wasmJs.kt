@@ -1,5 +1,7 @@
 package com.retro99.saved.ui.library
 
+import com.retro99.books.domain.BookLength
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,6 +28,7 @@ import androidx.compose.ui.text.input.ImeAction
 import com.retro99.base.ui.compose.EmberButton
 import com.retro99.base.ui.compose.EmberButtonStyle
 import com.retro99.base.ui.compose.emberFocusRing
+import com.retro99.base.ui.compose.pageScrollsList
 import com.retro99.saved.domain.SavedItemsRepository
 import com.retro99.saved.ui.SavedTagBar
 import com.retro99.saved.ui.SavedTagChip
@@ -123,7 +126,8 @@ private fun NotesWorkspace(
 ) {
     val searchLabel = stringResource(StringRes.saved_a9_search)
     var tagSheet by remember { mutableStateOf(false) }
-    Row(modifier.centredMaxWidth(wideContentMaxWidth).padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+    val itemsListState = rememberLazyListState()
+    Row(modifier.pageScrollsList(itemsListState).centredMaxWidth(wideContentMaxWidth).padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
         Column(Modifier.width(300.dp).fillMaxHeight()) {
             OutlinedTextField(
                 value = state.query,
@@ -180,7 +184,6 @@ private fun NotesWorkspace(
                     state.isLoading, state.items.isEmpty(), onSignIn,
                     { dispatch(NotesHighlightsIntent.ClearFilters) }, Modifier.weight(1f))
                 else -> Box(Modifier.weight(1f)) {
-                    val itemsListState = rememberLazyListState()
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         state = itemsListState,
@@ -190,6 +193,8 @@ private fun NotesWorkspace(
                         items(shown, key = { it.id }) { item ->
                             ItemCard(
                                 item = item,
+                                length = state.lengths[item.book.uuid],
+                                entries = state.positionEntries[item.book.key],
                                 // Latest mixes books, so each item names its own.
                                 bookTitle = if (state.bookKey == null) state.books[item.book.key]?.title ?: item.book.title else null,
                                 onOpen = { dispatch(NotesHighlightsIntent.OpenItem(item)) },
@@ -238,6 +243,8 @@ private fun BookRow(title: String, counts: String?, selected: Boolean, onClick: 
 @Composable
 private fun ItemCard(
     item: SavedItem,
+    length: BookLength?,
+    entries: List<Pair<String, Long>>?,
     bookTitle: String?,
     onOpen: () -> Unit,
     onDetails: () -> Unit,
@@ -270,7 +277,7 @@ private fun ItemCard(
                 Text(
                     text = buildAnnotatedString {
                         listOfNotNull(bookTitle, item.location.chapterTitle?.takeIf { it.isNotBlank() }).forEach { append(it); append(" · ") }
-                        append(item.metaLine())
+                        append(item.metaLine(length = length, entries = entries))
                     },
                     style = Ember.type.meta.copy(fontSize = 14.sp),
                     color = colors.ink2,

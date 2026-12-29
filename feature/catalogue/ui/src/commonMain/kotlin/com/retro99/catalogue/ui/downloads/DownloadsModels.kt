@@ -27,9 +27,9 @@ fun downloadsRows(acquisitions: List<CatalogueAcquisition>): List<DownloadRow> {
             AcquisitionState.Checking, AcquisitionState.Adding -> null
             AcquisitionState.Done -> DownloadAction.Open.takeIf { row.libraryBookId != null }
             AcquisitionState.Interrupted -> DownloadAction.StartAgain
-            is AcquisitionState.Failed -> when (state.reason) {
-                AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> DownloadAction.Dismiss
-                AcquisitionFailureReason.SignIn -> DownloadAction.SignIn
+            is AcquisitionState.Failed -> when {
+                state.reason.isDismissible -> DownloadAction.Dismiss
+                state.reason == AcquisitionFailureReason.SignIn -> DownloadAction.SignIn
                 else -> DownloadAction.Retry
             }
         }

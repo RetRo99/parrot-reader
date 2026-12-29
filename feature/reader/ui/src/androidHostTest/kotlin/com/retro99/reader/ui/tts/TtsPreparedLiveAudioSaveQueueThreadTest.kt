@@ -50,8 +50,8 @@ class TtsPreparedLiveAudioSaveQueueThreadTest {
         return TtsPreparedLiveAudioSave(
             id = PreparedChapterId("book", "local", "chapter.xhtml"),
             settings = PreparedVoiceSettings("system", null, 1f, 1f),
-            keys = listOf(key),
-            key = key,
+            keys = lazyOf(listOf(key)),
+            sentenceIndex = 0,
             wav = wav,
         )
     }

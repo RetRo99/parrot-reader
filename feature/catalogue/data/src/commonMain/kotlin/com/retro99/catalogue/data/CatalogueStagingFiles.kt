@@ -18,6 +18,9 @@ interface CatalogueStagingFiles {
 
     suspend fun size(path: String): Long
 
+    /** Makes a browser-staged download available to the book checker. */
+    suspend fun prepareForCheck(path: String) = Unit
+
     /** Lower-case hex SHA-256 of the file, read in chunks. */
     suspend fun sha256(path: String): String
 
@@ -44,7 +47,7 @@ interface CatalogueStagingFiles {
             partPath.removeSuffix(PART_SUFFIX) + "." + kind.value
 
         /** The extensions a checked single-file audiobook is staged under (what its bytes turned out to be). */
-        val AUDIO_EXTENSIONS: List<String> = listOf("mp3", "m4b", "ogg", "flac", "aac", "wav")
+        val AUDIO_EXTENSIONS: List<String> = listOf("mp3", "m4b", "mp4", "ogg", "flac", "aac", "wav", "aiff", "aif")
 
         /** The name a checked audio file gets: the generated name, ending in [extension] (one of [AUDIO_EXTENSIONS]). */
         fun stagedAudioPathFor(partPath: String, extension: String): String =

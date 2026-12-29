@@ -481,6 +481,9 @@ class SiteFrame(
                 .focusRequester(focus)
                 .onFocusChanged { if (focused && !it.isFocused) onBlur(); focused = it.isFocused }
                 .onPreviewKeyEvent { event ->
+                    // Tab is the screen-reader bridge's (screen-reader.mjs moves the browser's focus on): Compose moving its own
+                    // focus to the next control would leave that control's ring on while Tab goes on (QA-BUG-3217).
+                    if (event.key == Key.Tab) return@onPreviewKeyEvent true
                     if (event.key != Key.Escape || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     if (search.text.isNotEmpty()) search.clearText() else focusManager.clearFocus()
                     true

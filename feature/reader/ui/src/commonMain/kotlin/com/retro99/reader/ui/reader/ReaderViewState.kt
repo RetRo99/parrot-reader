@@ -1,5 +1,7 @@
 package com.retro99.reader.ui.reader
 
+import com.retro99.reader.ui.navigator.ChapterPreparationOffer
+import com.retro99.reader.ui.navigator.QueuedChapterStorageBlock
 import com.retro99.reader.ui.navigator.TtsPlaybackFailureReason
 import com.retro99.base.result.AppError
 import com.retro99.books.domain.model.BookKind
@@ -92,6 +94,12 @@ data class ReaderViewState(
     // "Back to where I was" after a chapter or bookmark jump; ages out after a few page turns.
     val jumpOrigin: PositionUiModel? = null,
     val journeyChapterProgressions: List<Double> = emptyList(),
+    /** Where the top-level contents entries (Parts, Books) start: the scrubber's ticks when chapters are too many to draw. */
+    val journeyPartProgressions: List<Double> = emptyList(),
+    val chapterStartProgressions: List<Double> = emptyList(),
+    // Narration of the Contents chapter's other files around the one playing (QA-BUG-NEW-user-email-4).
+    val narrationChapterBeforeMs: Long = 0L,
+    val narrationChapterAfterMs: Long = 0L,
     val journeyReturn: ReaderReturnPlace? = null,
     val returnedReadingPlace: ReaderReturnPlace? = null,
     val showReadingControlsHint: Boolean = false,
@@ -155,6 +163,7 @@ data class ReaderViewState(
     val canPrepareChapters: Boolean = true,
     val ttsVoices: List<TtsVoice> = emptyList(),
     val selectedTtsVoiceId: String? = null,
+    val defaultVoiceReadyForGuide: Boolean = false,
     /** Another voice's id only while its prepared audio is currently playing. */
     val playingPreparedVoiceId: String? = null,
     /** RA-15: how much of the chapter is read live because it changed since it was prepared. */
@@ -220,6 +229,10 @@ data class ReaderViewState(
     val isPreparedChapterVoiceSlow: Boolean = false,
     /** RA-3 (c): live reading is falling behind right now. */
     val isLiveFallingBehind: Boolean = false,
+    val chapterPreparationOffer: ChapterPreparationOffer? = null,
+    val chapterPreparationFeedback: ChapterPreparationFeedback? = null,
+    val offeredPreparationRequest: ChapterPreparationOffer? = null,
+    val queuedChapterBlockedByStorage: QueuedChapterStorageBlock? = null,
     /**
      * Whether this phone will show the preparation's notification. Preparing runs in a
      * foreground service, so a refusal stops it before it starts.
@@ -332,6 +345,16 @@ data class ReaderViewState(
     /** Which audio system drives playback: recorded narration is the default when the book has it. */
     val listenSource: ListenSource
         get() = activeSource ?: if (isReadAloud) ListenSource.NARRATION else ListenSource.DEVICE_VOICE
+
+    internal val playbackReadyForGuide: Boolean
+        get() = when (listenSource) {
+            ListenSource.NARRATION -> isReadAloud
+            ListenSource.DEVICE_VOICE -> isTtsReadAloud && if (selectedTtsVoiceId == null) {
+                defaultVoiceReadyForGuide || ttsVoices.any { !it.isNeural && it.isDownloaded }
+            } else {
+                ttsVoices.any { it.id == selectedTtsVoiceId && it.isDownloaded }
+            }
+        }
 
     /** True when the book has recorded narration and the device can also read it aloud. */
     val canSwitchListenSource: Boolean

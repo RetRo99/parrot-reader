@@ -16,6 +16,16 @@ internal fun narrationSaveTime(pageHref: String?, audioHref: String?, audioMs: L
 }
 
 /**
+ * The chapter to save instead of the page's when recorded narration has moved on to another chapter file without the page:
+ * with the screen off the page stops following narration, so after a picture in its own file the page left behind named
+ * the picture, [narrationSaveTime] dropped the time, and reopening started the next chapter from its beginning
+ * (QA-BUG-NEW-user-email-1). Narration's chapter when it has a time there and the person did not move the page away from
+ * it ([movedAway]); null: save the page as it is.
+ */
+internal fun narrationAheadHref(pageHref: String, audioHref: String?, audioMs: Long?, movedAway: Boolean): String? =
+    audioHref?.takeIf { !movedAway && (audioMs ?: 0L) > 0L && it.substringBefore('#') != pageHref.substringBefore('#') }
+
+/**
  * A saved narration time (chapter-relative ms) read back: a value outside its chapter (QA-BUG-0107, saved before the save fix)
  * becomes 0, the chapter's start. [chapterDurationMs] null means unknown, so the value is kept; 0 is a known length
  * (a chapter with no audio), which holds no position.

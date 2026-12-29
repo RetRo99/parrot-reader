@@ -6,6 +6,10 @@ object TtsSentenceChunker {
 
     private const val MAX_CHUNK_CHARS = 280
 
+    const val PART_CHARS = 100
+
+    const val PART_OVER = 150
+
     private val WHITESPACE = Regex("\\s+")
 
     private val CLAUSE_SEPARATORS = charArrayOf(',', ';', ':', '\u2014', '\u2013')
@@ -29,6 +33,34 @@ object TtsSentenceChunker {
             .map { chunk -> chunk.trim() }
             .filter { chunk -> chunk.isNotEmpty() }
     }
+
+    /**
+     * The parts a long sentence is made in, live, by a slow voice: [limit] a part's most characters, half of it the least, [over] the
+     * length up to which a sentence stays whole. Cut at the clause rule (clause mark and a space, else a space; never mid-word); the parts
+     * joined with a space give the text back.
+     */
+    fun parts(text: String, limit: Int = PART_CHARS, over: Int = PART_OVER): List<String> {
+        if (text.length <= over) return listOf(text)
+        val least = limit / 2
+        val out = mutableListOf<String>()
+        var rest = text
+        while (rest.length > limit) {
+            // The last part is never under [least]: the cut stays in reach of both ends.
+            val hi = minOf(limit, rest.length - least)
+            val lo = if (rest.length <= 2 * limit) maxOf(least, rest.length - limit) else least
+            // The narrow window first (no remainder over [limit]), then all the way down to [least] (the next round cuts the remainder again).
+            val at = boundary(rest, hi, lo) ?: boundary(rest, hi, least) ?: break // none: one long token or no spaces, never cut mid-word
+            val head = rest.substring(0, at).trimEnd()
+            if (head.isEmpty()) break
+            out += head
+            rest = rest.substring(at).trimStart()
+        }
+        return if (rest.isEmpty()) out else out + rest
+    }
+
+    /** The latest clause mark followed by a space in [low]..[high] (the cut is at that space), else the latest space. */
+    private fun boundary(text: String, high: Int, low: Int): Int? =
+        (high downTo low).firstOrNull { text[it] == ' ' && isClauseSeparator(text[it - 1]) } ?: (high downTo low).firstOrNull { text[it] == ' ' }
 
     private fun splitLongChunk(chunk: String): List<String> {
         if (chunk.length <= MAX_CHUNK_CHARS) return listOf(chunk)

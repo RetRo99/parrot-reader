@@ -18,7 +18,12 @@ import com.retro99.reader.ui.model.ChapterInfo
 import com.retro99.reader.ui.model.LocatorState
 import com.retro99.reader.ui.model.PositionUiModel
 import com.retro99.reader.ui.model.ReaderSettingsUiModel
+import com.retro99.base.text.sameChapterHref
 import com.retro99.server.api.TextAnchor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -250,7 +255,8 @@ abstract class BridgeBookController(
                     // Held across a reflow: the saved place stays the words the reader was reading.
                     val kept = shown.shown(locator.href, state.takeIf { textAnchor != null })
                     // The element of the place is for keepPlace; the saved position keeps what firstVisibleSelector says.
-                    _currentLocator.emit(state.copy(textAnchor = kept?.textAnchor ?: textAnchor, cssSelector = firstVisibleSelector()))
+                    val saved = kept?.textAnchor ?: textAnchor
+                    _currentLocator.emit(state.copy(textAnchor = saved, cssSelector = savedSelector(saved)))
                     // The page a book opens on can report before its text is ready: read the words
                     // again, or a text size change right after opening has no place to keep.
                     if (textAnchor == null && keepsPlaceOnReflow) {
@@ -261,7 +267,7 @@ abstract class BridgeBookController(
                             locatorMutex.withLock {
                                 if (count != shownCount || shown.place != null) return@withLock
                                 shown.shown(locator.href, state.copy(textAnchor = later))
-                                _currentLocator.emit(state.copy(textAnchor = later, cssSelector = firstVisibleSelector()))
+                                _currentLocator.emit(state.copy(textAnchor = later, cssSelector = savedSelector(later)))
                             }
                         }
                     } else {
@@ -394,6 +400,13 @@ abstract class BridgeBookController(
     }
 
     /** Goes back to the words first on the page last shown and holds them (ShownPlace). */
+    override suspend fun awaitPageLayout() {
+        do {
+            val pending = placeJob
+            pending?.join()
+        } while (pending !== placeJob)
+    }
+
     internal fun keepPlace() {
         val place = shown.place ?: return
         val anchor = place.textAnchor ?: return
@@ -498,7 +511,26 @@ abstract class BridgeBookController(
 
     override fun goToSearchResult(result: ReaderSearchResult) {
         forgetPlace()
-        bridge.goToSearchLocator(result.locatorJson)
+        controllerScope.launch { bridge.goToSearchLocator(withoutBadSelector(result.locatorJson)) }
+    }
+
+    /** The element the page starts in, saved only when it holds the words saved with it (QA-BUG-3542). */
+    private suspend fun savedSelector(anchor: TextAnchor?): String? {
+        val selector = firstVisibleSelector() ?: return null
+        return selectorForPlace(selector, parseSelectorText(runPageScript(selectorTextScript(selector))), anchor)
+    }
+
+    /**
+     * [locatorJson] without a cssSelector whose element does not hold its words, when the place is in the
+     * chapter shown: places saved before QA-BUG-3542 carry such selectors. A place in another chapter goes
+     * as it is (the bridge's own land drops a selector that finds nothing).
+     */
+    private suspend fun withoutBadSelector(locatorJson: String): String {
+        val json = runCatching { Json.parseToJsonElement(locatorJson).jsonObject }.getOrNull() ?: return locatorJson
+        val selector = json["locations"]?.jsonObject?.get("cssSelector")?.jsonPrimitive?.contentOrNull ?: return locatorJson
+        val href = json["href"]?.jsonPrimitive?.contentOrNull ?: return locatorJson
+        if (!sameChapterHref(href, _currentLocator.replayCache.firstOrNull()?.href ?: return locatorJson)) return locatorJson
+        return placeJsonWithoutBadSelector(locatorJson, parseSelectorText(runPageScript(selectorTextScript(selector))))
     }
     override fun decorateSearch(results: List<ReaderSearchResult>, selectedIndex: Int, accent: Int, soft: Int, onAccent: Int, eink: Boolean) {
         bridge.decorateSearch(results.map { it.locatorJson }, results.indexOfFirst { it.index == selectedIndex }, accent, soft, eink)

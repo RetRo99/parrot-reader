@@ -46,6 +46,8 @@ class CopyJobWorld {
     val keepAlive = FakeKeepAlive()
     val queue = CopyJobQueue(keepAlive).apply { setInFront(true) }
 
+    val analytics = com.retro99.analytics.testing.RecordingAnalytics()
+
     fun copyJobs(scope: CoroutineScope) = ParrotCloudCopyJobs(
         jobs = jobs,
         fetcher = fetcher,
@@ -57,6 +59,7 @@ class CopyJobWorld {
         storageUsage = usage,
         queue = queue,
         scope = scope,
+        analytics = analytics,
     )
 }
 

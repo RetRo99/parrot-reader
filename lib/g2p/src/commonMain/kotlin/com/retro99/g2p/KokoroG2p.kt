@@ -26,7 +26,7 @@ class KokoroG2p(
     val british: Boolean,
 ) {
     private val lex: MisakiLexicon
-    private val cmu: Map<String, String>
+    private val cmu: Cmudict?
 
     init {
         val words = HashMap<String, String>(400_000)
@@ -42,7 +42,7 @@ class KokoroG2p(
             if (parts.size == 3) extraMap.getOrPut(parts[0]) { HashMap() }[parts[1]] = parts[2]
         }
         lex = MisakiLexicon(words, extraMap, british)
-        cmu = cmudict?.let { text -> parseCmudict(text, british) { it in words } } ?: emptyMap()
+        cmu = cmudict?.let { text -> Cmudict(text, british) { it in words } }
     }
 
     private enum class Kind { WORD, NUMBER, PUNCT }
@@ -103,15 +103,16 @@ class KokoroG2p(
     }
 
     private fun cmuWord(lower: String): String? {
-        cmu[lower]?.let { return it }
+        val dictionary = cmu ?: return null
+        dictionary[lower]?.let { return it }
         val stem = when {
             lower.endsWith("'s") -> lower.dropLast(2)
             lower.endsWith("s'") -> lower.dropLast(2) + "s"
-            lower.endsWith("'") -> return cmu[lower.dropLast(1)]
+            lower.endsWith("'") -> return dictionary[lower.dropLast(1)]
             else -> return null
         }
-        if (lower.endsWith("s'")) return cmu[stem]
-        return cmu[stem]?.let { lex.plural(it) }
+        if (lower.endsWith("s'")) return dictionary[stem]
+        return dictionary[stem]?.let { lex.plural(it) }
     }
 
     private fun modelWord(lower: String): Pair<String, Source>? {

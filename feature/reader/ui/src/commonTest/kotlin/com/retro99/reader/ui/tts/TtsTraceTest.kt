@@ -7,6 +7,13 @@ import kotlin.test.assertNull
 class TtsTraceTest {
 
     @Test
+    fun ownVoiceHasItsOwnPlaybackTraceLabel() {
+        assertEquals("own_voice", OWN_VOICE_ID.traceEngineName().lowercase())
+        assertEquals("system", "en-us-device".traceEngineName().lowercase())
+        assertEquals("supertonic", "supertonic:9".traceEngineName().lowercase())
+    }
+
+    @Test
     fun aLineParsesBackIntoItsFields() {
         val line = TtsTrace.line(1234L, "audio.start", "ch" to "ch02.xhtml", "idx" to 7, "voice" to "kokoro", "el" to null)
         assertEquals("1234 audio.start ch=ch02.xhtml idx=7 voice=kokoro el=null", line)

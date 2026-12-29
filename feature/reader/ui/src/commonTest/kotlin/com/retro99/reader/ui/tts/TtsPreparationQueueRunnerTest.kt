@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -59,6 +60,32 @@ class TtsPreparationQueueRunnerTest {
         assertEquals(TtsPreparationQueueAdmission.QUEUED, runner.request(request("c1.xhtml")))
         advanceUntilIdle()
         assertEquals(listOf("c1.xhtml"), executor.started.map { it.id.chapterHref })
+    }
+
+    @Test fun `asking again retries the queued chapter refused for storage`() = runTest {
+        val runner = runner(this)
+        executor.refuseForStorage = true
+        assertEquals(TtsPreparationQueueAdmission.QUEUED, runner.request(request("next.xhtml")))
+        advanceUntilIdle()
+        assertEquals("next.xhtml", jobs.rows.single().chapterHref)
+        assertEquals(listOf("next.xhtml"), executor.storageRefused)
+        val blocked = checkNotNull(runner.storageBlockedJob.first())
+        assertEquals("next.xhtml", blocked.identity.chapterHref)
+        repeat(3) {
+            runner.start()
+            advanceUntilIdle()
+        }
+        assertEquals(0, jobs.rows.single().attemptCount)
+
+        executor.refuseForStorage = false
+        assertTrue(runner.retryStorageBlockedJob(blocked.jobId, blocked.identity))
+        advanceUntilIdle()
+        assertEquals(listOf("next.xhtml"), executor.started.map { it.id.chapterHref })
+        assertTrue(jobs.rows.isEmpty())
+        assertEquals(null, runner.storageBlockedJob.first())
+        assertFalse(runner.retryStorageBlockedJob(blocked.jobId, blocked.identity))
+        advanceUntilIdle()
+        assertTrue(jobs.rows.isEmpty())
     }
 
     @Test fun `an exact cloud copy installed by the runner skips local generation`() = runTest {
@@ -2239,6 +2266,8 @@ class TtsPreparationQueueRunnerTest {
         var cancels = 0
         var holdAtRunning = false
         var failWith: TtsChapterPreparationFailure? = null
+        var refuseForStorage = false
+        val storageRefused = mutableListOf<String>()
         /** How an automatic slice ends; null holds it running until it is cancelled. */
         var automaticResult: TtsAutomaticSliceResult? = null
         private val mutable = MutableStateFlow<TtsChapterPreparationState>(TtsChapterPreparationState.Idle)
@@ -2253,6 +2282,10 @@ class TtsPreparationQueueRunnerTest {
         override fun bookGeneration(bookId: String): Long = writes.bookGeneration(bookId)
 
         override fun start(input: TtsChapterPreparationInput): TtsChapterPreparationRequest {
+            if (refuseForStorage) {
+                storageRefused += input.id.chapterHref
+                return TtsChapterPreparationRequest.NOT_ENOUGH_SPACE
+            }
             onStart(input)
             writes.replace(input.id, input.sinceBook) { written += input.id.chapterHref }
             started += input

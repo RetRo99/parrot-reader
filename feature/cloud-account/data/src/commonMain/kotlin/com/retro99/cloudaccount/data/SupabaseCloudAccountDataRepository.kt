@@ -1,5 +1,6 @@
 package com.retro99.cloudaccount.data
 
+import co.touchlab.kermit.Logger
 import com.retro99.cloud.implementation.CloudOAuthCallbackRegistry
 import com.retro99.cloud.implementation.CloudOAuthException
 import com.retro99.cloud.implementation.CloudOAuthUrlLauncher
@@ -8,6 +9,7 @@ import com.retro99.cloudaccount.domain.CloudAccountException
 import com.retro99.cloudaccount.domain.CloudAccountRepository
 import com.retro99.cloudaccount.domain.CloudProfileLinkRepository
 import com.retro99.cloudaccount.domain.CloudSignUpStatus
+import com.retro99.cloudaccount.domain.InterruptedGoogleSignInNotice
 import com.retro99.cloudaccount.domain.model.CloudAccount
 import com.retro99.cloudaccount.domain.model.CloudAuthState
 import com.retro99.cloudaccount.domain.model.CloudRegistrationResult
@@ -18,6 +20,7 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.exceptions.RestException
 import io.github.jan.supabase.functions.functions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -42,7 +45,7 @@ class SupabaseCloudAccountDataRepository(
             .map { status -> status.toCloudAuthState() }
     }
 
-    override fun currentAuthState(): CloudAuthState {
+    override suspend fun currentAuthState(): CloudAuthState {
         if (!clientProvider.isConfigured) return CloudAuthState.SignedOut
         return clientProvider.currentSessionState().toCloudAuthState()
     }
@@ -108,6 +111,11 @@ class SupabaseCloudAccountDataRepository(
         } catch (exception: CloudOAuthException) {
             throw googleFailure(exception.reason, signUpStatus::isClosed)
         }
+        return exchangeGoogleCode(localProfileId, code, previousSession)
+    }
+
+    private suspend fun exchangeGoogleCode(localProfileId: String, code: String, previousSession: UserSession?): CloudAccount {
+        val auth = clientProvider.client.auth
         auth.exchangeCodeForSession(code)
         val account = auth.currentUserOrNull()?.toCloudAccount()
             ?: error("Google sign-in did not return an account")
@@ -117,7 +125,27 @@ class SupabaseCloudAccountDataRepository(
 
     override suspend fun restoreSession(localProfileId: String): CloudAuthState {
         if (!clientProvider.isConfigured) return CloudAuthState.SignedOut
+        completeInterruptedGoogleSignIn(localProfileId)
         return clientProvider.restoreSession(localProfileId).toCloudAuthState()
+    }
+
+    /**
+     * QA-BUG-3901: a Google redirect that reached a fresh process (the old one died while the user was in the
+     * browser) has no waiting sign-in. The PKCE verifier is in persistent settings, so the code can still be exchanged.
+     */
+    private suspend fun completeInterruptedGoogleSignIn(localProfileId: String) {
+        val code = CloudOAuthCallbackRegistry.takeOrphanCode() ?: return
+        val log = Logger.withTag("CloudOAuth")
+        log.d { "restoreSession: exchanging a code left by a dead process" }
+        InterruptedGoogleSignInNotice.exchange(
+            code,
+            exchange = {
+                clientProvider.restoreSession(localProfileId)
+                exchangeGoogleCode(localProfileId, it, clientProvider.client.auth.currentSessionOrNull())
+                log.d { "restoreSession: orphan code exchanged, signed in" }
+            },
+            onFailure = { log.d { "restoreSession: orphan code exchange failed: ${it::class.simpleName}, notice kept for the account screen" } },
+        )
     }
 
     override suspend fun signOut(localProfileId: String) {

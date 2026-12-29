@@ -67,10 +67,22 @@ class ReaderFirstJourneyTest {
 
         assertEquals("Chapter I", first.chapter)
         assertEquals(origin, first.position)
-        for (kind in listOf(JumpKind.MARK, JumpKind.SEARCH, JumpKind.SCRUB)) {
-            assertEquals(first, reading.copy(journeyReturn = first).rememberReadingPlace(later, kind))
-        }
+        assertEquals(first, reading.copy(journeyReturn = first).rememberReadingPlace(later, JumpKind.SCRUB))
         assertEquals(later, reading.rememberReadingPlace(later, JumpKind.SEARCH)?.position)
+    }
+
+    @Test
+    fun `a saved place or search jump returns to the place it just left not the first one`() {
+        val a = place("text/one.xhtml", 0.2)
+        val b = place("text/two.xhtml", 0.5)
+        val reading = ReaderViewState(BookType.EBOOK, "book", tableOfContents = toc)
+        val first = requireNotNull(reading.rememberReadingPlace(a, JumpKind.CONTENTS))
+        for (kind in listOf(JumpKind.MARK, JumpKind.SEARCH)) {
+            assertEquals(b, reading.copy(journeyReturn = first).rememberReadingPlace(b, kind)?.position)
+        }
+        // The same jump reported again from the same place keeps its place.
+        val atB = requireNotNull(reading.rememberReadingPlace(b, JumpKind.MARK))
+        assertEquals(atB, reading.copy(journeyReturn = atB).rememberReadingPlace(b, JumpKind.SEARCH))
     }
 
     @Test

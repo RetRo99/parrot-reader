@@ -55,6 +55,8 @@ class AudiobookshelfProgressTransport(
     override suspend fun fetchProgress(
         remoteBookIds: Set<String>,
     ): Map<String, RemoteProgressSnapshot> {
+        // Many books: `/api/me` holds the same entries as the per-book requests, in one request instead of one per book.
+        if (remoteBookIds.size > 1) return fetchAllProgress().filterKeys { id -> id in remoteBookIds }
         return remoteBookIds.mapNotNull { remoteBookId ->
             val result = networkClient.get<AudiobookshelfMediaProgressApiModel?>(
                 path = "/api/me/progress/$remoteBookId",

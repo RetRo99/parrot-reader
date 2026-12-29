@@ -47,6 +47,32 @@ class TtsAudioGeneratorPreparedTest {
     }
 
     @Test
+    fun `a sentence answered from the prepared store is flagged cached and counts as cached`() = runTest {
+        val prepared = TtsPreparedStore(File(directory, "prepared").apply { mkdirs() })
+        val synthesizer = CountingSynthesizer()
+        val id = PreparedChapterId("book", "local", "chapter.xhtml")
+        val generator = TtsAudioGeneratorCore(
+            synthesizer = synthesizer,
+            cache = store,
+            prepared = prepared,
+            encoder = TtsPreparedAudioEncoder { _, output ->
+                output.writeBytes(byteArrayOf(1, 2, 3))
+                PreparedAudioEncoding.Success(output, 1_000)
+            },
+        )
+        val key = generator.preparedKey(TEXT, VOICE_ID, 1f, 1f, language = null)
+        prepared.begin(id, PreparedVoiceSettings(VOICE_ID, null, 1f, 1f), listOf(key))
+        generator.saveLiveAudio(id, key, File(directory, "heard.wav").apply { writeBytes(wavBytes(dataBytes = 88_200)) }.toOkioPath())
+
+        val result = generator.synthesizeForPlayback(TEXT, VOICE_ID, 1f, 1f, 1f, null, false)
+
+        assertEquals(TtsSynthesisStatus.SUCCESS, result.status)
+        assertEquals(true, result.cached, "the prepared store answered, so the engine must not take its speed as production")
+        assertEquals(true, generator.isCached(TEXT, VOICE_ID, 1f, 1f, null), "a sentence the prepared store holds is not cut into parts")
+        assertEquals(0, synthesizer.calls)
+    }
+
+    @Test
     fun `a measured preparation keeps its own speech server failure`() = runTest {
         val prepared = TtsPreparedStore(File(directory, "prepared").apply { mkdirs() })
         val generator = TtsAudioGeneratorCore(

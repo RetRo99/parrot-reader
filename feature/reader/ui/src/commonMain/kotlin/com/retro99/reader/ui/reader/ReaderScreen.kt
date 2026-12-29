@@ -247,10 +247,17 @@ fun ReaderScreen(
         )
     },
 ) {
+    val measuredWindow = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    androidx.compose.runtime.SideEffect {
+        if (!hiddenListen) com.retro99.saved.ui.savedPagePercentages.window(measuredWindow.width, measuredWindow.height)
+    }
     val host = readerHostBehaviour(hiddenListen)
     // A hidden reader is no reading session: its view model records no statistics, no recap and no "book closed" (round 4, item 4).
     // Marked while composing, before the book finishes opening.
-    remember(viewModel, hiddenListen) { if (hiddenListen) viewModel.markHiddenListen(listenOwner) }
+    remember(viewModel, hiddenListen) {
+        if (hiddenListen) viewModel.markHiddenListen(listenOwner)
+        else com.retro99.saved.ui.savedPagePercentages.readerOpened()
+    }
     // A visible reader counts its own reading time: Home's Listen counts only while none is open for the book (QA-BUG-1021).
     DisposableEffect(bookUuid, hiddenListen) {
         if (!hiddenListen) VisibleReaders.opened(bookUuid)

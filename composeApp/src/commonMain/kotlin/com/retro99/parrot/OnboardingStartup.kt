@@ -1,5 +1,6 @@
 package com.retro99.parrot
 
+import co.touchlab.kermit.Logger
 import com.retro99.base.ui.platform.isIosPlatform
 import com.retro99.base.ui.platform.isWebPlatform
 import com.retro99.onboarding.domain.OnboardingGate
@@ -21,6 +22,12 @@ fun shouldShowOnboarding(
     val names = preferences.keyNames()
     val serverLists = names.filter { it.endsWith("RegisteredServers") }.mapNotNull { preferences.getStringOrNull(PreferencesKey.Named(it)) }
     val usedBefore = installLooksUsed(names, serverLists, preferences.getStringOrNull(PreferencesKey.ThemeMode), FreshLaunchKeys.of(platform), platform)
+    // Which stored keys made a launch look used: the onboarding gate is decided by them (QA-BUG-NEW-onboarding-skip-1).
+    Logger.d(tag = "ParrotOnboarding") {
+        val fresh = FreshLaunchKeys.of(platform)
+        "gate usedBefore=$usedBefore openLibrary=$openLibrary theme=${preferences.getStringOrNull(PreferencesKey.ThemeMode)} " +
+            "unexpected=${names.filter { it !in onboardingKeys && freshKeyName(it, platform) !in fresh }.sorted()} all=${names.sorted()}"
+    }
     // The first-time guide decides once, at this version's first launch, whether the install is an upgrade (decision 7).
     GuideStore(preferences).initOnce(installLooksUsed = usedBefore || openLibrary)
     return OnboardingGate.shouldShow(
@@ -58,6 +65,8 @@ object FreshLaunchKeys {
         "InstallationDeviceId",
         // Written a moment after the first launch, once the install's source was handed to analytics with sharing on.
         "InstallAttributionDone",
+        // The launch's own sync run stores the day's totals (QA-BUG-3300); on a phone with network it is there before this check (QA-BUG-NEW-onboarding-skip-1).
+        "SyncDailyTotals",
     ) + profileScoped
 
     private val androidKeys = webKeys + "UsageDataSharing"

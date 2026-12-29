@@ -631,17 +631,28 @@ class HomeNavigationViewModel(
                 // that runs later (a cold start behind the lock screen) must not replace it with the
                 // last book: navigationEvents replays one event, so the deep link would be lost.
                 hasCheckedOpenLastBookOnLaunch = true
-                emitNavigationEvent(
-                    HomeNavigationEvent.NavigateToReaderReplacing(
-                        serverId = destination.serverId,
-                        bookUuid = destination.bookUuid,
-                        bookType = destination.bookType,
-                        tab = HomeTab.READER_LINK,
-                        isDeepLink = true,
-                    ),
-                )
+                viewModelScope.launch { openDeepLinkedReader(destination) }
             }
         }
+    }
+
+    private suspend fun openDeepLinkedReader(destination: DeepLinkDestination.Reader) {
+        val book = if (destination.serverId != LOCAL_SERVER_ID) null else withTimeoutOrNull(BOOK_LOOKUP_TIMEOUT_MS) {
+            getBookByUuidUseCase(LOCAL_SERVER_ID, destination.bookUuid)
+                .catch { error -> logger.w(error) { "Could not read the opened book's type" } }
+                .firstOrNull()?.getOrElse { null }
+        }
+        val bookType = deepLinkTypeToOpen(destination.serverId, destination.bookType, book)
+        logger.d { "Deep link opens ${destination.bookUuid} as $bookType (link said ${destination.bookType})" }
+        emitNavigationEvent(
+            HomeNavigationEvent.NavigateToReaderReplacing(
+                serverId = destination.serverId,
+                bookUuid = destination.bookUuid,
+                bookType = bookType,
+                tab = HomeTab.READER_LINK,
+                isDeepLink = true,
+            ),
+        )
     }
 
     override fun onIntent(intent: HomeNavigationIntent) {

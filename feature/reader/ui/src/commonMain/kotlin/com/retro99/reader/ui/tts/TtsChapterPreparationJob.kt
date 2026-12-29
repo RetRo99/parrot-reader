@@ -65,6 +65,8 @@ open class TtsChapterPreparationJob internal constructor(
     internal fun start(input: TtsChapterPreparationInput): TtsChapterPreparationRequest =
         core.start(input)
 
+    internal fun hasRoomFor(sentenceCount: Int): Boolean = core.storageShortfall(sentenceCount) == 0L
+
     fun cancel() = core.cancel()
 
     /**

@@ -244,7 +244,7 @@ class WebdavCatalogueRepositoryTest {
     }
 
     @Test fun `a big folder of mostly other files still lists its books`() = runTest {
-        val others = Array(2500) { "/remote.php/dav/files/rok/n$it.txt" }
+        val others = Array(2500) { "/remote.php/dav/files/rok/n$it.jpg" }
         val f = fixture { multistatus(listing("/remote.php/dav/files/rok/", "/remote.php/dav/files/rok/Books/", "/remote.php/dav/files/rok/a.epub", *others)) }
         val page = assertIs<CatalogueFeedDocument>(f.repository.getRoot().get())
         assertEquals(listOf("a"), page.publications.map { it.title.translations.getValue("und") })
@@ -342,7 +342,7 @@ class WebdavCatalogueRepositoryTest {
         }
         val root = assertIs<CatalogueFeedDocument>(f.repository.getRoot().get())
         val page = assertIs<CatalogueFeedDocument>(f.repository.getDocument(root.navigation.single().links.single().target!!).get())
-        val book = page.publications.single()
+        val book = page.publications.single { it.identity.value == saga }
 
         val locator = assertNotNull(f.repository.locate(page, book, book.acquisitionChoices.single()))
 

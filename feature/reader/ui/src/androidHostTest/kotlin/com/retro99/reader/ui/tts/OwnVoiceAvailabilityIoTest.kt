@@ -17,7 +17,8 @@ import kotlin.test.assertEquals
 class OwnVoiceAvailabilityIoTest {
     private class CountingCloud : OwnVoiceCloudStore {
         var accountReads = 0
-        override fun accountId(): String? { accountReads++; return null }
+        override suspend fun accountId(): String? { accountReads++; return null }
+        override fun knownAccountId(): String? { accountReads++; return null }
         override suspend fun readState(account: String): Nothing = error("unused")
         override suspend fun readSample(account: String, sha256: String): Nothing = error("unused")
         override suspend fun uploadSample(account: String, sha256: String, wav: ByteArray): Nothing = error("unused")

@@ -149,7 +149,7 @@ internal class XRayQuery(private val index: XRayIndex, private val bound: Int) {
         while (start < end && (text[start].isWhitespace() || text[start] in OPENING_QUOTES)) start++
         val body = text.subSequence(start, end).toString().trim()
         if (body.isEmpty()) return null
-        return XRayQuote((if (cutLeft) "…" else "") + body + (if (cutRight) "…" else ""), start, end)
+        return XRayQuote((if (cutLeft) "…" else "") + body + (if (cutRight) "…" else ""), start, end, index.placeOf(start))
     }
 
     /** [i] is the last character of a sentence: . ! ? or a paragraph end, except after Mr. Dr. and the like. */

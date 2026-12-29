@@ -9,6 +9,7 @@ import com.retro99.server.api.*
 import com.retro99.translations.StringRes
 import androidx.compose.runtime.Composable
 import com.retro99.books.domain.model.BookKind
+import com.retro99.books.domain.model.ebookConversionExtension
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import resources.translations.books_media_comic
@@ -23,6 +24,8 @@ data class BookFile(val publication: CataloguePublication, val choice: Catalogue
 }
 
 // The one table from a catalogue media type to the format the file sheet and the blocked card name.
+private fun CatalogueMediaType.name() = "$type/$subtype".lowercase()
+
 private fun String.mediaName() = substringBefore(';').trim().lowercase()
 
 /** The library's word for a media type Parrot has one for (EPUB, PDF, Comic, audiobook); null for others. */
@@ -44,7 +47,7 @@ fun catalogueFormatName(mediaType: String): String = when (val type = mediaType.
     "application/vnd.comicbook-rar", "application/x-cbr" -> "CBR"
     "text/plain" -> "TXT"
     "text/html", "application/xhtml+xml" -> "HTML"
-    else -> type.substringAfter('/').removePrefix("x-").removePrefix("vnd.").substringBefore('+').uppercase()
+    else -> ebookConversionExtension(type)?.uppercase() ?: type.substringAfter('/').removePrefix("x-").removePrefix("vnd.").substringBefore('+').uppercase()
 }
 
 @Composable
@@ -94,11 +97,17 @@ fun bookFileGroups(publications: List<CataloguePublication>): List<BookFileGroup
     var ordinal = 0
     var bestGiven = false
     return publications.map { publication ->
-        BookFileGroup(publication.editionLabel.display()?.takeIf(String::isNotBlank), publication.acquisitionChoices.map { choice ->
-            val openable = choice.canAddToLibrary
-            val best = openable && !bestGiven
+        val choices = publication.acquisitionChoices
+        val first = choices.firstOrNull { it.canAddToLibrary }
+        val preferred = if (first?.link?.mediaType?.name()?.let(::ebookConversionExtension) != null) {
+            choices.firstOrNull { it.canAddToLibrary && it.link.mediaType?.name() in BookKind.EPUB.mimeTypes } ?: first
+        } else {
+            first
+        }
+        BookFileGroup(publication.editionLabel.display()?.takeIf(String::isNotBlank), choices.map { choice ->
+            val best = choice === preferred && !bestGiven
             if (best) bestGiven = true
-            BookFile(publication, choice, ++ordinal, choice.link.title.display()?.takeIf(String::isNotBlank), openable, best)
+            BookFile(publication, choice, ++ordinal, choice.link.title.display()?.takeIf(String::isNotBlank), choice.canAddToLibrary, best)
         })
     }
 }

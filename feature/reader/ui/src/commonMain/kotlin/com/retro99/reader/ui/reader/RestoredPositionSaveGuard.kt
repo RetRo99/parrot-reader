@@ -97,8 +97,13 @@ internal class RestoredPositionSaveGuard(private val ownDeviceId: () -> String? 
         href == other.href && progression == other.progression &&
             totalProgression == other.totalProgression && cssSelector == other.cssSelector
 
+    /** The open found no place anywhere: the place it shows is a start, not reading, until the person moves off it. */
+    private var openedWithoutPlace = false
+
     fun restored(position: PositionUiModel?) {
-        restored = position
+        // A place with no chapter (the server's has no mapping here) is one the reader cannot land on: it opens elsewhere, which is no reading.
+        openedWithoutPlace = position == null || position.href.isBlank()
+        restored = position.takeUnless { openedWithoutPlace }
         readAloudSeen = false
         reported = null
         reportedUnplaced = false
@@ -113,8 +118,30 @@ internal class RestoredPositionSaveGuard(private val ownDeviceId: () -> String? 
     private fun PositionUiModel.isOwnPlace() = sourceDeviceId != null && sourceDeviceId == ownDeviceId()
 
     fun shouldSave(position: PositionUiModel, audioTimestampMs: Long?): Boolean {
-        val initial = restored ?: return true
-        val sameText = initial.href == position.href &&
+        val save = decide(position, audioTimestampMs)
+        co.touchlab.kermit.Logger.d(tag = "ParrotReaderPosition") {
+            "shouldSave=$save at href=${position.href} progression=${position.progression} total=${position.totalProgression} " +
+                "selector=${position.cssSelector} audio=$audioTimestampMs; restored=${restored?.let { "${it.href} ${it.progression} ${it.totalProgression} ${it.cssSelector}" }} " +
+                "noPlace=$openedWithoutPlace readAloudSeen=$readAloudSeen"
+        }
+        return save
+    }
+
+    private fun decide(position: PositionUiModel, audioTimestampMs: Long?): Boolean {
+        val initial = restored ?: run {
+            // A never-read book opens at its start: that first place is not saved (and so not synced over a server's place that
+            // was too slow to arrive) until the person moves. Read aloud's own first place is reading and is saved.
+            if (!openedWithoutPlace || readAloudSeen) return true
+            restored = position.copy(audioTimestampMs = audioTimestampMs)
+            openedWithoutPlace = false
+            return false
+        }
+        // A place that names only a chapter (Audiobookshelf's CFI) opens at that chapter's start: that is the same place.
+        val chapterOnly = initial.progression == null && initial.cssSelector == null && initial.href.isNotBlank() &&
+            initial.href == position.href &&
+            // No progression is unmoved only at the restored total; a report elsewhere in the chapter is reading.
+            (position.progression?.let { it <= 0.0 } ?: (position.totalProgression == initial.totalProgression))
+        val sameText = chapterOnly || initial.href == position.href &&
             initial.progression == position.progression &&
             initial.totalProgression == position.totalProgression &&
             (initial.cssSelector == position.cssSelector || (initial.progression != null && initial.isOwnPlace()))

@@ -2,7 +2,6 @@
 
 package com.retro99.reader.ui.tts
 
-import com.retro99.base.file.systemFileSystem
 import co.touchlab.kermit.Logger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.js.Promise
@@ -14,8 +13,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
-import okio.FileSystem
-import okio.Path
 
 // globalThis.parrotVoices (voice-pack.mjs): a pack in the browser's cache.
 private fun jsHasVoices(): Boolean = js("!!globalThis.parrotVoices")
@@ -87,6 +84,9 @@ interface WebNeuralVoice {
 
     /** Loads the kept pack, after closing the other voice's engine (one tab holds one model). False when it cannot. */
     suspend fun load(): Boolean
+
+    /** The speech length of the sentence [synthesize] made last, for the pacing of the look-ahead (QA-BUG-3003); null before one. */
+    val lastSpeechMs: Long? get() = null
 
     /** [text] read by [voiceId] at [rate] as the address of a WAV; null when the voice could not. */
     suspend fun synthesize(text: String, voiceId: String?, rate: Float, language: String?): String?
@@ -185,12 +185,9 @@ internal fun webFloats(array: JsAny): FloatArray {
     }
 }
 
-/** [samples] as a 16-bit WAV in the browser's memory: its address, for the speech glue. [file] is the Wasm file system's scratch. */
-internal fun webWavUrl(samples: FloatArray, sampleRate: Int, file: Path): String {
-    val fs = systemFileSystem
-    writePcm16Wav(file, samples, sampleRate, fs)
-    val bytes = fs.read(file) { readByteArray() }
-    fs.delete(file)
+/** [samples] as a 16-bit WAV in the browser's memory: its address, for the speech glue. */
+internal fun webWavUrl(samples: FloatArray, sampleRate: Int): String {
+    val bytes = pcm16Wav(samples, sampleRate).readByteArray()
     return withScopedMemoryAllocator { allocator ->
         val at = allocator.allocate(bytes.size)
         for (i in bytes.indices) (at + i).storeByte(bytes[i])

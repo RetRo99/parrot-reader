@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.retro99.base.AppInitializer
 import com.retro99.reader.domain.usecase.GetReaderSettingsUseCase
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,7 +12,10 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -239,6 +243,19 @@ class IosPreparationBackground(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun initialize() {
+        scope.launch {
+            readerSettings().map { it.prepareUpcomingWhileCharging }.distinctUntilChanged().collectLatest { enabled ->
+                if (!enabled) {
+                    try {
+                        queue.disableAutomatic()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Logger.withTag(TAG).w(error) { "Could not clear automatic preparation queue" }
+                    }
+                }
+            }
+        }
         val queued = queue.hasQueuedWork.stateIn(scope, SharingStarted.Eagerly, false)
         val lifecycle = IosPreparationLifecycle(
             pauseState = pauseState,
@@ -307,8 +324,9 @@ class IosPreparationBackground(
         private const val SLICE_MS = 3 * 60 * 1_000L
     }
 
-    private suspend fun getSettings() =
-        KoinPlatform.getKoin().get<GetReaderSettingsUseCase>()().first()
+    private fun readerSettings() = KoinPlatform.getKoin().get<GetReaderSettingsUseCase>()()
+
+    private suspend fun getSettings() = readerSettings().first()
 
     /** Android's Worker turn, slice after slice until iOS says stop or nothing waits. */
     private suspend fun prepareAutomatically() {

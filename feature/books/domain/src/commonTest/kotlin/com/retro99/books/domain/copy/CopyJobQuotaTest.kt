@@ -30,6 +30,8 @@ class CopyJobQuotaTest {
 
         assertEquals(CopyJobState.Failed, job.state)
         assertEquals(CopyJobFailure.OutOfParrotCloudSpace, job.failure)
+        assertEquals(listOf("limit_reached"), world.analytics.events.map { it.name })
+        assertEquals("cloud_storage", world.analytics.events.single().parameters["limit_type"])
         assertEquals(listOf(CopyJobState.Queued, CopyJobState.Failed), world.jobs.history[job.jobId].orEmpty().toList())
         assertTrue(world.calls.isEmpty(), "nothing fetched, imported or linked")
     }

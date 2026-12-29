@@ -35,12 +35,7 @@ class PiperOnnx(
             if (isCancelled()) return null
             pieces += playableRun { if (isCancelled()) null else run(ids.ids(phonemes), speed) } ?: return null
         }
-        val joined = FloatArray(pieces.sumOf { it.size })
-        var at = 0
-        for (piece in pieces) {
-            piece.copyInto(joined, at)
-            at += piece.size
-        }
+        val joined = joinPcm(pieces)
         return scaleSilence(joined, sampleRate).takeIf { it.isNotEmpty() } ?: nothingToSaySilence(sampleRate)
     }
 

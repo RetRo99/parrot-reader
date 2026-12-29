@@ -63,6 +63,9 @@ object SavedPageScript {
     /** The first sentence that starts on the current page. */
     fun firstSentence(): String = call("firstSentence")
 
+    /** The first visible words and their position in the chapter's text. */
+    fun firstVisiblePlace(): String = call("firstVisiblePlace")
+
     /** The sentence at a fraction of the chapter (bookmarks from before sentences were kept). */
     fun sentenceAt(progression: Double): String = call("sentenceAt", progression.toString())
 
@@ -102,7 +105,18 @@ object SavedPageScript {
     )
 
     /** Where [place] (the words first on a page before a reflow) stands against the page shown: "on", "before" or "after". */
-    fun placeRelation(place: PageAnchor): String = call("placeRelation", json.encodeToString(place))
+    fun placeRelation(place: PageAnchor, cssSelector: String? = null): String = call(
+        "placeRelation", json.encodeToString(place),
+        cssSelector?.let { json.encodeToString(String.serializer(), it) } ?: "null",
+    )
+
+    /** Layout progression of the page containing this exact text occurrence. */
+    fun placePageProgression(place: PageAnchor, cssSelector: String?, rtl: Boolean, scroll: Boolean, vertical: Boolean): String = call(
+        "placePageProgression", json.encodeToString(place),
+        cssSelector?.let { json.encodeToString(String.serializer(), it) } ?: "null", rtl.toString(), scroll.toString(), vertical.toString(),
+    )
+
+    fun parseProgression(raw: String?): Double? = decode(raw)?.toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
 
     fun tintReadingPlace(place: PageAnchor, eink: Boolean): String = call("tintReadingPlace", json.encodeToString(place), eink.toString())
 
@@ -246,11 +260,12 @@ ${SENTENCE_SPLITTER_JS}
         return { text: out, map: map };
     }
 
-    function bestMatch(haystack, quote, before, after, progression) {
+    function bestMatch(haystack, quote, before, after, progression, accepts) {
         if (!quote) return -1;
         var best = -1, bestRank = -Infinity;
         var at = haystack.indexOf(quote);
         while (at >= 0) {
+            if (accepts && !accepts(at)) { at = haystack.indexOf(quote, at + 1); continue; }
             var score = 0, k;
             for (k = 1; k <= Math.min(before.length, at); k++) {
                 if (before[before.length - k] !== haystack[at - k]) break;
@@ -269,16 +284,26 @@ ${SENTENCE_SPLITTER_JS}
     }
 
     // Finds an anchor's text in the chapter. Returns raw offsets or null.
-    function resolve(index, anchor) {
+    function resolve(index, anchor, selector) {
         var quote = anchor.quote || '';
-        var at = bestMatch(index.text, quote, anchor.before || '', anchor.after || '', anchor.progression);
-        if (at >= 0) return { start: at, end: at + quote.length };
-        var c = collapsedIndex(index.text);
-        var cq = collapse(quote).trim();
-        if (!cq) return null;
-        var cat = bestMatch(c.text, cq, collapse(anchor.before), collapse(anchor.after), anchor.progression);
-        if (cat < 0) return null;
-        return { start: c.map[cat], end: c.map[cat + cq.length - 1] + 1 };
+        var element = null;
+        if (selector) { try { element = document.querySelector(selector); } catch (e) {} }
+        function find(within) {
+            function accepts(offset) {
+                var point = pointAt(index, offset);
+                return !within || (point && within.contains(point.node));
+            }
+            var at = bestMatch(index.text, quote, anchor.before || '', anchor.after || '', anchor.progression, accepts);
+            if (at >= 0) return { start: at, end: at + quote.length };
+            var c = collapsedIndex(index.text);
+            var cq = collapse(quote).trim();
+            if (!cq) return null;
+            var cat = bestMatch(c.text, cq, collapse(anchor.before), collapse(anchor.after), anchor.progression,
+                function(offset) { return accepts(c.map[offset]); });
+            if (cat < 0) return null;
+            return { start: c.map[cat], end: c.map[cat + cq.length - 1] + 1 };
+        }
+        return (element && find(element)) || find(null);
     }
 
     function anchorOf(index, start, end) {
@@ -430,6 +455,29 @@ ${SENTENCE_SPLITTER_JS}
         return true;
     };
 
+    // Keep the text offset rather than the layout's page fraction, which changes with images and styling.
+    P.firstVisiblePlace = function() {
+        var index = buildIndex(), point = window.parrotVisibleTextPoint;
+        var nodeIndex = point && point.node && point.node.isConnected && point.offset <= point.node.nodeValue.length
+            ? index.nodes.indexOf(point.node) : -1;
+        var first = nodeIndex < 0 ? firstVisibleOffset(index) : index.starts[nodeIndex] + point.offset;
+        var latinWord = /[A-Za-z0-9\u00c0-\u024f]/;
+        if (first > 0 && latinWord.test(index.text[first - 1]) && latinWord.test(index.text[first])) {
+            var endOfWord = first;
+            while (endOfWord < index.text.length && latinWord.test(index.text[endOfWord]) && endOfWord - first < 64) endOfWord++;
+            if (endOfWord - first < 64) first = endOfWord;
+        }
+        while (first < index.text.length && /\s/.test(index.text[first])) first++;
+        if (first < 0) return null;
+        if (first >= index.text.length) return null;
+        var start = Math.max(0, first - 400), end = Math.min(index.text.length, first + 600);
+        if (start > 0 && /[\uDC00-\uDFFF]/.test(index.text[start])) start++;
+        if (end < index.text.length && /[\uD800-\uDBFF]/.test(index.text[end - 1])) end--;
+        return { before: index.text.slice(start, first),
+            quote: index.text.slice(first, end),
+            progression: first / index.text.length };
+    };
+
     // The first sentence that starts on this page (or, failing that, the one the page opens in).
     P.firstSentence = function() {
         var index = buildIndex();
@@ -523,14 +571,32 @@ ${SENTENCE_SPLITTER_JS}
 
     // Where a place stands against the page shown: 'on' it, 'before' it (the place starts on an earlier
     // page, so the page shown is late) or 'after' it. Null when the words or the page cannot be found.
-    P.placeRelation = function(place) {
+    P.placeRelation = function(place, selector) {
         var index = buildIndex();
-        var found = resolve(index, place);
+        var found = resolve(index, place, selector);
         if (!found) return null;
         var first = firstVisibleOffset(index);
         if (first < 0) return null;
         if (found.start < first) return 'before';
         return offsetVisible(index, found.start) ? 'on' : 'after';
+    };
+
+    P.placePageProgression = function(place, selector, rtl, scroll, vertical) {
+        var index = buildIndex(), found = resolve(index, place, selector);
+        if (!found) return null;
+        var range = rangeFor(index, found.start, found.start + 1), root = document.documentElement;
+        if (!range || !root || !window.innerWidth) return null;
+        var rect = range.getBoundingClientRect(), rootRect = root.getBoundingClientRect();
+        if (scroll) {
+            var extent = vertical ? root.scrollHeight : root.scrollWidth;
+            var offset = vertical ? rect.top - rootRect.top : rootRect.right - rect.right;
+            return extent ? Math.max(0, Math.min(1, offset / extent)) : null;
+        }
+        var pages = Math.max(1, Math.round(root.scrollWidth / window.innerWidth));
+        var rtlColumns = rtl && getComputedStyle(root).direction === 'rtl';
+        var distance = rtlColumns ? rootRect.right - rect.right : rect.left - rootRect.left;
+        var page = Math.max(0, Math.min(pages - 1, Math.floor(distance / window.innerWidth)));
+        return rtl && !rtlColumns ? 1 - (page + 1) / pages : page / pages;
     };
 
     var readingPlaceTintTimeout = 0;

@@ -269,6 +269,7 @@ class FakeRecapSettings(enabled: Boolean = true) : RecapSettings {
 class RecordingAnalytics : Analytics {
     val breadcrumbs = mutableListOf<DiagnosticContext>()
     val messages = mutableListOf<String?>()
+    val events = mutableListOf<AnalyticsEvent>()
 
     override fun logException(throwable: Throwable, message: String?) {
         messages += message
@@ -282,7 +283,7 @@ class RecordingAnalytics : Analytics {
         breadcrumbs += context
     }
 
-    override fun logEvent(event: AnalyticsEvent) = Unit
+    override fun logEvent(event: AnalyticsEvent) { events += event }
 
     override fun setUserId(userId: String?) = Unit
 }

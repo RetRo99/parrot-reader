@@ -1,5 +1,8 @@
 package com.retro99.parrot.android
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -44,6 +47,6 @@ object OwnVoiceSyncWorkScheduler {
         if (!OWN_VOICE) return
         OwnVoiceBackground.keepSyncing = { enqueue(context) }
         val feature = GlobalContext.getOrNull()?.getOrNull<AndroidOwnVoiceFeature>() ?: return
-        if (feature.waitingForCloud()) enqueue(context)
+        CoroutineScope(Dispatchers.Default).launch { if (feature.waitingForCloud()) enqueue(context) }
     }
 }

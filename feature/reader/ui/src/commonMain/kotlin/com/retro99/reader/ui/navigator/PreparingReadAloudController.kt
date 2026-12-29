@@ -30,6 +30,9 @@ import com.retro99.reader.ui.reader.PreparedChapterStatus
 import com.retro99.reader.ui.reader.PreparedChapterText
 import com.retro99.reader.ui.reader.PreparedChapterVoice
 import com.retro99.reader.ui.reader.contentsChapterStatuses
+import com.retro99.reader.ui.reader.canOfferPreparation
+import com.retro99.reader.ui.reader.chapterAfter
+import com.retro99.reader.ui.reader.normaliseTocHref
 import com.retro99.reader.ui.reader.preparedChapterLabel
 import com.retro99.reader.ui.reader.preparedChapterVoice
 import com.retro99.reader.ui.reader.readPreparedChapterText
@@ -79,12 +82,15 @@ import com.retro99.reader.ui.tts.savedVoiceCanContinue
 import com.retro99.reader.ui.tts.preparedChapterSettingsForOperations
 import com.retro99.reader.ui.tts.preparedChapterSlowVoice
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -146,12 +152,6 @@ abstract class PreparingReadAloudController internal constructor(
 ) {
 
     override val preparationPause: Flow<PreparationPause> = pauseState.pause
-
-    init {
-        controllerScope.launch {
-            engine.finishedLiveAudio.collect { audio -> preparedChapterBackup.enqueueLiveAudio(audio) }
-        }
-    }
 
     override val canPrepareChapters: Boolean get() = true
 
@@ -315,6 +315,7 @@ abstract class PreparingReadAloudController internal constructor(
         )
         DropboxSheetUi(offer = offer, card = dropboxBookCard(inputs), serverId = info.serverId)
     }.getOrElse { error ->
+        if (error is CancellationException) throw error
         Logger.withTag(TAG).e(error) { "Failed to read the Dropbox sheet" }
         DropboxSheetUi()
     }
@@ -393,6 +394,23 @@ abstract class PreparingReadAloudController internal constructor(
         chapterHref: String,
         chapterTitle: String?,
     ): TtsChapterPreparationRequest = prepareChapterWithSettings(chapterHref, chapterTitle, preparedVoiceSettings())
+
+    override suspend fun prepareOfferedChapter(
+        offer: ChapterPreparationOffer,
+        title: String?,
+        storageBlockedJobId: String?,
+    ): TtsChapterPreparationRequest? {
+        if (!isChapterPreparationOfferCurrent(offer)) return null
+        val href = offer.nextHref
+        val settings = preparedVoiceSettings()
+        if (storageBlockedJobId != null) {
+            val retried = audioQueue.retryStorageBlockedJob(storageBlockedJobId, preparedChapterIdentity(href, settings))
+            return TtsChapterPreparationRequest.ALREADY_QUEUED.takeIf { retried }
+        }
+        val status = preparedChapterStatuses(listOf(href)).first()[normaliseTocHref(href)]
+        if (!status.canOfferPreparation() || !isChapterPreparationOfferCurrent(offer)) return null
+        return prepareChapterWithSettings(href, title, settings, offer)
+    }
 
     override suspend fun continueChapterPreparation(
         chapterHref: String,
@@ -483,34 +501,38 @@ abstract class PreparingReadAloudController internal constructor(
         chapterHref: String,
         chapterTitle: String?,
         settings: PreparedVoiceSettings,
+        offer: ChapterPreparationOffer? = null,
     ): TtsChapterPreparationRequest {
         preparationRefusal(settings)?.let { refusal -> return refusal }
         val texts = chapterTextsFor(chapterHref)
         if (texts.isEmpty()) return TtsChapterPreparationRequest.UNAVAILABLE
+        if (offer != null && !withContext(Dispatchers.IO) { chapterPreparationJob.hasRoomFor(texts.size) }) {
+            return TtsChapterPreparationRequest.NOT_ENOUGH_SPACE
+        }
         val startSentence = startSentenceFor(chapterHref)
-        registerWithQueue()
-        val admission = audioQueue.request(
-            TtsPreparationRequest(
-                identity = preparedChapterIdentity(chapterHref, settings),
-                // RA-44: the card's title, the Contents entry where preparing starts; the
-                // range label only where the Contents name nothing there.
-                chapterTitle = preparationChapterTitle(
-                    toc = tableOfContents(),
-                    readingOrder = bookController.searchReadingOrder(),
-                    chapterHref = chapterHref,
-                    texts = texts,
-                    startSentenceIndex = startSentence,
-                ) ?: preparedChapterLabel(
-                    epubPublication.tableOfContents.map { item -> item.href to item.title },
-                    chapterHref,
-                    range = chapterRange,
-                    more = chapterRangeMore,
-                ) ?: chapterTitle,
-                voiceKind = preparationVoiceKind(settings),
+        val request = TtsPreparationRequest(
+            identity = preparedChapterIdentity(chapterHref, settings),
+            // RA-44: the card's title, the Contents entry where preparing starts; the
+            // range label only where the Contents name nothing there.
+            chapterTitle = preparationChapterTitle(
+                toc = tableOfContents(),
+                readingOrder = bookController.searchReadingOrder(),
+                chapterHref = chapterHref,
+                texts = texts,
                 startSentenceIndex = startSentence,
-                origin = TtsPreparationJobOrigin.MANUAL,
-            ),
+            ) ?: preparedChapterLabel(
+                epubPublication.tableOfContents.map { item -> item.href to item.title },
+                chapterHref,
+                range = chapterRange,
+                more = chapterRangeMore,
+            ) ?: chapterTitle,
+            voiceKind = preparationVoiceKind(settings),
+            startSentenceIndex = startSentence,
+            origin = TtsPreparationJobOrigin.MANUAL,
         )
+        if (offer != null && !isChapterPreparationOfferCurrent(offer)) return TtsChapterPreparationRequest.UNAVAILABLE
+        registerWithQueue()
+        val admission = audioQueue.request(request)
         refreshPreparedAudio()
         return when (admission) {
             TtsPreparationQueueAdmission.QUEUED ->
@@ -632,6 +654,50 @@ abstract class PreparingReadAloudController internal constructor(
         .distinctUntilChanged()
 
     override val isLiveFallingBehind: Flow<Boolean> = synthesisUnderruns.isFallingBehind
+
+    override val preparationOfferChapter: Flow<Long> = synthesisUnderruns.preparationOfferChapter
+
+    override val queuedChapterBlockedByStorage: Flow<QueuedChapterStorageBlock?> = audioQueue.storageBlockedJob
+        .map { blocked ->
+            val href = blocked?.identity?.chapterHref ?: return@map null
+            QueuedChapterStorageBlock(blocked.jobId, href)
+                .takeIf { blocked.identity == preparedChapterIdentity(href, preparedVoiceSettings()) }
+        }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val chapterPreparationOffer: Flow<ChapterPreparationOffer?> = combine(
+        synthesisUnderruns.shouldOfferPreparation,
+        synthesisUnderruns.preparationOfferChapter,
+        engine.isSessionRunning,
+        currentSentence,
+        engine.isLoading,
+    ) { offer, revision, running, sentence, starting ->
+        readAloudChapterHref
+            ?.takeIf { offer && running && sentence != null && !starting && isReadingThisBook() }
+            ?.let { href -> href to revision }
+    }.distinctUntilChanged().flatMapLatest { chapter ->
+        flow<ChapterPreparationOffer?> {
+            // Clear the last chapter's action before any of the eligibility reads suspend.
+            emit(null)
+            val (playingHref, revision) = chapter ?: return@flow
+            val nextHref = chapterAfter(chapterReadingOrder(), playingHref) ?: return@flow
+            if (voiceRefusal(preparedVoiceSettings()) != null) return@flow
+            if (unpreparableChapters(listOf(nextHref)).isNotEmpty()) return@flow
+            emitAll(preparedChapterStatuses(listOf(nextHref)).map { statuses ->
+                ChapterPreparationOffer(playingHref, nextHref, revision)
+                    .takeIf { statuses[normaliseTocHref(nextHref)].canOfferPreparation() }
+            })
+        }
+    }.distinctUntilChanged()
+
+    override fun isChapterPreparationOfferCurrent(offer: ChapterPreparationOffer): Boolean =
+        isReadingThisBook() && readAloudChapterHref == offer.playingHref &&
+            synthesisUnderruns.preparationOfferChapter.value == offer.chapterRevision
+
+    override fun answerChapterPreparationOffer(offer: ChapterPreparationOffer): Boolean =
+        engine.isSessionRunning.value && !engine.isLoading.value && isChapterPreparationOfferCurrent(offer) &&
+            synthesisUnderruns.answerPreparationOffer(offer.chapterRevision)
 
     override suspend fun chapterSentenceTexts(chapterHref: String): List<String>? =
         runCatching { chapterText.sentenceTexts(chapterHref).takeIf { it.isNotEmpty() } }.getOrNull()
@@ -816,17 +882,14 @@ abstract class PreparingReadAloudController internal constructor(
         val id = preparedChapterId(chapterHref)
         val settings = manifestSettings ?: preparedManifestSettings(id)
         val candidates = cloudVoiceCandidates(settings)
-        return runCatching {
+        // Reading aloud is local. An unreachable cloud says nothing.
+        return readOrFallback(PreparedChapterCloudInputs(), "Failed to read prepared chapter cloud state") {
             PreparedChapterCloudInputs(
                 backup = preparedChapterBackup.stateOf(id, settings),
                 download = preparedChapterBackup.downloadStateOf(id, settings, candidates),
                 cloudAudio = preparedChapterBackup.cloudAudioFor(id, settings, candidates),
                 dropbox = dropboxChapterInputs(id, settings),
             )
-        }.getOrElse { error ->
-            Logger.withTag(TAG).e(error) { "Failed to read prepared chapter cloud state" }
-            // Reading aloud is local. An unreachable cloud says nothing.
-            PreparedChapterCloudInputs()
         }
     }
 
@@ -908,3 +971,19 @@ abstract class PreparingReadAloudController internal constructor(
         const val VOICE_FOLLOW_SETTLE_MS = 700L
     }
 }
+
+/** A real failure is logged and answers [fallback]; a cancelled read is not a failure and propagates. */
+internal suspend fun <T> readOrFallback(
+    fallback: T,
+    message: String,
+    log: Logger = Logger.withTag("PreparingReadAloudController"),
+    block: suspend () -> T,
+): T =
+    try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        log.e(error) { message }
+        fallback
+    }

@@ -3,8 +3,6 @@ package com.retro99.reader.ui.tts
 import android.util.Log
 import com.retro99.analytics.api.Analytics
 import com.retro99.analytics.api.DiagnosticContext
-import com.retro99.g2p.KokoroG2p
-import com.retro99.g2p.KokoroTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,7 +101,7 @@ class KokoroOnnxSynthesizer(
         language: String?,
     ): TtsSynthesisResult {
         @Suppress("NAME_SHADOWING") val outputFile = outputFile.toFile()
-        if (ensureLoaded() == null) {
+        if (ensureLoaded(warmUp = false) == null) {
             return TtsSynthesisResult(
                 status = TtsSynthesisStatus.ERROR,
                 error = "Kokoro model unavailable",
@@ -127,10 +125,27 @@ class KokoroOnnxSynthesizer(
                     ?: throw CancellationException("Kokoro engine released")
                 runTerminable(Dispatchers.IO, activeEngine::terminate) {
                     sampleRate = activeEngine.sampleRate
-                    activeEngine.generate(text, speakerId, speed, isBritishKokoroVoice(voiceId)) {
+                    val traced = TtsTrace.enabled
+                    val wallStartMs = if (traced) TtsTrace.clock() else 0L
+                    val threadStartMs = if (traced) TtsTrace.threadCpuMs() else 0L
+                    val processStartMs = if (traced) TtsTrace.processCpuMs() else 0L
+                    val encodeStart = if (traced) TtsTrace.Encode.busy() else null
+                    val generated = activeEngine.generate(text, speakerId, speed, isBritishKokoroVoice(voiceId)) {
                         requestJob?.isActive == false ||
                                 cancellationGeneration.get() != requestGeneration
                     }
+                    if (traced && encodeStart != null) {
+                        val wallMs = TtsTrace.clock() - wallStartMs
+                        val encodeEnd = TtsTrace.Encode.busy()
+                        TtsTrace.log(
+                            "synth.piece", "chars" to text.length, "speechMs" to ((generated?.size ?: 0) * 1000L / sampleRate),
+                            "wallMs" to wallMs, "threadCpuMs" to TtsTrace.threadCpuMs() - threadStartMs,
+                            "processCpuMs" to TtsTrace.processCpuMs() - processStartMs, "threads" to deviceIntraOpThreads,
+                            "thermal" to TtsTrace.thermalStatus(), "encodeBusyAtStart" to encodeStart.second,
+                            "encodeOverlapMs" to encodeEnd.first - encodeStart.first, "env" to TtsTrace.environment(),
+                        )
+                    }
+                    generated
                 }
             }
             if (requestJob?.isActive == false) {
@@ -181,7 +196,7 @@ class KokoroOnnxSynthesizer(
         outputFile: Path,
         language: String?,
     ): TtsSynthesisResult {
-        if (ensureLoadedIfDownloaded() == null) {
+        if (ensureLoadedIfDownloaded(warmUp = false) == null) {
             return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Kokoro model unavailable")
         }
         return synthesize(text, voiceId, rate, pitch, outputFile, language)
@@ -207,49 +222,38 @@ class KokoroOnnxSynthesizer(
 
     private suspend fun ensureLoaded(
         onProgress: ((TtsPreparationProgress) -> Unit)? = null,
+        warmUp: Boolean = true,
     ): KokoroOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.ensureKokoroModel(onProgress) ?: return null
-        return loadEngine(files, onProgress)
+        return loadEngine(files, onProgress, warmUp)
     }
 
     /** Load-only variant for speak-word warm-up; can never reach the model download path. */
-    private suspend fun ensureLoadedIfDownloaded(): KokoroOnnx? {
+    private suspend fun ensureLoadedIfDownloaded(warmUp: Boolean = true): KokoroOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.kokoroModelFilesIfPresent() ?: return null
-        return loadEngine(files, onProgress = null)
+        return loadEngine(files, onProgress = null, warmUp = warmUp)
     }
 
     private suspend fun loadEngine(
         files: KokoroModelFiles,
         onProgress: ((TtsPreparationProgress) -> Unit)?,
+        warmUp: Boolean,
     ): KokoroOnnx? {
         return loadMutex.withLock {
             engine?.let { existing -> return@withLock existing }
             onProgress?.invoke(TtsPreparationProgress.Finalizing)
 
             try {
-                val tts = withContext(Dispatchers.IO) {
-                    val session = openOnnxSession(files.model.toString(), deviceIntraOpThreads)
-                    try {
-                        KokoroOnnx(
-                            session = session,
-                            voicesBin = files.voices.toFile().readBytes(),
-                            tokens = KokoroTokens(files.tokens.toFile().readText()),
-                            loadG2p = { british -> KokoroG2p.load(files.directory, british) },
-                        )
-                    } catch (error: Throwable) {
-                        session.close()
-                        throw error
-                    }
-                }
-                // Load the American front end and warm the runtime up, so the first spoken
-                // sentence pays neither the dictionaries nor the one-time graph set-up.
-                withContext(Dispatchers.IO) {
-                    runCatching { tts.generate(WARMUP_TEXT, KOKORO_DEFAULT_SPEAKER_ID, 1f, british = false) }
+                val tts = openOnnxModel(Dispatchers.IO, open = {
+                    openKokoroOnnx(files.directory, numThreads = deviceIntraOpThreads)
+                }) { model ->
+                    // A cold playback request can warm the runtime with its own sentence.
+                    if (warmUp) runCatching { model.generate(WARMUP_TEXT, KOKORO_DEFAULT_SPEAKER_ID, 1f, british = false) }
                 }
                 engine = tts
-                Log.i(TAG, "Kokoro loaded: sampleRate=${tts.sampleRate}")
+                Log.i(TAG, "Kokoro loaded: sampleRate=${tts.sampleRate} warmUp=$warmUp")
                 tts
             } catch (error: CancellationException) {
                 throw error

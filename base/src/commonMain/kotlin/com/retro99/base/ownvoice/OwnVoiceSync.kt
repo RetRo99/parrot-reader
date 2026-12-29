@@ -23,7 +23,9 @@ sealed interface OwnVoiceSetResult {
 /** Parrot Cloud's side of the sync. Every call names the [account] the pass resolved at its start. */
 interface OwnVoiceCloudStore {
     /** The signed-in Parrot Cloud account right now; null when nobody is (nothing to sync, and not a failure). */
-    fun accountId(): String?
+    suspend fun accountId(): String?
+    /** The account whose session is stored for the active profile, read without waiting for the client's start-up (UI code reads it). */
+    fun knownAccountId(): String?
     suspend fun readState(account: String): OwnVoiceRemoteState?
     suspend fun readSample(account: String, sha256: String): ByteArray?
     /** Stores the sample under its own hash. Never replaces another sample: the name is the hash. */

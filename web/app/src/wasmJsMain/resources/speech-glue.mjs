@@ -42,6 +42,12 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
     let neuralRound = 0;     // only audio made for the newest round counts
     let made = new Map();    // per sentence: Kokoro's audio address, or null when it could not
     let waiting = null;      // { i, mine }: the sentence held waits for its audio
+    // A long sentence made live in parts (QA-BUG-3014): the sentence stays the unit (one "start", one "finished"); its parts play one
+    // after the other, each an audio element. partTexts: the text of each part (the browser voice says the rest of a sentence from one
+    // that failed); partSrc: per part its address, or null when it could not be made; partWait: the part the sentence waits for.
+    let partTexts = new Map();
+    let partSrc = new Map();
+    let partWait = null;     // { i, k, mine }
     let listen = false;      // Listen translated: speak each sentence's translation
     let listenUri = null;    // the voice of the target language
     let translated = new Map(); // per sentence: its translation (a sentence with none is not kept)
@@ -52,7 +58,8 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
     let asideAudio = null;   // a Kokoro preview's audio (playOnce)
     let voice = null, rate = 1, pitch = 1;
     let listener = null;
-    const tell = (event, i = index) => { globalThis.parrotMedia?.speech(event); if (listener) listener(event, i); };
+    // "tell" entries: every event the app is told, with its sentence, so a check can count one start and one finished per sentence.
+    const tell = (event, i = index) => { note("tell", { ev: event, i }); globalThis.parrotMedia?.speech(event); if (listener) listener(event, i); };
 
     let volume = 1;          // the sleep timer's fade
     // parrotSpeechVolume is a test knob: 0 keeps a driven Mac silent.
@@ -99,6 +106,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         paused = false;
         lost = false;
         waiting = null;
+        partWait = null;
         current = null; // a resume must not take an earlier sentence's paused utterance for this one
         tell("sentence", i);
         if (listen) speakTranslation(i, mine);
@@ -145,8 +153,31 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         tell("chapterEnd", i);
     }
 
-    function playAudio(i, mine, src, speed) {
+    // Part k of sentence i: its audio, else (not made yet) wait for it, else (it could not be made) the browser voice says the rest.
+    function playPart(i, mine, k) {
+        const srcs = partSrc.get(i);
+        if (!srcs || !srcs.has(k)) {
+            const wait = partWait = { i, k, mine };
+            // The wait's own object, not its fields: a pause and resume make an equal one, whose timer is the newer.
+            setTimeout(() => {
+                if (partWait === wait && mine === generation && running) { partWait = null; tell("late", i); speakRest(i, mine, k); }
+            }, neuralWaitMs);
+            return;
+        }
+        const src = srcs.get(k);
+        if (src) playAudio(i, mine, src, neuralSpeed, k);
+        else speakRest(i, mine, k);
+    }
+
+    // The text of parts k.. in the browser voice, once; the sentence's "start" was told with its first part.
+    function speakRest(i, mine, k) {
+        speakText(i, mine, partTexts.get(i).slice(k).join(" "), voice, true);
+    }
+
+    function playAudio(i, mine, src, speed, k = 0) {
         const a = makeAudio(src);
+        a.started = k > 0; // only the sentence's first sound tells "start"
+
         a.volume = loudness();
         a.playbackRate = speed;
         note("audio", { i, rate: a.playbackRate });
@@ -159,7 +190,9 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
             a.pause();
             if (audio === a) audio = null;
             // Paused: resume() finds no audio and speaks the sentence then.
-            if (!paused) speakText(i, mine);
+            if (!paused) { if (k > 0) speakRest(i, mine, k); else speakText(i, mine); }
+            // Paused on a part that failed: resume tries that part again (and speaks the rest when it fails again), not the whole sentence.
+            else if (k > 0) partWait = { i, k, mine };
         };
         // `started` on the element: a resume before the first sound leaves "start" to this event.
         a.addEventListener("playing", () => { if (mine === generation && !a.started) { a.started = true; tell("start", i); } });
@@ -167,6 +200,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
             if (mine !== generation || failed) return;
             note("end", { kind: "audio", i });
             audio = null;
+            if (k + 1 < (partTexts.get(i)?.length ?? 0)) return playPart(i, mine, k + 1);
             finishedAt(i);
         });
         a.addEventListener("error", fail);
@@ -175,9 +209,9 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         if (playing && playing.catch) playing.catch(fail);
     }
 
-    function speakText(i, mine, text = texts[i], uri = voice) {
+    function speakText(i, mine, text = texts[i], uri = voice, told = false) {
         const u = utterance(text, "sentence", i, uri, rate, pitch);
-        u.addEventListener("start", () => { if (mine === generation) tell("start", i); });
+        u.addEventListener("start", () => { if (mine === generation && !told) tell("start", i); });
         u.addEventListener("resume", () => { if (mine === generation) { u.resumed = true; } });
         u.addEventListener("end", () => {
             if (mine !== generation) return; // cancelled: a skip, a stop or a restart owns the queue
@@ -195,6 +229,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
     function end() {
         generation++;
         waiting = null;
+        partWait = null;
         translating = null;
         silenceAudio();
         index = -1;
@@ -209,7 +244,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         setListener(callback) { listener = callback; },
         // What the app decided (a start asked for, its outcome), kept in the same log.
         mark(text) { note("app", { text }); },
-        setSentences(json) { texts = JSON.parse(json); prepared = []; made = new Map(); translated = new Map(); translating = null; neuralRound++; },
+        setSentences(json) { texts = JSON.parse(json); prepared = []; made = new Map(); translated = new Map(); translating = null; neuralRound++; partTexts = new Map(); partSrc = new Map(); },
         // Listen translated on (spoken in the voice `uri`) or off. What was translated before is dropped; a change applies from the next sentence.
         setListen(on, uri = null) { listen = !!on; listenUri = uri; translated = new Map(); translating = null; },
         // Sentence i's translation (null: none, read it as it is, and not kept: the language pack may be downloaded by the next time).
@@ -226,7 +261,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         // Kokoro on or off; either way what it made before is dropped. The round goes with provide().
         setNeural(on, speed = 1) {
             const w = waiting;
-            neural = !!on; neuralSpeed = speed; made = new Map(); waiting = null;
+            neural = !!on; neuralSpeed = speed; made = new Map(); waiting = null; partWait = null; partTexts = new Map(); partSrc = new Map();
             // Kokoro gone (its pack deleted) while a sentence waited for it: the browser voice reads it. A task later, so
             // a restart in the same task (a voice switch: setNeural then playFrom) speaks it once; Chrome can drop an
             // utterance spoken right after a cancel(), and the start then times out.
@@ -234,11 +269,21 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
             return ++neuralRound;
         },
         // Sentence i's audio was let go (far behind the one playing): a skip back asks for it again.
-        forget(round, i) { if (round === neuralRound) made.delete(i); },
-        // Sentence i's Kokoro audio (an address, or null: speak it instead), made in `round`.
-        provide(round, i, src) {
+        forget(round, i) { if (round === neuralRound) { made.delete(i); partTexts.delete(i); partSrc.delete(i); } },
+        // Part k (1 and up) of sentence i's audio (an address, or null: it could not be made), made in `round`.
+        providePart(round, i, k, src) {
+            if (round !== neuralRound) return;
+            if (!partSrc.has(i)) partSrc.set(i, new Map());
+            partSrc.get(i).set(k, src || null);
+            note("madePart", { i, k, ok: !!src });
+            const w = partWait;
+            if (w && w.i === i && w.k === k && w.mine === generation && running) { partWait = null; playPart(i, w.mine, k); }
+        },
+        // Sentence i's Kokoro audio (an address, or null: speak it instead), made in `round`; `partsJson`: the texts of its parts when it is made in parts, `src` being the first.
+        provide(round, i, src, partsJson = null) {
             if (round !== neuralRound) return;
             made.set(i, src || null);
+            if (partsJson && src) partTexts.set(i, JSON.parse(partsJson)); else partTexts.delete(i);
             note("made", { i, ok: !!src });
             const w = waiting;
             if (w && w.i === i && w.mine === generation && running) { waiting = null; fromKokoro(i, w.mine); }
@@ -260,7 +305,7 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
             running = false;
             paused = true;
             if (audio) audio.pause();
-            else synth.pause();
+            else if (!partWait) synth.pause();
             tell("paused");
         },
 
@@ -268,6 +313,14 @@ export function createReadAloud(synth, Utterance, now = () => Date.now(), makeAu
         resume() {
             if (index < 0 || !paused) return;
             const held = current, mine = generation, i = index;
+            if (partWait && partWait.mine === mine) { // between two parts: the next one goes on
+                const { k } = partWait;
+                running = true;
+                paused = false;
+                partWait = null;
+                tell("start", i);
+                return playPart(i, mine, k);
+            }
             if (audio && !lost) {
                 running = true;
                 paused = false;

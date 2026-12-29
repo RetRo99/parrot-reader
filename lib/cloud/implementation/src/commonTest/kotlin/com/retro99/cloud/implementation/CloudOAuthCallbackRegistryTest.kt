@@ -72,6 +72,43 @@ class CloudOAuthCallbackRegistryTest {
     }
 
     @Test
+    fun `a code that arrives with nothing pending is kept once for a later exchange`() {
+        CloudOAuthCallbackRegistry.takeOrphanCode()
+        assertTrue(CloudOAuthCallbackRegistry.handleRedirect("parrot://auth/callback?code=abc123"))
+        assertEquals("abc123", CloudOAuthCallbackRegistry.takeOrphanCode())
+        assertEquals(null, CloudOAuthCallbackRegistry.takeOrphanCode())
+    }
+
+    @Test
+    fun `an error redirect with nothing pending keeps no code`() {
+        CloudOAuthCallbackRegistry.takeOrphanCode()
+        CloudOAuthCallbackRegistry.handleRedirect("parrot://auth/callback?error=access_denied")
+        assertEquals(null, CloudOAuthCallbackRegistry.takeOrphanCode())
+    }
+
+    @Test
+    fun `coming back to a paused app with a pending sign-in is reported once`() = runTest {
+        supervisorScope {
+            assertFalse(CloudOAuthCallbackRegistry.consumeReturnFromBrowser())
+            val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                CloudOAuthCallbackRegistry.awaitCode {}
+            }
+            assertFalse(CloudOAuthCallbackRegistry.consumeReturnFromBrowser())
+            CloudOAuthCallbackRegistry.onAppPaused()
+            assertTrue(CloudOAuthCallbackRegistry.consumeReturnFromBrowser())
+            assertFalse(CloudOAuthCallbackRegistry.consumeReturnFromBrowser())
+            CloudOAuthCallbackRegistry.cancelPending("x")
+            pending.failure()
+        }
+    }
+
+    @Test
+    fun `a pause with no pending sign-in is not a browser trip`() {
+        CloudOAuthCallbackRegistry.onAppPaused()
+        assertFalse(CloudOAuthCallbackRegistry.consumeReturnFromBrowser())
+    }
+
+    @Test
     fun `explicit app cancellation callback maps to typed cancellation`() = runTest {
         supervisorScope {
             val pending = async(start = CoroutineStart.UNDISPATCHED) {

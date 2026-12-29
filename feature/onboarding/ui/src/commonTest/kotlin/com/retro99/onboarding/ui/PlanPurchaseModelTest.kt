@@ -16,7 +16,35 @@ import kotlin.test.assertEquals
 class PlanPurchaseModelTest {
     private val bought = mutableListOf<String>()
 
-    private fun TestScope.model(result: suspend (String) -> PurchaseResult) = PlanPurchaseModel(this, result)
+    private val logged = mutableListOf<String>()
+
+    private fun TestScope.model(result: suspend (String) -> PurchaseResult) =
+        PlanPurchaseModel(this, { logged += "${it.name}:${it.parameters["plan"]}" }, result)
+
+    @Test
+    fun `paywall viewed fires once each time the plan step is shown`() = runTest {
+        val m = model { PurchaseResult.Success }
+        listOf(false, true, true, true, false, false, true).forEach(m::planStepShown)
+        assertEquals(listOf("paywall_viewed:null", "paywall_viewed:null"), logged)
+    }
+
+    @Test
+    fun `each purchase logs its start and exactly one outcome by known plan id`() = runTest {
+        for ((result, outcome) in listOf(
+            PurchaseResult.Success to "purchase_completed",
+            PurchaseResult.Failed to "purchase_failed",
+            PurchaseResult.Cancelled to "purchase_cancelled",
+        )) {
+            logged.clear()
+            model { result }.also { it.buy("plus") {} }
+            advanceUntilIdle()
+            assertEquals(listOf("purchase_started:plus", "$outcome:plus"), logged)
+        }
+        logged.clear()
+        model { PurchaseResult.Success }.also { it.buy("price_9_99_secret") {} }
+        advanceUntilIdle()
+        assertEquals("purchase_started:other", logged.first())
+    }
 
     @Test
     fun `pending while the store answers then success continues`() = runTest {

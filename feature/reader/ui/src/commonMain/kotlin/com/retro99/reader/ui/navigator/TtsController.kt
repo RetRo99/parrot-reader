@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 
+data class ChapterPreparationOffer(val playingHref: String, val nextHref: String, val chapterRevision: Long)
+
+data class QueuedChapterStorageBlock(val jobId: String, val chapterHref: String)
+
 sealed interface TtsPlaybackOperation {
     val correlationId: String
     val action: TtsPlaybackAction
@@ -419,6 +423,25 @@ interface TtsController : NarrationController {
     val isLiveFallingBehind: Flow<Boolean>
         get() = flowOf(false)
 
+    /** The next chapter that can be offered after sustained live-generation waits. */
+    val chapterPreparationOffer: Flow<ChapterPreparationOffer?>
+        get() = flowOf(null)
+
+    /** Takes an offer once and rejects a stale tap after playback moves on. */
+    fun answerChapterPreparationOffer(offer: ChapterPreparationOffer): Boolean = false
+
+    val preparationOfferChapter: Flow<Long> get() = flowOf(0L)
+
+    val queuedChapterBlockedByStorage: Flow<QueuedChapterStorageBlock?> get() = flowOf(null)
+
+    fun isChapterPreparationOfferCurrent(offer: ChapterPreparationOffer): Boolean = false
+
+    suspend fun prepareOfferedChapter(
+        offer: ChapterPreparationOffer,
+        title: String?,
+        storageBlockedJobId: String?,
+    ): TtsChapterPreparationRequest? = null
+
     /**
      * Whether this phone will show the preparation's notification. Preparing runs in a
      * foreground service, so a refusal stops it before it starts. True by default: a
@@ -517,6 +540,9 @@ interface TtsController : NarrationController {
     override fun togglePlayback()
 
     fun stop()
+
+    /** A chapter skip restarts transport within the same listening session. */
+    fun stopForChapterSkip() = stop()
 
     fun setRate(rate: Float)
 

@@ -4,6 +4,7 @@
 // (Kokoro) and globalThis.parrotVoices.supertonic; the Kotlin side is WebVoicePack.kt.
 // Self-check of the download: node web/tools/voice-pack-check.mjs
 import { Sha256 } from "./book-zip.mjs";
+import { audioProblem, chooseBackend, probeEnvironment, selfCheckProblem, selfCheckSlow, SELF_CHECK, switchesFrom } from "./voice-backend.mjs";
 
 // The web's copy of the voice pack files (GitHub's release files refuse browsers): a public
 // Hugging Face model repo (owner, 2026-10-25), every response with Access-Control-Allow-Origin;
@@ -27,8 +28,9 @@ const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{1,5}\/$/, OVERRIDE = 
 
 // `keepAlso`: the app's own addresses kept with the pack (onnxruntime-web's files), so sw.js can
 // answer for them offline; they are not counted in the pack's size. Each pack keeps its own copy,
-// so removing one leaves the other able to run offline.
-export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, keepAlso = [], cacheName = CACHE }) {
+// so removing one leaves the other able to run offline. `runtimeAlso`: this app version's GPU runtime addresses (keepRuntime
+// may have kept them): the pruning spares them but never creates them.
+export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, keepAlso = [], runtimeAlso = [], cacheName = CACHE }) {
     const key = (sha) => origin + "/voices/" + sha;
     const markKey = origin + "/voices/" + MARK;
     let manifestText = null, aborter = null;
@@ -108,8 +110,26 @@ export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, k
         return right;
     }
 
+    // An app file kept with the pack so sw.js can answer for it offline (no-op when already kept).
+    async function keepAddress(cache, address, signal) {
+        if (await cache.match(address)) return;
+        const answer = await fetch(address, { signal });
+        // A sign-in page (hotel or airport Wi-Fi) answers 200 with HTML: never keep it as code.
+        if (!answer.ok || /text\/html/i.test(answer.headers.get("Content-Type") || "")) throw new Error(address + ": " + answer.status);
+        await cache.put(address, answer);
+    }
+
     return {
         mirror, mirrorUrl,
+
+        /**
+         * Keeps more of the app's runtime files with the pack (the WebGPU build of onnxruntime, fetched only once a voice
+         * ran on the GPU). They are not part of "installed", so a pack kept before this build stays installed.
+         */
+        async keepRuntime(addresses) {
+            const cache = await caches.open(cacheName);
+            for (const address of addresses) await keepAddress(cache, address);
+        },
 
         /** The app's voice-manifest.json as text, or null when it cannot be read. Asked once per page. */
         async manifest() {
@@ -136,7 +156,7 @@ export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, k
                 for (const address of keepAlso) if (!(await cache.match(address))) return null;
                 return JSON.stringify(mark);
             }
-            const keep = new Set([...listed(current).map((file) => key(file.sha256)), ...keepAlso]);
+            const keep = new Set([...listed(current).map((file) => key(file.sha256)), ...keepAlso, ...runtimeAlso]);
             for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request.url);
             return null;
         },
@@ -168,17 +188,13 @@ export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, k
                 }
                 for (const address of keepAlso) {
                     if (signal.aborted) return "cancelled";
-                    if (await cache.match(address)) continue;
-                    const answer = await fetch(address, { signal });
-                    // A sign-in page (hotel or airport Wi-Fi) answers 200 with HTML: never keep it as code.
-                    if (!answer.ok || /text\/html/i.test(answer.headers.get("Content-Type") || "")) throw new Error(address + ": " + answer.status);
-                    await cache.put(address, answer);
+                    await keepAddress(cache, address, signal);
                 }
                 if (signal.aborted) return "cancelled";
                 const mark = { version: entry.version, bytes: total, files: listed(entry) };
                 await cache.put(markKey, new Response(JSON.stringify(mark), { headers: { "Content-Type": "application/json" } }));
                 // What no file of this version uses (an older version's) goes.
-                const keep = new Set([markKey, ...keepAlso, ...mark.files.map((file) => key(file.sha256))]);
+                const keep = new Set([markKey, ...keepAlso, ...runtimeAlso, ...mark.files.map((file) => key(file.sha256))]);
                 for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request.url);
                 return "ok";
             } catch (error) {
@@ -228,6 +244,12 @@ export function createVoicePacks({ fetch, caches, mirror, manifestUrl, origin, k
 // name because the host keeps .wasm files for a year (_headers), so a new version needs a new folder.
 const ORT_DIR = "ort-1.30.0/";
 const ORT_FILES = ["ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"];
+// The JSPI build, for the GPU (the other WebGPU builds are over the host's 25 MiB file limit). Not in ORT_FILES: that list
+// decides "the pack is installed", and a user who has the pack must not be asked to download it again.
+const JSPI_FILES = ["ort.jspi.min.mjs", "ort-wasm-simd-threaded.jspi.mjs", "ort-wasm-simd-threaded.jspi.wasm"];
+// The asyncify build, for a browser with WebGPU and no JSPI (desktop Safari). Its .wasm is 26.8 MB, over the host's 25 MiB limit, so
+// the build ships it in two parts and voice-worker.mjs joins them.
+const ASYNCIFY_FILES = ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm.part1", "ort-wasm-simd-threaded.asyncify.wasm.part2"];
 
 // Each open voice runs in a worker of its own (voice-worker.mjs), ended when the voice closes: the
 // models' WebAssembly memory never shrinks, so ending its worker is the only way to give it back
@@ -243,7 +265,7 @@ export function useWorkerForTest(start) { startWorker = start; }
 // like any failure (the next run reopens). A timeout ends the worker. retry: how long a voice that
 // gave up reopening waits before it tries once more (about a page or two of reading). freed: the
 // longest a new open waits for an ended worker to be gone (see `gone` below).
-export const DEFAULT_LIMITS = { open: 180000, run: 300000, retry: 60000, freed: 3000 };
+export const DEFAULT_LIMITS = { open: 180000, run: 300000, retry: 60000, freed: 3000, selfCheck: SELF_CHECK.maxMs };
 let limits = DEFAULT_LIMITS;
 export function useLimitsForTest(ms) { limits = { ...DEFAULT_LIMITS, ...ms }; }
 
@@ -255,10 +277,11 @@ export function useLimitsForTest(ms) { limits = { ...DEFAULT_LIMITS, ...ms }; }
 let gone = Promise.resolve();
 const locks = globalThis.navigator?.locks;
 
-function modelWorker() {
+function modelWorker(backend = "wasm") {
     const worker = startWorker(), waiting = new Map();
     const lock = locks && "parrot-voice-worker-" + crypto.randomUUID();
     let next = 0, ended = null, endedWith;
+    let canRender = false, lost = null;
     // Rejects when the worker ends: what an open waits on outside the worker (a pack read) stops then too.
     const dead = new Promise((_, reject) => { endedWith = reject; });
     dead.catch(() => {});
@@ -277,6 +300,13 @@ function modelWorker() {
         waiting.clear();
     };
     worker.onmessage = ({ data }) => {
+        if (data.lost !== undefined) {
+            // The GPU device went away: what waits on it would never be answered. The voice moves to wasm (models.withWorker).
+            lost = new Error("WebGPU device lost: " + data.lost);
+            for (const [, [, reject]] of waiting) reject(lost);
+            waiting.clear();
+            return;
+        }
         const [resolve, reject] = waiting.get(data.id) || []; // a late reply (its request timed out) is dropped
         waiting.delete(data.id);
         if (data.error) reject?.(new Error(data.error)); else resolve?.(data.out);
@@ -290,77 +320,226 @@ function modelWorker() {
         const timer = limit && setTimeout(() => fail(new Error("the voice's worker timed out (" + message.type + ")")), limit);
         const settle = (call) => (value) => { clearTimeout(timer); call(value); };
         waiting.set(id, [settle(resolve), settle(reject)]);
-        worker.postMessage({ id, ...message }, transfer);
+        try {
+            worker.postMessage({ id, ...message }, transfer);
+        } catch (error) {
+            waiting.delete(id);
+            settle(reject)(error);
+        }
     });
-    return {
+    const api = {
         // An open's requests have no limit of their own: the whole open is under one (models.open).
         // `model` is where the worker reads the model from the browser's cache itself: the page never holds its bytes.
-        open: (name, model) => ask({ type: "open", name, cache: model.cache, key: model.key, ortDir: ORT_DIR, lock }),
-        run: (name, inputs) => ask({ type: "run", name, inputs }, [], limits.run),
+        // `extra`: for a WebGPU worker, { ep: "webgpu", failRuns, failSelfCheck }; a wasm worker's message is what it always was.
+        async open(name, model, extra = {}) {
+            const out = await ask({ type: "open", name, cache: model.cache, key: model.key, ortDir: ORT_DIR, lock, ...extra });
+            if (name === "vocoder") canRender = out?.render === true;
+        },
+        // A WebGPU worker gets its inputs by copy, so a run that fails there can be repeated on wasm.
+        run: (name, inputs, transfer) => ask({ type: "run", name, inputs }, backend === "webgpu" ? [] : transfer, limits.run),
+        selfCheck: () => ask({ type: "selfcheck" }, [], limits.run),
+        backend,
+        get lost() { return lost; },
+        renderer() {
+            if (!canRender) return null;
+            const render = next++;
+            const stage = (phase, inputs, transfer) => ask({ type: "render", phase, render, inputs }, backend === "webgpu" ? [] : transfer, limits.run);
+            return {
+                backend, owner: api,
+                begin: (inputs) => stage("begin", inputs, inputs.map(({ data }) => data.buffer)),
+                step: () => stage("step"),
+                vocode: () => stage("vocode"),
+                discard: () => stage("discard").catch(() => {}),
+            };
+        },
         whileAlive: (promise) => Promise.race([promise, dead]),
         get failed() { return ended !== null; },
         end(error = new Error("the voice was closed")) { fail(error); },
     };
+    return api;
+}
+
+// What the page's browser offers for WebGPU, and the test switch (?voiceBackend, ?voiceFail; voice-backend.mjs). Read once.
+let environment = null, switches = null;
+const forgetFalls = [];
+export function useEnvironmentForTest(value) { environment = value && Promise.resolve(value); forgetFalls.forEach((forget) => forget()); }
+export function useSwitchesForTest(value) { switches = value; }
+const logLine = (...parts) => console.debug("[parrot-voice]", ...parts);
+function testSwitches() {
+    if (switches) return switches;
+    try {
+        const read = switchesFrom({
+            search: location.search, host: location.hostname, release: !!globalThis.parrotRelease,
+            stored: { voiceBackend: localStorage.getItem("parrot.voiceBackend"), voiceFail: localStorage.getItem("parrot.voiceFail"), voiceRuntime: localStorage.getItem("parrot.voiceRuntime") },
+        });
+        for (const [key, value] of Object.entries(read.keep)) {
+            if (value) localStorage.setItem("parrot." + key, value); else localStorage.removeItem("parrot." + key);
+        }
+        return read;
+    } catch (_) { /* no page or no storage: no switch */ }
+    return { forced: null, fail: null, runtime: null, keep: {} };
 }
 
 // A voice's models (name -> file in its pack), opened together in one worker and closed together.
 // After a failure (worker error, timeout) the next run opens them again from the same pack, so the
 // voice comes back by itself; a close forgets the pack, so nothing reopens after it.
-function models(files, voice) {
-    let worker = null, opening = null, starting = null, pack = null;
+// `gpu`: the voice may run on WebGPU (Supertonic only). It does when the browser can (voice-backend.mjs chooseBackend); it
+// then runs a small self-check before its first sentence. A failed WebGPU open, a failed self-check, a run that throws, a lost
+// device or audio that is not finite or is silent each send the voice to wasm (the sentence is made again there) until the
+// page is reloaded: the listener hears every sentence either way.
+function models(files, voice, gpu = false) {
+    let worker = null, opening = null, starting = null, pack = null, epoch = 0, wasmOnly = false;
+    forgetFalls.push(() => { wasmOnly = false; });
+    const gpuRuntime = (runtime) => (runtime === "asyncify" ? ASYNCIFY_FILES : JSPI_FILES).map((name) => new URL(ORT_DIR + name, globalThis.document?.baseURI ?? "http://localhost/").href);
+    async function choose() {
+        if (!gpu) return { backend: "wasm" };
+        const forced = testSwitches().forced;
+        if (wasmOnly) return { backend: "wasm", why: "after a WebGPU problem" };
+        environment ??= probeEnvironment();
+        return chooseBackend({ supertonic: true, forced, forcedRuntime: testSwitches().runtime, ...(await environment) });
+    }
+    // The voice leaves the GPU for good (until reload). `used`: the worker that failed, ended here; one line per fall.
+    function fallBack(used, cause) {
+        if (used.fellBack) return;
+        used.fellBack = true;
+        wasmOnly = true;
+        logLine(voice, "falls back to wasm:", String(cause?.message || cause));
+        used.end(cause instanceof Error ? cause : new Error(String(cause)));
+    }
     function start(packs) {
         if (worker && !worker.failed) return Promise.resolve();
         worker = null; // a failed worker is forgotten: a new one starts
         // One open at a time: a caller that gave up (cancelled) must not start a second one beside it.
         return opening ??= (async () => {
-            const one = starting = modelWorker();
-            const timer = setTimeout(() => one.end(new Error("the voice's worker timed out (open)")), limits.open);
-            try {
-                // The models load only once the workers ended before are gone (or after limits.freed).
-                await one.whileAlive(gone);
-                for (const [name, path] of files) {
-                    const model = await one.whileAlive(packs.where(path));
-                    if (!model) throw new Error("no " + voice + " model kept: " + name);
-                    await one.open(name, model);
+            const mine = epoch;
+            let choice = gpu ? await choose() : { backend: "wasm" };
+            for (;;) {
+                const webgpu = choice.backend === "webgpu";
+                const one = starting = modelWorker(choice.backend);
+                if (mine !== epoch) one.end(); // closed while the browser was being asked: the open below is rejected at once
+                const timer = setTimeout(() => one.end(new Error("the voice's worker timed out (open)")), limits.open);
+                try {
+                    // The models load only once the workers ended before are gone (or after limits.freed).
+                    await one.whileAlive(gone);
+                    const flags = webgpu ? { ep: "webgpu", runtime: choice.runtime, ...(testSwitches().fail === "webgpu" ? { failRuns: true } : {}), ...(testSwitches().fail === "selfcheck" ? { failSelfCheck: true } : {}) } : {};
+                    for (const [name, path] of files) {
+                        const model = await one.whileAlive(packs.where(path));
+                        if (!model) throw new Error("no " + voice + " model kept: " + name);
+                        await one.open(name, model, flags);
+                    }
+                    if (webgpu) {
+                        // Timed, and run once more when slow: the first run pays the shader compile, so only a card that is slow warm too goes to wasm.
+                        const timed = async () => { const began = performance.now(); return { measured: await one.whileAlive(one.selfCheck()), ms: performance.now() - began }; };
+                        let check = await timed();
+                        if (selfCheckSlow(check.ms, limits.selfCheck)) check = await timed();
+                        const problem = selfCheckProblem(check.measured, SELF_CHECK) ?? selfCheckSlow(check.ms, limits.selfCheck);
+                        if (problem) throw new Error(problem);
+                    }
+                } catch (error) {
+                    one.end(error);
+                    // A close that came during the open is not a GPU problem.
+                    if (!webgpu || mine !== epoch) throw error;
+                    wasmOnly = true;
+                    logLine(voice, "WebGPU open failed, falling back to wasm:", String(error?.message || error));
+                    choice = { backend: "wasm", why: "after a WebGPU problem" };
+                    continue;
+                } finally {
+                    clearTimeout(timer);
+                    starting = null;
                 }
-            } catch (error) {
-                one.end(error);
-                throw error;
-            } finally {
-                clearTimeout(timer);
-                starting = null;
+                // A close that came after the last reply ended this worker: it must not bring the pack back.
+                if (one.failed) throw new Error("the voice was closed");
+                if (gpu) logLine(voice, "backend:", choice.backend, "(" + choice.why + ")");
+                // Kept for offline use only now that it worked: the worker has just fetched these (immutable), so they come from the HTTP cache.
+                if (webgpu) Promise.resolve().then(() => packs.keepRuntime?.(gpuRuntime(choice.runtime))).catch(() => {});
+                worker = one;
+                pack = packs;
+                return;
             }
-            // A close that came after the last reply ended this worker: it must not bring the pack back.
-            if (one.failed) throw new Error("the voice was closed");
-            worker = one;
-            pack = packs;
         })().finally(() => { opening = null; });
     }
     // Reopens since the last good one: a voice that cannot open (out of memory) stops trying after
     // three, then tries once more each time `limits.retry` has passed since the last failed try.
     let reopenFailures = 0, lastFailure = 0;
+    async function ensure() {
+        if (pack && worker?.backend === "webgpu" && worker.lost) fallBack(worker, worker.lost);
+        if (pack && (!worker || worker.failed)) {
+            if (reopenFailures >= 3 && performance.now() - lastFailure < limits.retry) throw new Error(voice + " could not be reopened");
+            try {
+                await start(pack);
+                reopenFailures = 0;
+            } catch (error) {
+                reopenFailures++;
+                lastFailure = performance.now();
+                throw error;
+            }
+        }
+        if (!worker) throw new Error(voice + " is not loaded");
+    }
+    // `use` runs on the current worker; on a WebGPU worker a failure moves the voice to wasm and `use` runs again there.
+    async function withWorker(use) {
+        for (;;) {
+            await ensure();
+            const used = worker;
+            try {
+                return await use(used);
+            } catch (error) {
+                if (used.backend !== "webgpu" || !pack) throw error;
+                fallBack(used, error);
+            }
+        }
+    }
+    // Audio from a WebGPU vocoder is checked before anyone hears it.
+    const checked = (backend, out) => {
+        const problem = backend === "webgpu" && out?.data ? audioProblem(out.data) : null;
+        if (problem) throw new Error(problem);
+        return out;
+    };
+    // A renderer survives the voice's move to wasm: it remembers its begin inputs and the steps done, and replays them there.
+    function resilient(first) {
+        let current = first, begun = null, steps = 0;
+        const replay = async () => {
+            current = await withWorker((one) => one.renderer());
+            if (!current) throw new Error(voice + " cannot render here");
+            if (begun) {
+                await current.begin(begun);
+                for (let i = 0; i < steps; i++) await current.step();
+            }
+        };
+        const guard = async (call) => {
+            for (;;) {
+                const used = current;
+                try {
+                    return await call(used);
+                } catch (error) {
+                    if (used.backend !== "webgpu" || !pack) throw error;
+                    fallBack(used.owner, error);
+                    await replay();
+                }
+            }
+        };
+        return {
+            begin: async (inputs) => { await guard((r) => r.begin(inputs)); begun = inputs; steps = 0; },
+            step: async () => { await guard((r) => r.step()); steps++; },
+            vocode: () => guard(async (r) => checked(r.backend, await r.vocode())),
+            discard: () => current.discard(),
+        };
+    }
     return {
         open(packs) {
             reopenFailures = 0;
             return start(packs);
         },
-        async run(name, inputs) {
-            if (pack && (!worker || worker.failed)) {
-                if (reopenFailures >= 3 && performance.now() - lastFailure < limits.retry) throw new Error(voice + " could not be reopened");
-                try {
-                    await start(pack);
-                    reopenFailures = 0;
-                } catch (error) {
-                    reopenFailures++;
-                    lastFailure = performance.now();
-                    throw error;
-                }
-            }
-            const one = worker;
-            if (!one) throw new Error(voice + " is not loaded");
-            return one.run(name, inputs);
+        run: (name, inputs, transfer) => withWorker(async (one) => {
+            const out = await one.run(name, inputs, transfer);
+            return name === "vocoder" ? checked(one.backend, out) : out;
+        }),
+        async renderer() {
+            const first = await withWorker((one) => one.renderer());
+            return first && resilient(first);
         },
         async close() {
+            epoch++;
             pack = null;
             starting?.end(); // an open still going is ended at once, its reads and requests rejected
             await opening?.catch(() => {});
@@ -376,13 +555,17 @@ const kokoroModels = models([["model", "model.int8.onnx"]], "Kokoro");
 export const kokoro = {
     /** Loads the installed pack's model; resolves when it can run. */
     open: (packs) => kokoroModels.open(packs),
-    /** One piece: ids (Int32Array, padded), style row, speed. Resolves to the samples (Float32Array). */
-    async run(ids, style, speed) {
+    /** One piece. When transferStyle is set, the caller gives the worker its style buffer. */
+    async run(ids, style, speed, transferStyle = false) {
+        const tokens = BigInt64Array.from(ids, (id) => BigInt(id));
+        const rate = Float32Array.of(speed);
+        const transfer = [tokens.buffer, rate.buffer];
+        if (transferStyle) transfer.push(style.buffer);
         const out = await kokoroModels.run("model", [
-            { kind: "int64", data: BigInt64Array.from(ids, (id) => BigInt(id)), dims: [1, ids.length] },
+            { kind: "int64", data: tokens, dims: [1, tokens.length] },
             { kind: "float32", data: style, dims: [1, style.length] },
-            { kind: "float32", data: Float32Array.of(speed), dims: [1] },
-        ]);
+            { kind: "float32", data: rate, dims: [1] },
+        ], transfer);
         return out.data;
     },
     close: () => kokoroModels.close(),
@@ -392,13 +575,17 @@ export const kokoro = {
 
 // Supertonic's four models, in one worker. Its pipeline is the shared Kotlin SupertonicOnnx, which
 // asks for one model at a time.
-const supertonicModels = models(["duration_predictor", "text_encoder", "vector_estimator", "vocoder"].map((name) => [name, name + ".int8.onnx"]), "Supertonic");
+const supertonicModels = models(["duration_predictor", "text_encoder", "vector_estimator", "vocoder"].map((name) => [name, name + ".int8.onnx"]), "Supertonic", true);
 
 export const supertonic = {
     /** Loads the installed pack's models; resolves when they can run. */
     open: (packs) => supertonicModels.open(packs),
-    /** One run of one model. inputs: { kind, data, dims } in the model's own order. Resolves to its first output's { data, dims }. */
-    run: (name, inputs) => supertonicModels.run(name, inputs),
+    /** One run with ordered { kind, data, dims } inputs. transferInputs gives the worker their buffers. */
+    run: (name, inputs, transferInputs = false) => supertonicModels.run(
+        name, inputs, transferInputs ? [...new Set(inputs.map(({ data }) => data.buffer))] : undefined,
+    ),
+    /** One piece keeps its intermediate tensors in the same worker until vocoded or discarded. */
+    renderer: () => supertonicModels.renderer(),
     close: () => supertonicModels.close(),
 };
 
@@ -418,9 +605,12 @@ function chosenMirror() {
 
 export function installParrotVoices(useDefaultMirror = false) {
     if (globalThis.parrotVoices || !globalThis.caches) return;
+    testSwitches(); // reads and keeps ?voiceBackend / ?voiceFail now: the app may rewrite the address before a voice opens
     // onnxruntime-web is not in the offline list (14 MB few readers use): it is kept with the pack.
     const keepAlso = ORT_FILES.map((name) => new URL(ORT_DIR + name, document.baseURI).href);
-    const setup = { fetch: globalThis.fetch.bind(globalThis), caches: globalThis.caches, mirror: useDefaultMirror ? VOICE_MIRROR : chosenMirror(), manifestUrl: new URL("voice-manifest.json", document.baseURI).href, origin: location.origin, keepAlso };
+    // The GPU runtime files of this app version (kept by keepRuntime after a good WebGPU open): a pack update must not prune them.
+    const runtimeAlso = [...JSPI_FILES, ...ASYNCIFY_FILES].map((name) => new URL(ORT_DIR + name, document.baseURI).href);
+    const setup = { fetch: globalThis.fetch.bind(globalThis), caches: globalThis.caches, mirror: useDefaultMirror ? VOICE_MIRROR : chosenMirror(), manifestUrl: new URL("voice-manifest.json", document.baseURI).href, origin: location.origin, keepAlso, runtimeAlso };
     const packs = createVoicePacks(setup);
     const supertonicPack = createVoicePacks({ ...setup, cacheName: SUPERTONIC_CACHE });
     globalThis.parrotVoices = {

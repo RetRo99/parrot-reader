@@ -136,7 +136,7 @@ private fun RecapSettingsContent(
         }
     } else {
         {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScrollOnPage()
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RecapSettingsCard(Modifier.toggleable(value = consent, role = Role.Switch,

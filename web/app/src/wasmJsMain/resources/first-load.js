@@ -100,7 +100,16 @@ function words(state) {
     }
 }
 
-if (typeof module !== "undefined") module.exports = { wasmFiles, sumProgress, megabytes, words, wasmNameOf, isAbort, failureOfRejection, isAppScript, stalled, nextWrites, phaseOf, canWrap, countedResponse };
+// The app's signals (Main.kt): its first drawn frame ends the loader; a start that failed shows the error.
+// Compose's element in #root is no signal: it goes in before anything is drawn (QA-BUG-3967).
+const onAppSignal = (type) => type === "parrot-first-frame" ? "remove" : type === "parrot-start-failed" ? "failed" : null;
+
+// The step a visit that never drew last reached (stored under START_KEY), worth reporting on the next visit;
+// null when it drew, was closed while still downloading, or the value is not one we wrote.
+const START_KEY = "parrot-start-step";
+const reportableStart = (step) => typeof step === "string" && step !== "download" && /^[a-z][a-z_]{0,40}$/.test(step) ? step : null;
+
+if (typeof module !== "undefined") module.exports = { wasmFiles, sumProgress, megabytes, words, wasmNameOf, isAbort, failureOfRejection, isAppScript, stalled, nextWrites, phaseOf, canWrap, countedResponse, onAppSignal, reportableStart };
 else (() => {
     const box = document.getElementById("first-load");
     if (!box) return;
@@ -124,16 +133,25 @@ else (() => {
     };
     $("retry").addEventListener("click", () => location.reload());
 
-    // The app's first screen ends the loader, whatever happened before: an error that did not stop the app leaves nothing over it.
-    const root = document.getElementById("root");
-    // Compose puts its element in before it has drawn: the loader goes after two animation frames (or 0.5 s, in a hidden tab, where there are none).
-    const watch = new MutationObserver(() => {
-        if (!root.firstElementChild) return;
-        watch.disconnect(); done = true;
+    // A visit that never drew left its last step behind; Main.kt reports it once analytics is up, and moves the step on.
+    try {
+        globalThis.parrotUndrawnStart = reportableStart(localStorage.getItem(START_KEY));
+        localStorage.setItem(START_KEY, "download");
+    } catch (error) { /* no storage: nothing to report */ }
+    const signal = (event) => {
+        const action = onAppSignal(event.type);
+        if (action === "failed") return fail();
+        if (action !== "remove") return;
+        // Every drawn page clears the step, the app's after the other-tab page too.
+        try { localStorage.removeItem(START_KEY); } catch (error) { /* no storage */ }
+        if (done) return;
+        done = true;
+        // Two animation frames let the drawn frame reach the screen (0.5 s in a hidden tab, where there are none).
         requestAnimationFrame(() => requestAnimationFrame(() => box.remove()));
         setTimeout(() => box.remove(), 500);
-    });
-    watch.observe(root, { childList: true });
+    };
+    addEventListener("parrot-first-frame", signal);
+    addEventListener("parrot-start-failed", signal);
 
     // dead: a hard error (the app's script, a bad module); the numbers no longer overwrite it. A stall or a slow start is
     // not dead: bytes that come again put the numbers back.

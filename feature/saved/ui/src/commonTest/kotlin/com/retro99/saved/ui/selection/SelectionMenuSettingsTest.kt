@@ -31,6 +31,16 @@ class SelectionMenuSettingsTest {
     }
 
     @Test
+    fun `the X-Ray strip is shown by default and hiding it is saved and restored`() {
+        assertEquals(true, settings.current.xray)
+        settings.save(defaults, defaults.copy(xray = false))
+        assertEquals("off", preferences.getStringOrNull(PreferencesKey.SelectionMenuXRay))
+        assertEquals(false, SelectionMenuSettings(preferences).current.xray)
+        settings.save(settings.current, defaults)
+        assertEquals(true, SelectionMenuSettings(preferences).current.xray)
+    }
+
+    @Test
     fun `saving and reopening preserves an explicitly empty row and both opening choices`() {
         val edited = SelectionMenuConfig(emptyList(), SelectionOpening.LookUp, SelectionMenuPreview.Translation)
         settings.save(defaults, edited)

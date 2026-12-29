@@ -64,13 +64,16 @@ class WebdavListingTest {
         assertEquals("https://cloud.example/remote.php/dav/files/rok/Books/Moby%20Dick.epub", book.identity.value)
     }
 
-    @Test fun `EPUB PDF and CBZ are books and other files are hidden`() {
+    @Test fun `the same book formats as the file picker are listed`() {
         val page = map(
             folder("/remote.php/dav/files/rok/Books/"),
             file("/remote.php/dav/files/rok/Books/a.epub"), file("/remote.php/dav/files/rok/Books/b.PDF"), file("/remote.php/dav/files/rok/Books/c.cbz"),
-            file("/remote.php/dav/files/rok/Books/notes.txt"), file("/remote.php/dav/files/rok/Books/photo.jpg"), file("/remote.php/dav/files/rok/Books/noextension"),
+            file("/remote.php/dav/files/rok/Books/d.mobi"), file("/remote.php/dav/files/rok/Books/e.fb2.zip"),
+            file("/remote.php/dav/files/rok/Books/f.docx"), file("/remote.php/dav/files/rok/Books/notes.txt"),
+            file("/remote.php/dav/files/rok/Books/photo.jpg"), file("/remote.php/dav/files/rok/Books/noextension"),
         )
-        assertEquals(listOf("a", "b", "c"), page.publications.map { it.name() })
+        assertEquals(listOf("a", "b", "c", "d", "e.fb2", "f", "notes"), page.publications.map { it.name() })
+        assertEquals("x-mobipocket-ebook", page.publications[3].acquisitionChoices.single().link.mediaType?.subtype)
     }
 
     @Test fun `an entry on another host is dropped`() {
@@ -159,6 +162,16 @@ class WebdavListingTest {
         assertEquals(listOf("1", "2", "book"), page.publications.map { it.name() })
     }
 
+    @Test fun `an fb2 zip beside audio tracks stays a book on the shelf`() {
+        val page = map(folder(dir), file("${dir}1.mp3"), file("${dir}2.mp3"), file("${dir}book.FB2.ZIP"))
+        assertEquals(listOf("1", "2", "book.FB2"), page.publications.map { it.name() })
+    }
+
+    @Test fun `an off origin fb2 zip leaves the local audiobook grouped`() {
+        val page = map(folder(dir, "Saga"), file("${dir}1.mp3"), file("${dir}2.mp3"), file("https://other.example/book.fb2.zip"))
+        assertEquals(listOf("Saga"), page.publications.map { it.name() })
+    }
+
     @Test fun `sub-folders of an audiobook folder stay navigation and the tracks are one book`() {
         val page = map(folder(dir, "Saga"), folder("${dir}Extras/"), file("${dir}1.mp3"), file("${dir}2.mp3"))
         assertEquals(listOf("Extras"), page.navigation.map { it.name() })
@@ -173,9 +186,9 @@ class WebdavListingTest {
 
     @Test fun `files that are not audio do not count as tracks`() {
         val one = map(folder(dir, "Pics"), file("${dir}1.mp3"), file("${dir}cover.jpg"), file("${dir}notes.txt"))
-        assertEquals(listOf("1"), one.publications.map { it.name() })
+        assertEquals(listOf("1", "notes"), one.publications.map { it.name() })
         val two = map(folder(dir, "Tracks"), file("${dir}1.mp3"), file("${dir}2.flac"), file("${dir}cover.jpg"), file("${dir}notes.txt"))
-        assertEquals(listOf("Tracks"), two.publications.map { it.name() })
+        assertEquals(listOf("notes", "Tracks"), two.publications.map { it.name() })
     }
 
     @Test fun `an author folder of several m4b files lists every file on its own`() {

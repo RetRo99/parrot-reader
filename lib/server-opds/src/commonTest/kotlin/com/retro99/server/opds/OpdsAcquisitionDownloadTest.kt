@@ -1,6 +1,7 @@
 package com.retro99.server.opds
 
 import com.github.michaelbull.result.get
+import com.retro99.books.domain.model.ReaderCapabilities
 import com.retro99.opds.implementation.transport.KtorOpdsTransport
 import com.retro99.preferences.testing.InMemoryPreferences
 import com.retro99.server.api.*
@@ -53,12 +54,63 @@ class OpdsAcquisitionDownloadTest {
         setup.repository.dispose()
     }
 
-    @Test fun files_that_are_not_direct_downloads_have_no_locator() = runTest {
-        val setup = setup { respondFeed() }
-        val document = assertIs<CatalogueFeedDocument>(setup.repository.getRoot().get())
+    @Test fun a_mobi_choice_can_be_downloaded() = runTest {
+        val setup = setup { request -> if (request.url == ROOT) respondFeed() else respond(ByteReadChannel(BOOK)) }
+        val mobi = locator(setup, choiceIndex = 1)
+        assertEquals("application/x-mobipocket-ebook#1", mobi.representationKey)
+        val sink = Sink()
+        assertIs<CatalogueDownloadOutcome.Complete>(setup.repository.download(mobi, sink))
+        assertContentEquals(BOOK, sink.bytes)
+        assertEquals("https://books.example/files/book.mobi", setup.engine.requestHistory.last().url.toString())
+        setup.repository.dispose()
+    }
+
+    @Test fun an_audio_download_keeps_the_file_suffix_from_its_opds_link() = runTest {
+        if (!ReaderCapabilities.importsAudiobooks) return@runTest
+        val listing = feed().replace("application/x-mobipocket-ebook", "audio/aiff").replace("book.mobi", "book.AIF")
+        val setup = setup { request ->
+            if (request.url == ROOT) respondFeed(listing) else respond(ByteReadChannel(BOOK))
+        }
+        val downloaded = assertIs<CatalogueDownloadOutcome.Complete>(setup.repository.download(locator(setup, 1), Sink()))
+        assertEquals("aif", downloaded.audioExtension)
+        setup.repository.dispose()
+    }
+
+    @Test fun an_audio_redirect_supplies_a_suffix_when_the_link_has_no_audio_suffix() = runTest {
+        if (!ReaderCapabilities.importsAudiobooks) return@runTest
+        val listing = feed().replace("application/x-mobipocket-ebook", "audio/aiff").replace("book.mobi", "download.php")
+        val setup = setup { request ->
+            when {
+                request.url == ROOT -> respondFeed(listing)
+                request.url.endsWith("/download.php") -> respond(
+                    "", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/files/chapter%2Eaif?download=1"),
+                )
+                else -> respond(ByteReadChannel(BOOK))
+            }
+        }
+        val downloaded = assertIs<CatalogueDownloadOutcome.Complete>(setup.repository.download(locator(setup, 1), Sink()))
+        assertEquals("aif", downloaded.audioExtension)
+        setup.repository.dispose()
+    }
+
+    @Test fun html_books_can_be_downloaded_but_provider_pages_cannot() = runTest {
+        val listing = feed().replace(
+            """"href":"https://books.example/files/book.mobi","rel":"http://opds-spec.org/acquisition/open-access","type":"application/x-mobipocket-ebook"""",
+            """"href":"https://books.example/provider","rel":"http://opds-spec.org/acquisition","type":"text/html"""",
+        )
+        val pageSetup = setup { respondFeed(listing) }
+        val document = assertIs<CatalogueFeedDocument>(pageSetup.repository.getRoot().get())
         val publication = document.publications.first()
-        val mobi = publication.acquisitionChoices.single { it.link.mediaType?.subtype == "x-mobipocket-ebook" }
-        assertNull(setup.repository.locate(document, publication, mobi))
+        assertNull(pageSetup.repository.locate(document, publication, publication.acquisitionChoices[1]))
+
+        val bookSetup = setup { respondFeed(listing.replace("/provider", "/provider.html")) }
+        assertEquals("text/html#1", locator(bookSetup, 1).representationKey)
+        pageSetup.repository.dispose()
+        bookSetup.repository.dispose()
+    }
+
+    @Test fun files_from_another_session_have_no_locator() = runTest {
+        val setup = setup { respondFeed() }
         val other = setup { respondFeed() }
         val foreign = assertIs<CatalogueFeedDocument>(other.repository.getRoot().get())
         assertNull(setup.repository.locate(foreign, foreign.publications.first(), foreign.publications.first().acquisitionChoices[0]))

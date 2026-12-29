@@ -2,6 +2,9 @@ package com.retro99.reader.ui.navigator
 
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -10,6 +13,45 @@ import kotlin.test.assertEquals
  * layout stood, and Readium then kept the page number: the reader showed other text.
  */
 class LayoutSettleTest {
+
+    @Test
+    fun `a reflow during a jump restores the destination after landing`() = runTest {
+        val landing = CompletableDeferred<Unit>()
+        var page = "intermediate"
+        val restoration = async { keepLandingAfterLayout(landing, { true }, { page = "destination" }, { "laid out" }) }
+        runCurrent()
+        assertEquals(false, restoration.isCompleted)
+        landing.complete(Unit)
+        restoration.await()
+        assertEquals("destination", page)
+    }
+
+    @Test
+    fun `a cancelled jump or intervening touch never restores the old destination`() = runTest {
+        val cancelled = CompletableDeferred<Unit>()
+        var goes = 0
+        val waiting = async { keepLandingAfterLayout(cancelled, { true }, { goes++ }, { "laid out" }) }
+        runCurrent()
+        cancelled.cancel()
+        waiting.await()
+        val landing = CompletableDeferred<Unit>()
+        var valid = true
+        val touched = async { keepLandingAfterLayout(landing, { valid }, { goes++ }, { "laid out" }) }
+        runCurrent()
+        valid = false
+        landing.complete(Unit)
+        touched.await()
+        assertEquals(0, goes)
+    }
+
+    @Test
+    fun `a touch while layout settles prevents the second destination restore`() = runTest {
+        val landing = CompletableDeferred<Unit>().apply { complete(Unit) }
+        var valid = true
+        var goes = 0
+        keepLandingAfterLayout(landing, { valid }, { goes++; valid = false }, { "laid out" })
+        assertEquals(1, goes)
+    }
 
     /** A chapter that is laid out again [settlesAt] ms after the change; [go] lands by the layout of that moment. */
     private class Chapter(val settlesAt: Long, val now: () -> Long) {
@@ -117,6 +159,37 @@ class LayoutSettleTest {
             move = { moves += it },
         )
         assertEquals(emptyList(), moves)
+    }
+
+    @Test
+    fun `a place still off the page after the nudges is gone to by position once`() = runTest {
+        var page = 5 // shown four pages late, one more than the nudges can cover
+        var lostCalls = 0
+        nudgeToPlace(
+            relation = { if (page > 1) "before" else "on" },
+            held = { true },
+            paginated = { true },
+            edge = { "mid" },
+            move = { forward -> page += if (forward) 1 else -1 },
+            lost = { lostCalls++; page = 1 },
+        )
+        assertEquals(1, lostCalls)
+        assertEquals(1, page)
+    }
+
+    @Test
+    fun `a place found by the nudges is not gone to by position`() = runTest {
+        var lostCalls = 0
+        val reader = Reader(ArrayDeque(listOf("before", "before", "on", "on")))
+        nudgeToPlace(
+            relation = { reader.relations.removeFirstOrNull() },
+            held = { true },
+            paginated = { true },
+            edge = { "mid" },
+            move = {},
+            lost = { lostCalls++ },
+        )
+        assertEquals(0, lostCalls)
     }
 
     @Test

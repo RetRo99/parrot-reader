@@ -210,6 +210,36 @@ class RecapJobRunnerTest {
         assertEquals("FAILED_RETRYABLE", row.status)
         assertEquals(RecapJobPolicy.MAX_ATTEMPTS, row.attemptCount)
         assertEquals(clock.nowMs + 1.hours.inWholeMilliseconds, row.nextAttemptAt)
+        val limits = analytics.events.filter { it.name == "limit_reached" }
+        assertEquals(listOf("recap_daily"), limits.map { it.parameters["limit_type"] })
+    }
+
+    @Test
+    fun aShortRateLimitIsNotTheDailyQuota() = runTest {
+        database.put(pendingRow("s1"))
+        engine.next = { RecapResult.Retryable(RecapErrorCode.RATE_LIMITED, retryAfter = 1.minutes) }
+
+        runner().runPending()
+
+        assertEquals(emptyList(), analytics.events.filter { it.name == "limit_reached" })
+    }
+
+    @Test
+    fun theQuotaIsReportedOncePerBlockWindow() = runTest {
+        database.put(pendingRow("s1"))
+        database.put(pendingRow("s2"))
+        engine.next = { RecapResult.Retryable(RecapErrorCode.RATE_LIMITED, retryAfter = 1.hours) }
+        val runner = runner()
+
+        runner.runPending()
+        clock.nowMs += 10.minutes.inWholeMilliseconds
+        runner.runPending()
+        assertEquals(1, analytics.events.count { it.name == "limit_reached" })
+
+        // The window ended and the service still refuses: a new window, a new event.
+        clock.nowMs += 2.hours.inWholeMilliseconds
+        runner.runPending()
+        assertEquals(2, analytics.events.count { it.name == "limit_reached" })
     }
 
     @Test

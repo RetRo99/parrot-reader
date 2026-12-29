@@ -1,5 +1,11 @@
 package com.retro99.catalogue.data
 
+import com.github.michaelbull.result.Err
+import com.github.michaelbull.result.Ok
+import com.retro99.base.result.AppError
+import com.retro99.books.domain.ImportRefusal
+import com.retro99.books.domain.StagedBookProtected
+import com.retro99.books.domain.StagedBookRefused
 import com.retro99.catalogue.domain.AcquisitionFailureReason
 import com.retro99.catalogue.domain.AcquisitionState.Adding
 import com.retro99.catalogue.domain.AcquisitionState.Checking
@@ -45,6 +51,92 @@ class AcquisitionQueuePipelineTest {
         assertTrue(stagedPath.endsWith(".mp3"), stagedPath)
         assertTrue(harness.checker.checked.isEmpty(), "an audiobook is not run through the EPUB check")
         assertEquals(stagedPath, harness.adder.calls.single().book.path)
+    }
+
+    @Test
+    fun `a mobi download keeps the source hash and queues the converted epub`() = runTest {
+        val harness = QueueHarness(backgroundScope)
+        harness.adder.result = null
+        var sourceHash: String? = null
+        var originalDownload: String? = null
+        harness.prepareDownload = { path, epubPath, name ->
+            assertEquals(".mobi", name)
+            sourceHash = harness.files.sha256(path)
+            originalDownload = path
+            harness.files.openForWriting(epubPath).let { writer ->
+                writer.write(byteArrayOf(1, 2, 3), 3)
+                writer.close()
+            }
+            Ok(epubPath)
+        }
+
+        harness.queue.request(bookRequest(1, representationKey = "application/x-mobipocket-ebook#1"))
+        runCurrent()
+
+        val added = harness.adder.calls.single().book
+        assertEquals(Adding, harness.state("book-1"))
+        assertTrue(added.path.endsWith(".epub"))
+        assertEquals(0L, harness.files.size(assertNotNull(originalDownload)))
+        assertEquals(harness.files.sha256(added.path), added.contentHash)
+        assertEquals(sourceHash, harness.row("book-1")?.localHash)
+        assertEquals(assertNotNull(sourceHash), added.originalContentHash)
+        assertTrue(added.contentHash != added.originalContentHash)
+
+        // The library already holds these source bytes as a different converted EPUB.
+        harness.world.addToLibrary("p1", assertNotNull(sourceHash), "existing-book")
+        harness.restart().restoreAfterRestart()
+        runCurrent()
+        assertEquals(Done, harness.state("book-1"))
+        assertEquals("existing-book", harness.sources.peek().single().libraryBookId)
+    }
+
+    @Test
+    fun `a refused conversion fails without adding a book or keeping the download`() = runTest {
+        val cases = listOf(
+            StagedBookProtected() to "protected",
+            StagedBookRefused(ImportRefusal.Damaged) to "invalid",
+            StagedBookRefused(ImportRefusal.TooLarge) to "conversion_too_large",
+        )
+        for ((failure, reason) in cases) {
+            val harness = QueueHarness(backgroundScope)
+            harness.prepareDownload = { _, _, _ -> Err(AppError.UnknownError(failure)) }
+            harness.queue.request(bookRequest(1, representationKey = "application/x-mobipocket-ebook#1"))
+            runCurrent()
+            assertEquals(reason, (harness.state("book-1") as? Failed)?.reason?.key)
+            assertTrue(harness.adder.calls.isEmpty())
+            assertTrue(harness.files.list("p1").isEmpty())
+        }
+    }
+
+    @Test
+    fun `an aiff download is staged as audio`() = runTest {
+        val harness = QueueHarness(backgroundScope)
+        harness.adder.result = null
+        harness.checker.head = FileHead("FORM0000AIFF".encodeToByteArray(), null)
+        harness.queue.request(bookRequest(1, representationKey = "audio/aiff#1"))
+        runCurrent()
+        assertTrue(harness.adder.calls.single().book.path.endsWith(".aiff"))
+        assertTrue(harness.checker.checked.isEmpty())
+    }
+
+    @Test
+    fun `new audio downloads preserve a compatible local import suffix`() = runTest {
+        val cases = listOf(
+            Triple("aif", "FORM0000AIFF", "aif"),
+            Triple("mp4", "0000ftyp", "mp4"),
+            Triple("aif", "0000ftyp", "m4b"),
+            Triple("m4a", "0000ftyp", "m4b"),
+        )
+        for ((extension, header, stagedExtension) in cases) {
+            val harness = QueueHarness(backgroundScope)
+            harness.adder.result = null
+            harness.checker.head = FileHead(header.encodeToByteArray(), null)
+            harness.queue.request(bookRequest(1, representationKey = "audio/aiff#1").copy(
+                publicationKey = "https://books.example/shelf/chapter.${extension.uppercase()}",
+            ))
+            runCurrent()
+            assertTrue(harness.adder.calls.single().book.path.endsWith(".$stagedExtension"))
+        }
     }
 
     private fun taggedFlac(tagSize: Int, version: Int = 4, flags: Int = 0, footer: Boolean = false): Pair<Long, (Long) -> Byte> {

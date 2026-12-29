@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +25,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.rememberSceneState
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.retro99.base.ui.compose.LocalListPaneSelection
 import com.retro99.base.ui.compose.LocalWindowWidthClass
 import com.retro99.base.ui.compose.ParrotTheme
@@ -30,6 +33,7 @@ import com.retro99.base.ui.compose.WindowWidthClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -187,7 +191,8 @@ class ListDetailSceneTest {
             Snapshot.sendApplyNotifications()
         }
         compose.mainClock.advanceTimeUntil(timeoutMillis = 300) { pageIsComposed }
-        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        // The page's scale-in lasts a few frames (QA-BUG-3005); the list is only dropped when it is done, never faded.
+        compose.mainClock.advanceTimeBy(200)
         compose.onNodeWithTag("add-books").assertExists()
         compose.runOnIdle { assertFalse(listIsComposed) }
     }
@@ -222,4 +227,44 @@ class ListDetailSceneTest {
     fun theListPaneKnowsWhichBookIsOpenBesideIt() {
         assertEquals("open book", listPaneSelection(WindowWidthClass.Expanded))
     }
+
+    // QA-BUG-3005: NavDisplay drops its finished scenes only when the scene transition stops running. A page that
+    // replaces the list with a transition that never runs leaves its scene behind, and a later list-detail scene
+    // can tie its z index and lose the list pane (seen on web). The transition must really run, with nothing visible.
+    @Test
+    fun addBooksRunsTheSceneTransitionSoNavDisplayDropsItsScene() {
+        var ran = false
+        val navigationState = HomeNavigationStateHolder(
+            startTab = HomeTab.Library,
+            currentTabState = mutableStateOf(HomeTab.Library),
+            backStacks = HomeTab.entries.associateWith { tab -> listOf(tab.startDestination).toMutableStateList() },
+        )
+        compose.setContent {
+            ParrotTheme {
+                CompositionLocalProvider(LocalWindowWidthClass provides WindowWidthClass.Expanded) {
+                    HomeTabNavDisplay(
+                        navigationState = navigationState,
+                        onBack = {},
+                        entryProvider = entryProvider(fallback = { NavEntry(it) {} }) {
+                            entry<HomeDestination.BooksList> { Text("list", Modifier.testTag("list")) }
+                            entry<HomeDestination.AddBooks> {
+                                val scenes = LocalNavAnimatedContentScope.current.transition.parentTransition
+                                LaunchedEffect(scenes) { snapshotFlow { scenes?.isRunning }.collect { if (it == true) ran = true } }
+                                Text("add", Modifier.testTag("add"))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { navigationState.navigateTo(HomeDestination.AddBooks); Snapshot.sendApplyNotifications() }
+        repeat(120) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithTag("add").assertExists()
+        assertTrue("the scene transition to Add books never ran", ran)
+    }
+
+    @Test
+    fun theListPaneShowsTheLibraryAfterAVisitToAddBooks() = checkListPaneAfterAVisitToAddBooks(compose)
 }

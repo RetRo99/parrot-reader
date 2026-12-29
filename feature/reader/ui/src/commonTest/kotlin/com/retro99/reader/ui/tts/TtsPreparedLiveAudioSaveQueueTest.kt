@@ -42,7 +42,7 @@ class TtsPreparedLiveAudioSaveQueueTest {
                 started.complete(Unit)
                 release.await()
             }
-            if (isCurrent()) saved += item.key
+            if (isCurrent()) saved += checkNotNull(item.key)
             active--
         }
 
@@ -103,7 +103,7 @@ class TtsPreparedLiveAudioSaveQueueTest {
                 started.complete(Unit)
                 release.await()
             }
-            if (isCurrent()) saved += item.key
+            if (isCurrent()) saved += checkNotNull(item.key)
         }
 
         assertTrue(queue.tryEnqueue(item(0)))
@@ -128,7 +128,7 @@ class TtsPreparedLiveAudioSaveQueueTest {
         var onDevice = true
         val written = mutableListOf<String>()
         val queue = TtsPreparedLiveAudioSaveQueue(this, cache, writes, bookOnDevice = { onDevice }) { item, _, writeIfCurrent ->
-            writeIfCurrent { written += item.key }
+            writeIfCurrent { written += checkNotNull(item.key) }
         }
 
         assertTrue(queue.tryEnqueue(item(0)))
@@ -149,7 +149,7 @@ class TtsPreparedLiveAudioSaveQueueTest {
         val written = mutableListOf<String>()
         val queue = TtsPreparedLiveAudioSaveQueue(
             this, cache, TtsPreparedChapterWriteCoordinator(), bookOnDevice = { error("no profile open") },
-        ) { item, _, writeIfCurrent -> writeIfCurrent { written += item.key } }
+        ) { item, _, writeIfCurrent -> writeIfCurrent { written += checkNotNull(item.key) } }
 
         assertTrue(queue.tryEnqueue(item(0)))
         advanceUntilIdle()
@@ -166,8 +166,8 @@ class TtsPreparedLiveAudioSaveQueueTest {
         return TtsPreparedLiveAudioSave(
             id = id,
             settings = settings,
-            keys = listOf(key),
-            key = key,
+            keys = lazyOf(listOf(key)),
+            sentenceIndex = 0,
             wav = wav,
         )
     }

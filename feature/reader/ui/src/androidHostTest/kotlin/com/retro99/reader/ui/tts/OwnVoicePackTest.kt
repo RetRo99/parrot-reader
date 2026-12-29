@@ -95,15 +95,15 @@ class OwnVoicePackTest {
     }
 
     @Test
-    fun `the download address is the sherpa release and the hash is 64 hex digits`() {
-        assertTrue(OWN_VOICE_MODEL_URL.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))
+    fun `the download address is the owners tts-models release and the hash is 64 hex digits`() {
+        assertTrue(OWN_VOICE_MODEL_URL.startsWith("https://github.com/RetRo99/tts-models/releases/download/"))
         assertTrue(Regex("[0-9a-f]{64}").matches(OWN_VOICE_MODEL_SHA256))
     }
 
     @Test
-    fun `the pinned archive is the one re-uploaded on 2026-11-21`() {
-        assertEquals("f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293", OWN_VOICE_MODEL_SHA256)
-        assertEquals(98_337_865L, OWN_VOICE_MODEL_ARCHIVE_BYTES)
+    fun `the pinned archive is the copy in the owners tts-models release`() {
+        assertEquals("2f3b88823cbbb9bf0b2477ec8ae7b3fec417b3a87b6bb5f256dba66f2ad967cb", OWN_VOICE_MODEL_SHA256)
+        assertEquals(98_336_520L, OWN_VOICE_MODEL_ARCHIVE_BYTES)
     }
 
     // ---- a disk that fills up, and a model that is only half there ----

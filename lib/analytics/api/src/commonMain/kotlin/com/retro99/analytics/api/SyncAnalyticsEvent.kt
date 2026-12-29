@@ -2,32 +2,23 @@ package com.retro99.analytics.api
 
 /** Privacy-safe operational metrics for shared synchronization runs. */
 sealed interface SyncAnalyticsEvent : AnalyticsEvent {
-    data class RunCompleted(
-        val trigger: String,
-        val urgency: String,
-        val result: String,
-        val durationMs: Long,
-        val pushedMutationCount: Int,
-        val pulledChangeCount: Int,
-        val pendingMutationCount: Int,
+    /** One per install per day: the previous day's sync runs, summed (replaces one event per run). */
+    data class DailySummary(
+        val runCountBucket: String,
+        val failedRunCountBucket: String,
+        val pushedChangeCountBucket: String,
+        val pulledChangeCountBucket: String,
         val destinationCount: Int,
-        val routineDirtyWaitMs: Long? = null,
-        val routineIntervalMs: Long? = null,
-        val routineForcedByMaximumWait: Boolean? = null,
+        val maxDurationMs: Long,
     ) : SyncAnalyticsEvent {
-        override val name: String = "sync_run_completed"
-        override val parameters: Map<String, Any> = buildMap {
-            put("trigger", trigger)
-            put("urgency", urgency)
-            put("result", result)
-            put("duration_ms", durationMs)
-            put("pushed_mutation_count", pushedMutationCount)
-            put("pulled_change_count", pulledChangeCount)
-            put("pending_mutation_count", pendingMutationCount)
-            put("destination_count", destinationCount)
-            routineDirtyWaitMs?.let { put("routine_dirty_wait_ms", it) }
-            routineIntervalMs?.let { put("routine_interval_ms", it) }
-            routineForcedByMaximumWait?.let { put("routine_forced_by_max_wait", it) }
-        }
+        override val name: String = "sync_daily_summary"
+        override val parameters: Map<String, Any> = mapOf(
+            "run_count_bucket" to runCountBucket,
+            "failed_run_count_bucket" to failedRunCountBucket,
+            "pushed_change_count_bucket" to pushedChangeCountBucket,
+            "pulled_change_count_bucket" to pulledChangeCountBucket,
+            "destination_count" to destinationCount,
+            "max_duration_ms" to maxDurationMs,
+        )
     }
 }

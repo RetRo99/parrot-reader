@@ -89,7 +89,10 @@ internal val ReaderViewState.visibleReadingReturn: ReaderReturnPlace?
     }
 
 internal fun ReaderViewState.rememberReadingPlace(origin: PositionUiModel?, kind: JumpKind): ReaderReturnPlace? {
-    if (!hasTextLayer || journeyReturn != null || origin == null) return journeyReturn
+    if (!hasTextLayer || origin == null) return journeyReturn
+    // A saved-place or search jump returns to the place it just left; older places stay in the ReturnHistory (QA-BUG-3352).
+    val latestWins = kind == JumpKind.MARK || kind == JumpKind.SEARCH
+    if (journeyReturn != null && (!latestWins || journeyReturn.matches(origin))) return journeyReturn
     when (kind) {
         JumpKind.CONTENTS, JumpKind.MARK, JumpKind.SEARCH, JumpKind.SCRUB, JumpKind.LINK, JumpKind.POSITION -> Unit
         else -> return null

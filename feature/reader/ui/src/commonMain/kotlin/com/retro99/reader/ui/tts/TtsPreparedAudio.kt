@@ -53,6 +53,9 @@ internal data class PreparedSentenceEntry(
     @Transient val primingUs: Long? = null,
 )
 
+internal fun isPreparedSentenceKey(key: String): Boolean =
+    key.length == 64 && key.all { character -> character in '0'..'9' || character in 'a'..'f' }
+
 /** The chapter folder's record of each sentence's encoder and priming (RA-25, F5d). */
 internal const val PREPARED_PRIMING_FILE = "priming.json"
 
@@ -127,6 +130,7 @@ internal data class PreparedAudioFile(
         TtsSynthesisStatus.SUCCESS, file,
         durationMs = preparedPlaybackDurationMs(durationMs, primingUs),
         primingUs = playablePrimingUs(durationMs, primingUs),
+        cached = true,
     )
 }
 
@@ -142,10 +146,13 @@ internal fun preparedPlaybackDurationMs(durationMs: Long, primingUs: Long?): Lon
 internal data class TtsPreparedLiveAudioSave(
     val id: PreparedChapterId,
     val settings: PreparedVoiceSettings,
-    val keys: List<String>,
-    val key: String,
+    /** Resolved by the background save worker only after the WAV has been heard. */
+    val keys: Lazy<List<String>?>,
+    val sentenceIndex: Int,
     val wav: Path,
-)
+) {
+    val key: String? get() = keys.value?.getOrNull(sentenceIndex)
+}
 
 /**
  * The prepared-chapter store as sentence generation and playback see it. Android's

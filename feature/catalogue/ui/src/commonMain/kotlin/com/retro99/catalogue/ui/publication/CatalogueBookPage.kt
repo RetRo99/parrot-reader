@@ -270,7 +270,7 @@ class CatalogueBookPage(
         jobs += scope.launch {
             when {
                 row.state == AcquisitionState.Interrupted -> queue.startAgain(row.requestId)
-                row.state.failureReason in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected) -> queue.dismiss(row.requestId)
+                row.state.failureReason?.isDismissible == true -> queue.dismiss(row.requestId)
                 row.state is AcquisitionState.Failed -> queue.retry(row.requestId)
             }
         }

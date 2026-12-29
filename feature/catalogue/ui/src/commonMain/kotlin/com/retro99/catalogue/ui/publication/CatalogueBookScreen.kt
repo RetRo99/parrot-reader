@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.publication
 
+import com.retro99.base.ui.compose.CentredPage
 import com.retro99.base.ui.compose.timeAgoText
 import com.retro99.base.timeAgo
 import com.retro99.base.formatByteSize
@@ -34,11 +35,11 @@ import com.retro99.base.ui.compose.EmberTooltip
 import com.retro99.base.ui.compose.LocalWebPointerLayout
 import com.retro99.catalogue.domain.AcquisitionFailureReason
 import com.retro99.catalogue.domain.AcquisitionState
-import com.retro99.catalogue.domain.CatalogueAcquisitionLimits
 import com.retro99.catalogue.domain.CatalogueDescriptionFormat
 import com.retro99.catalogue.domain.sanitizeCatalogueDescription
 import com.retro99.catalogue.ui.browse.*
 import com.retro99.catalogue.ui.cover.CatalogueCover
+import com.retro99.catalogue.ui.downloads.downloadFailureText
 import com.retro99.catalogue.ui.sources.readingColumn
 import com.retro99.catalogue.ui.description.CatalogueDescriptionText
 import com.retro99.server.api.CatalogueDescription
@@ -89,51 +90,53 @@ fun CatalogueBookContentScreen(
         )
         return
     }
-    Column(modifier.fillMaxSize().background(Ember.colors.bg).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().siteColumn().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            val backLabel = stringResource(StringRes.general_back)
-            EmberTooltip(backLabel) {
-                IconButton(onClick = actions.onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel, tint = Ember.colors.ink)
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg).statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().siteColumn().height(64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val backLabel = stringResource(StringRes.general_back)
+                EmberTooltip(backLabel) {
+                    IconButton(onClick = actions.onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel, tint = Ember.colors.ink)
+                    }
                 }
+                Text(state.catalogueName, Modifier.weight(1f).padding(horizontal = 8.dp), style = Ember.type.meta,
+                    color = Ember.colors.ink2, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
-            Text(state.catalogueName, Modifier.weight(1f).padding(horizontal = 8.dp), style = Ember.type.meta,
-                color = Ember.colors.ink2, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        val book = state.book
-        if (book == null) {
-            Text(stringResource(StringRes.catalogue_opening, state.catalogueName), style = Ember.type.meta, color = Ember.colors.ink2, modifier = Modifier.padding(20.dp))
-        } else {
-            Column(Modifier.verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CatalogueCover(book.images.firstOrNull()?.let { CatalogueImageModel(sourceId, it.href) }, book.displayTitle(), Modifier.size(112.dp, 164.dp))
-                    Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(book.displayTitle(), style = Ember.type.screenTitle.copy(fontSize = 23.sp, lineHeight = 27.sp), color = Ember.colors.ink, modifier = Modifier.semantics { heading() })
-                        book.displayAuthor()?.let { Text(it, style = Ember.type.meta.copy(fontSize = 16.sp, lineHeight = 21.sp), color = Ember.colors.ink2) }
-                        val metadata = listOfNotNull(book.languages.takeIf { it.isNotEmpty() }?.map { languageDisplayName(it) }?.joinToString(", "), book.year?.takeIf(String::isNotBlank)).joinToString(" · ")
-                        if (metadata.isNotEmpty()) Text(metadata, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
-                        val subjects = book.subjects.mapNotNull { it.display() }.joinToString(", ")
-                        if (subjects.isNotEmpty()) Text(subjects, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
+            val book = state.book
+            if (book == null) {
+                Text(stringResource(StringRes.catalogue_opening, state.catalogueName), style = Ember.type.meta, color = Ember.colors.ink2, modifier = Modifier.padding(20.dp))
+            } else {
+                Column(Modifier.verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        CatalogueCover(book.images.firstOrNull()?.let { CatalogueImageModel(sourceId, it.href) }, book.displayTitle(), Modifier.size(112.dp, 164.dp))
+                        Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(book.displayTitle(), style = Ember.type.screenTitle.copy(fontSize = 23.sp, lineHeight = 27.sp), color = Ember.colors.ink, modifier = Modifier.semantics { heading() })
+                            book.displayAuthor()?.let { Text(it, style = Ember.type.meta.copy(fontSize = 16.sp, lineHeight = 21.sp), color = Ember.colors.ink2) }
+                            val metadata = listOfNotNull(book.languages.takeIf { it.isNotEmpty() }?.map { languageDisplayName(it) }?.joinToString(", "), book.year?.takeIf(String::isNotBlank)).joinToString(" · ")
+                            if (metadata.isNotEmpty()) Text(metadata, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
+                            val subjects = book.subjects.mapNotNull { it.display() }.joinToString(", ")
+                            if (subjects.isNotEmpty()) Text(subjects, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
+                        }
                     }
-                }
-                BookAction(state, actions, isIos, justAdded, bundled = sourceId == PublicCatalogueSources.BUNDLED_ID)
-                val description = book.content
-                val body = description?.body.display() ?: book.summary.display()
-                if (!body.isNullOrBlank()) {
-                    val format = when (description?.format) {
-                        CatalogueDescription.Format.Html -> CatalogueDescriptionFormat.Html
-                        CatalogueDescription.Format.Xhtml -> CatalogueDescriptionFormat.Xhtml
-                        else -> CatalogueDescriptionFormat.Text
+                    BookAction(state, actions, isIos, justAdded, bundled = sourceId == PublicCatalogueSources.BUNDLED_ID)
+                    val description = book.content
+                    val body = description?.body.display() ?: book.summary.display()
+                    if (!body.isNullOrBlank()) {
+                        val format = when (description?.format) {
+                            CatalogueDescription.Format.Html -> CatalogueDescriptionFormat.Html
+                            CatalogueDescription.Format.Xhtml -> CatalogueDescriptionFormat.Xhtml
+                            else -> CatalogueDescriptionFormat.Text
+                        }
+                        CatalogueDescriptionText(remember(body, format) { sanitizeCatalogueDescription(body, format) }, Modifier.padding(top = 16.dp), textStyle = Ember.type.meta.copy(fontSize = 16.sp, lineHeight = 23.25.sp))
                     }
-                    CatalogueDescriptionText(remember(body, format) { sanitizeCatalogueDescription(body, format) }, Modifier.padding(top = 16.dp), textStyle = Ember.type.meta.copy(fontSize = 16.sp, lineHeight = 23.25.sp))
-                }
-                EmberRowDivider(Modifier.padding(top = 18.dp, bottom = 10.dp))
-                MetaLine(stringResource(StringRes.catalogue_from), state.catalogueName)
-                val rightsLink = book.rights.display()?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                rightsInWords(book.rights.display())?.let { rights ->
-                    val uriHandler = LocalUriHandler.current
-                    MetaLine(stringResource(StringRes.catalogue_rights), rights, if (rightsLink == null) Modifier else Modifier.clickable { runCatching { uriHandler.openUri(rightsLink) } })
-                    Text(stringResource(StringRes.catalogue_rights_law_note), style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Ember.colors.ink2, modifier = Modifier.padding(top = 6.dp))
+                    EmberRowDivider(Modifier.padding(top = 18.dp, bottom = 10.dp))
+                    MetaLine(stringResource(StringRes.catalogue_from), state.catalogueName)
+                    val rightsLink = book.rights.display()?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                    rightsInWords(book.rights.display())?.let { rights ->
+                        val uriHandler = LocalUriHandler.current
+                        MetaLine(stringResource(StringRes.catalogue_rights), rights, if (rightsLink == null) Modifier else Modifier.clickable { runCatching { uriHandler.openUri(rightsLink) } })
+                        Text(stringResource(StringRes.catalogue_rights_law_note), style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Ember.colors.ink2, modifier = Modifier.padding(top = 6.dp))
+                    }
                 }
             }
         }
@@ -263,18 +266,7 @@ private fun BookAction(state: CatalogueBookState, actions: CatalogueBookActions,
         }
         is BookMainAction.Failed -> ActionCard {
             val row = action.acquisition
-            val unknown = stringResource(StringRes.catalogue_file_size_unknown)
-            val reason = row.state.failureReason
-            val text = when (reason) {
-                AcquisitionFailureReason.Connection -> stringResource(com.retro99.catalogue.ui.downloads.connectionFailureText())
-                AcquisitionFailureReason.TooLarge -> stringResource(StringRes.catalogue_failure_too_large, row.expectedSizeBytes?.let(::formatByteSize) ?: unknown, formatByteSize(CatalogueAcquisitionLimits.maxFileBytesFor(row.representationKey)))
-                AcquisitionFailureReason.Storage -> stringResource(StringRes.catalogue_failure_storage, com.retro99.catalogue.ui.add.catalogueDeviceName(), row.neededBytes?.let(::formatByteSize) ?: unknown)
-                AcquisitionFailureReason.Invalid -> stringResource(StringRes.catalogue_failure_invalid)
-                AcquisitionFailureReason.Protected -> stringResource(StringRes.catalogue_failure_protected)
-                AcquisitionFailureReason.Refused -> stringResource(StringRes.catalogue_failure_refused, state.catalogueName)
-                AcquisitionFailureReason.SignIn -> stringResource(StringRes.catalogue_failure_sign_in, state.catalogueName)
-                null -> stringResource(StringRes.catalogue_failure_interrupted)
-            }
+            val text = downloadFailureText(row, catalogueName = state.catalogueName)
             Text(text, style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold), color = Ember.colors.error)
             val storeUrl = com.retro99.catalogue.ui.add.catalogueConnectorStoreUrl()
             val uri = androidx.compose.ui.platform.LocalUriHandler.current
@@ -349,7 +341,7 @@ internal fun failureButtons(row: com.retro99.catalogue.domain.CatalogueAcquisiti
     val main = when {
         row.state == AcquisitionState.Interrupted -> FailureButton.StartAgain
         reason == AcquisitionFailureReason.SignIn -> FailureButton.SignIn
-        reason in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected) -> FailureButton.Dismiss
+        reason?.isDismissible == true -> FailureButton.Dismiss
         else -> FailureButton.Retry
     }
     return if (reason == AcquisitionFailureReason.Connection && downloadBlocked && storeUrl != null) listOf(FailureButton.GetConnector, main) else listOf(main)

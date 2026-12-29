@@ -114,6 +114,52 @@ class GapTapRuleTest {
         assertEquals("\"\"", runInNode(program))
     }
 
+    @Test
+    fun `a double tap on blank space of a media overlay page names no element`() {
+        // 2026-12-10 user report book: overlay sentences are spans with ids like mo-6-216-3, no Parrot spans. A double tap
+        // under the last line landed on <section id="chapter009">; the id walk reported it and narration restarted the chapter.
+        val program = """
+            globalThis.window = {};
+            let handler = null, tapped = null;
+            const section = { id: 'chapter009', parentElement: null, closest: () => null, querySelector: (sel) => (sel.includes('p') ? {} : null) };
+            globalThis.document = {
+                addEventListener(type, h) { handler = h; },
+                querySelector: () => null,
+                getElementById: () => null,
+                body: {},
+            };
+            globalThis.SentenceTap = { onTap(id) { tapped = id; } };
+            ${DoubleTapDetector.getTapDetectionScript()};
+            handler({ target: section, clientX: 540, clientY: 1880 });
+            console.log(JSON.stringify(tapped));
+        """.trimIndent()
+        assertEquals("\"\"", runInNode(program))
+    }
+
+    @Test
+    fun `a tap between the lines of a media overlay book with its own ids goes to the nearest sentence`() {
+        // Overlay sentence spans named by the book (mo-7-4-2), not "-sentence": the gap rule takes the block's id'd leaves.
+        val program = """
+            globalThis.window = {};
+            let handler = null, tapped = null;
+            const sentence = { id: 'mo-7-4-2', querySelector: () => null, getClientRects: () => [{ left: 10, top: 0, right: 210, bottom: 20, height: 20 }] };
+            const block = {
+                textContent: 'Some text',
+                getBoundingClientRect: () => ({ left: 10, top: 0, right: 210, bottom: 100 }),
+                querySelector: () => null,
+                querySelectorAll: (sel) => (sel === '[id]' ? [sentence] : []),
+            };
+            const target = { id: '', parentElement: null, closest: (sel) => sel === '.parrot-sentence' || sel.startsWith('a,') ? null : block };
+            globalThis.document = { addEventListener(type, h) { handler = h; }, querySelector: () => null, getElementById: (id) => (id === sentence.id ? sentence : null), body: {} };
+            globalThis.getComputedStyle = () => ({ lineHeight: '20px' });
+            globalThis.SentenceTap = { onTap(id) { tapped = id; } };
+            ${DoubleTapDetector.getTapDetectionScript()};
+            handler({ target: target, clientX: 50, clientY: 24 });
+            console.log(tapped);
+        """.trimIndent()
+        assertEquals("mo-7-4-2", runInNode(program))
+    }
+
     private fun gap(fields: String): String {
         val program = """
             globalThis.window = {};

@@ -192,9 +192,8 @@ internal class TtsChapterPreparationCore(
                 return TtsChapterPreparationRequest.ALREADY_PREPARING
             }
             runId = Any()
-            val required = requiredBytes(input.texts.size)
-            val usable = usableBytes()
-            if (usable < required) {
+            val shortfall = storageShortfall(input.texts.size)
+            if (shortfall > 0) {
                 // The design's copy says "Free up about <size>", so the shortfall the
                 // preflight just worked out is kept instead of thrown away.
                 mutableState.value = TtsChapterPreparationState.Failed(
@@ -202,7 +201,7 @@ internal class TtsChapterPreparationCore(
                     bookId = input.id.bookId,
                     reason = TtsChapterPreparationFailure.NOT_ENOUGH_SPACE,
                     done = 0,
-                    shortfallBytes = required - usable,
+                    shortfallBytes = shortfall,
                 )
                 return TtsChapterPreparationRequest.NOT_ENOUGH_SPACE
             }
@@ -555,8 +554,8 @@ internal class TtsChapterPreparationCore(
     }
 
     /** Enough room for the chapter's compressed audio and the manifest, with headroom. */
-    private fun requiredBytes(sentenceCount: Int): Long =
-        FREE_SPACE_HEADROOM_BYTES + sentenceCount * ESTIMATED_SENTENCE_BYTES
+    internal fun storageShortfall(sentenceCount: Int): Long =
+        (FREE_SPACE_HEADROOM_BYTES + sentenceCount * ESTIMATED_SENTENCE_BYTES - usableBytes()).coerceAtLeast(0L)
 
     private companion object {
         const val TAG = "TtsChapterPreparation"

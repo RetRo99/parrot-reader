@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.filter
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import com.retro99.saved.ui.library.DownloadPrompt
 import com.retro99.saved.ui.library.NotesHighlightsContent
@@ -41,6 +44,8 @@ import com.retro99.saved.domain.model.SavedBookRef
 import com.retro99.saved.domain.model.SavedItem
 import com.retro99.saved.domain.model.SavedItemType
 import com.retro99.saved.domain.model.SavedLocation
+import com.retro99.saved.domain.model.SavedWord
+import com.retro99.saved.domain.model.TextAnchor
 import com.retro99.saved.ui.dictionary.DictionaryPill
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +93,67 @@ class SavedAccessibilityTest {
         // The state comes from `selected`; the label must not say "selected" a second time.
         radios.filter(isSelected())[0].assertContentDescriptionEquals("Rose")
     }
+
+    @Test
+    fun savedRowUsesStoryProgressForVisualAndAccessibilityText() {
+        show {
+            SavedItemRow(item = bookmark, isEditing = false, onClick = {}, onLongClick = {}, onDelete = {},
+                length = com.retro99.books.domain.BookLength(words = 1000, backMatterWords = 100))
+        }
+        rule.onAllNodes(hasContentDescription("27 percent", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    fun savedBookmarkRowUsesReadiumPositionForVisualAndAccessibilityText() {
+        val item = bookmark.copy(location = bookmark.location.copy(href = "ch3.xhtml", progression = 0.13525059914556634, totalProgression = 0.18887051802081725))
+        val entries = listOf("before.xhtml" to 15L * 1024, "ch3.xhtml" to 5L * 1024, "after.xhtml" to 63L * 1024)
+        show {
+            SavedItemRow(item = item, isEditing = false, onClick = {}, onLongClick = {}, onDelete = {},
+                length = com.retro99.books.domain.BookLength(words = 29568, backMatterWords = 2907), entries = entries)
+        }
+        rule.onAllNodes(hasContentDescription("21 percent", substring = true)).assertCountEquals(1)
+        rule.onNodeWithText("21%", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun savedWordRowShowsVerifiedPageInTextAndAccessibility() {
+        val word = savedWord()
+        savedPagePercentages.readerOpened()
+        savedPagePercentages.invalidate()
+        show {
+            val window = LocalWindowInfo.current.containerSize
+            SideEffect {
+                savedPagePercentages.window(window.width, window.height)
+                savedPagePercentages.settled(savedPagePercentages.generation)
+                savedPagePercentages.record(word.id, word.pageMeasurementKey(), 16.0 / 83, savedPagePercentages.generation)
+            }
+            SavedItemRow(item = word, isEditing = false, onClick = {}, onLongClick = {}, onDelete = {},
+                length = com.retro99.books.domain.BookLength(words = 29568, backMatterWords = 2907))
+        }
+        rule.onAllNodes(hasContentDescription("page in the current layout, 21 percent", substring = true)).assertCountEquals(1)
+        rule.onNodeWithText("21%", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun savedWordRowOmitsAnUnverifiedPageInTextAndAccessibility() {
+        val word = savedWord()
+        savedPagePercentages.readerOpened()
+        savedPagePercentages.invalidate()
+        show {
+            SavedItemRow(item = word, isEditing = false, onClick = {}, onLongClick = {}, onDelete = {},
+                length = com.retro99.books.domain.BookLength(words = 29568, backMatterWords = 2907))
+        }
+        rule.onAllNodes(hasContentDescription("page percentage unavailable in the current layout", substring = true)).assertCountEquals(1)
+        rule.onAllNodes(hasText("%", substring = true), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    private fun savedWord() = bookmark.copy(
+        id = "word1",
+        type = SavedItemType.Word,
+        anchor = TextAnchor(before = "in a", quote = "melancholy", after = "tone"),
+        word = SavedWord(selected = "melancholy", headword = "melancholy", language = "en", gloss = "sad", partOfSpeech = "adjective"),
+        location = bookmark.location.copy(href = "ch3.xhtml", progression = 0.2591434823382307, totalProgression = 0.1963339447191705),
+    )
 
     @Test
     fun savedRowNamesItsLongPress() {

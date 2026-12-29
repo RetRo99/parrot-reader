@@ -13,6 +13,7 @@ import com.retro99.base.ui.BaseViewModel
 import com.retro99.cloudaccount.domain.CloudAccountException
 import com.retro99.cloudaccount.domain.CloudPasswordResetRepository
 import com.retro99.cloudaccount.domain.CloudPendingChangesRepository
+import com.retro99.cloudaccount.domain.InterruptedGoogleSignInNotice
 import com.retro99.cloudaccount.domain.usecase.GetCloudStorageUsageUseCase
 import com.retro99.cloudaccount.domain.model.CloudAccount
 import com.retro99.cloudaccount.domain.model.CloudAuthState
@@ -92,6 +93,17 @@ class CloudAccountViewModel(
         observeAuthState()
         observeSyncStatus()
         restoreSession()
+        observeInterruptedGoogleSignIn()
+    }
+
+    // QA-BUG-3902: a Google code exchanged after a restart failed; tell the user as an in-process failure does.
+    private fun observeInterruptedGoogleSignIn() {
+        viewModelScope.launch {
+            InterruptedGoogleSignInNotice.failures.collect {
+                InterruptedGoogleSignInNotice.consume()
+                showError(CloudAccountError.Generic)
+            }
+        }
     }
 
     override fun onIntent(intent: CloudAccountIntent) {

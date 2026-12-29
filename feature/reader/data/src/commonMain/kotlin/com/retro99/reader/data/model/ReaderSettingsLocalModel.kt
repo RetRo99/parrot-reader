@@ -171,13 +171,8 @@ fun ReaderSettingsLocalModel.toDomain(): ReaderSettingsDomainModel {
         ttsPitch = ttsPitch,
         ttsEnabled = ttsEnabled,
         saveAudioWhileListening = saveAudioWhileListening,
-        // A stored "off" without a choice is a phase C default (old builds wrote every key), so it does
-        // not count; a stored "on" does.
-        prepareUpcomingWhileCharging = if (prepareUpcomingWhileChargingChosen) {
-            prepareUpcomingWhileCharging
-        } else {
-            prepareUpcomingWhileCharging || deviceVoiceListenedHere
-        },
+        // Old builds turned this on automatically. Only an explicit choice survives the upgrade.
+        prepareUpcomingWhileCharging = prepareUpcomingWhileChargingChosen && prepareUpcomingWhileCharging,
         prepareUpcomingWhileChargingChosen = prepareUpcomingWhileChargingChosen,
         deviceVoiceListenedHere = deviceVoiceListenedHere,
         hasListenedWithDeviceVoice = hasListenedWithDeviceVoice,
@@ -326,7 +321,7 @@ fun ReaderSettingsLocalModel.keepingOneWayFlags(stored: ReaderSettingsLocalModel
         prepareUpcomingWhileCharging = when {
             prepareUpcomingWhileChargingChosen -> prepareUpcomingWhileCharging
             stored.prepareUpcomingWhileChargingChosen -> stored.prepareUpcomingWhileCharging
-            else -> prepareUpcomingWhileCharging || stored.prepareUpcomingWhileCharging
+            else -> false
         },
         prepareUpcomingWhileChargingChosen = prepareUpcomingWhileChargingChosen || stored.prepareUpcomingWhileChargingChosen,
         deviceVoiceListenedHere = deviceVoiceListenedHere || stored.deviceVoiceListenedHere,

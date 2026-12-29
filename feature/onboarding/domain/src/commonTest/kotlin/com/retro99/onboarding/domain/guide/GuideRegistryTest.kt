@@ -54,7 +54,7 @@ class GuideRegistryTest {
         assertEquals(listOf("controls") to listOf("toc"), row("rd-toc"))
         assertEquals(listOf("controls") to listOf("look"), row("rd-look"))
         assertEquals(listOf("page") to listOf("highlight"), row("rd-highlight"))
-        assertEquals(listOf("controls") to listOf("listen", "play"), row("rd-listen"))
+        assertEquals(listOf("controls", "reader:playback-ready") to listOf("listen", "play"), row("rd-listen"))
         assertEquals(listOf("enter:player") to listOf("play"), row("pl-play"))
         assertEquals(listOf("sentence") to listOf("jump"), row("pl-follow"))
         assertEquals(listOf("pause") to listOf("back"), row("pl-back"))
@@ -97,10 +97,10 @@ class GuideRegistryTest {
     }
 
     @Test
-    fun readerListenTipFromTheThirdControlsShowWithAReadyVoice() {
-        assertFalse(tip("rd-listen").condition(TipContext(n = mapOf("controls" to 3), voiceReady = false)))
-        assertFalse(tip("rd-listen").condition(TipContext(n = mapOf("controls" to 2), voiceReady = true)))
-        assertTrue(tip("rd-listen").condition(TipContext(n = mapOf("controls" to 3), voiceReady = true)))
+    fun readerListenTipRequiresThreeGenuineRevealsAndReaderPlayback() {
+        assertFalse(tip("rd-listen").condition(TipContext(n = mapOf("controls:toggled" to 3), voiceReady = true)))
+        assertFalse(tip("rd-listen").condition(TipContext(n = mapOf("controls" to 3, "controls:toggled" to 2), readerPlaybackReady = true)))
+        assertTrue(tip("rd-listen").condition(TipContext(n = mapOf("controls:toggled" to 3), readerPlaybackReady = true)))
     }
 
     @Test

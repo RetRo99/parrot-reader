@@ -23,6 +23,8 @@ class ReplayWindowsGuardTest {
             (1 to "Readwise connect dialog from the reader's export sheet; masks its own root (SavedWindowsReplayMaskTest)"),
         "feature/reader/ui/src/commonMain/kotlin/com/retro99/reader/ui/reader/ChapterAudioExportDialog.kt" to
             (1 to "chapter audio export dialog, opened only from the reader; masks its whole root (ChapterAudioExportReplayMaskTest)"),
+        "feature/reader/ui/src/commonMain/kotlin/com/retro99/reader/ui/reader/ScrubberBubble.kt" to
+            (1 to "the drag bubble above the held slider thumb; ScrubBubble masks itself with noSessionReplay"),
         "feature/books/ui/src/commonMain/kotlin/com/retro99/books/ui/components/BookSortMenu.kt" to
             (1 to "the library's sort menu; the reader never opens it"),
         "feature/books/ui/src/commonMain/kotlin/com/retro99/books/ui/list/BulkActions.kt" to

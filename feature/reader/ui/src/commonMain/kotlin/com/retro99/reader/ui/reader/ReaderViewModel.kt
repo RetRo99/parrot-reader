@@ -1,6 +1,7 @@
 package com.retro99.reader.ui.reader
 
 import co.touchlab.kermit.Logger
+import com.retro99.reader.domain.model.isSameReadingPlaceAs
 import com.retro99.books.domain.model.BookKind
 import com.retro99.books.domain.usecase.ObserveLinkedCopiesUseCase
 import com.retro99.books.domain.model.ReaderCapabilities
@@ -91,9 +92,7 @@ import com.retro99.reader.domain.model.CurrentlyReadingDomainModel
 import com.retro99.reader.domain.model.ReadingProgressResult
 import com.retro99.reader.domain.model.PositionDomainModel
 import com.retro99.reader.domain.model.ReaderInitializationData
-import com.retro99.reader.domain.model.ReadAloudSettingsRequest
 import com.retro99.reader.domain.model.ReaderSettingsDomainModel
-import com.retro99.reader.domain.model.dismissingPrepareAutoOnNotice
 import com.retro99.reader.domain.recap.RecapChapter
 import com.retro99.reader.domain.recap.RecapLanguages
 import com.retro99.reader.domain.recap.RecapPosition
@@ -163,6 +162,8 @@ import com.retro99.reader.ui.navigator.narrationChapterStartFragment
 import com.retro99.reader.ui.publication.goToTocEntry
 import com.retro99.reader.ui.publication.PublicationState
 import com.retro99.reader.ui.service.EpubPublicationService
+import com.retro99.reader.ui.navigator.ChapterPreparationOffer
+import com.retro99.reader.ui.tts.TtsChapterPreparationRequest
 import com.retro99.reader.ui.tts.CastController
 import com.retro99.reader.ui.tts.TtsAudioGenerator
 import com.retro99.reader.ui.tts.TtsCacheDirectory
@@ -218,6 +219,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -514,6 +516,20 @@ class ReaderViewModel(
         readerScope.get<ReaderSyncCoordinator>().also {
             readerScopeLease.addCloseable(bookUuid, it)
             it.pauseAtChapterEnd = ::takeSleepAtChapterEnd
+            it.narrationSentence = ::narrationSentenceFor
+            it.onNarrationDoubleTap = ::enterListening
+        }
+    }
+
+    /** The overlay sentence recorded narration starts at for [fragmentId] of the page shown ([NarrationSentence]). */
+    private suspend fun narrationSentenceFor(fragmentId: String, chapterHref: String?): String {
+        val href = chapterHref ?: viewState.value.currentPosition?.href ?: return fragmentId
+        val clipIds = readingNarrationTiming()?.resource(href)?.clips?.mapNotNull { it.fragmentId }?.toSet()
+            ?: return fragmentId
+        if (fragmentId in clipIds) return fragmentId
+        val enclosing = NarrationSentence.parseIds(bookController.runPageScript(NarrationSentence.enclosingIdsScript(fragmentId)))
+        return NarrationSentence.pick(fragmentId, enclosing, clipIds).also { picked ->
+            Logger.d(tag = "NarrationSentence") { "requested=$fragmentId picked=$picked href=$href enclosing=${enclosing.take(3)}" }
         }
     }
 
@@ -571,6 +587,7 @@ class ReaderViewModel(
 
     /** Job for preparing sentence elements and enabling double-tap TTS playback. */
     private var ttsSentencePlaybackJob: Job? = null
+    private var offeredChapterPreparationJob: Job? = null
     // Lazy: the global Koin is not there when a reader is built outside the app (wiring tests); nothing runs before the first export.
     private val chapterAudioExportJobs by lazy {
         ChapterAudioExportJobs(viewModelScope, getKoin().getOrNull<ChapterExportKeepAlive>(), onCancelRequested = ::closeChapterAudioExport)
@@ -804,6 +821,7 @@ class ReaderViewModel(
             }
             is ReaderIntent.GoToSearchResult -> navigateKeepingAudio(searchResult = intent.result) { goToSearchResult(intent.result) }
             is ReaderIntent.SeekToChapterProgress -> seekToChapterProgress(intent.progression)
+            is ReaderIntent.SeekInNarrationChapter -> seekInNarrationChapter(intent.chapterMs)
             is ReaderIntent.DismissOrigin -> updateState { it.withoutOrigin(intent.search) }
             ReaderIntent.ReturnToJumpOrigin -> viewState.value.jumpOrigin?.let { origin ->
                 pillReturned(origin)
@@ -833,6 +851,10 @@ class ReaderViewModel(
             ReaderIntent.StopListening -> stopListening()
             ReaderIntent.BackToVoice -> goBackToListeningVoice()
             ReaderIntent.ViewportResized -> if (isTtsControllerCreated) ttsController.onViewportResized()
+            ReaderIntent.SavedPageViewportChanged -> if (!hasRequestedClose) {
+                com.retro99.saved.ui.savedPagePercentages.viewportChanged()
+                savedItems.onLayoutChanged()
+            }
             is ReaderIntent.UpdateSettings -> updateSettings(intent.settings)
             ReaderIntent.ToggleSettings -> toggleSettings()
             ReaderIntent.Close -> close()
@@ -889,7 +911,8 @@ class ReaderViewModel(
                 val refreshedVoices = ttsController.availableVoices()
                 updateState { state -> state.copy(ttsVoices = refreshedVoices) }
             }
-            is ReaderIntent.DismissPrepareAutoOnNotice -> dismissPrepareAutoOnNotice(intent.openSettings)
+            is ReaderIntent.AnswerChapterPreparationOffer -> answerChapterPreparationOffer(intent)
+            is ReaderIntent.RetryOfferedChapterPreparation -> retryOfferedChapterPreparation(intent.offer)
             ReaderIntent.CancelTtsVoicePreparation -> cancelTtsVoicePreparation()
             ReaderIntent.ConfirmMobileDataDownload -> confirmMobileDataDownload()
             ReaderIntent.DeclineMobileDataDownload -> declineMobileDataDownload()
@@ -1059,6 +1082,7 @@ class ReaderViewModel(
     private fun observeSettingsChanges() {
         getReaderSettingsUseCase()
             .onEach { settings ->
+                com.retro99.saved.ui.savedPagePercentages.settings(settings)
                 val uiSettings = settings.toUiModel()
                 val previousTtsEnabled = viewState.value.publicationState?.settings?.ttsEnabled
                 bookController.setSettings(uiSettings)
@@ -1165,6 +1189,9 @@ class ReaderViewModel(
                 }
                 val returnPlace = currentState.journeyReturn
                 if (returnPlace != null) {
+                    if (returningReadingPlace != null) Logger.d(tag = "ScrubReturn") {
+                        "locator ${positionUiModel.href}@${positionUiModel.progression} total=${positionUiModel.totalProgression} moved=$moved matches=${returnPlace.matches(positionUiModel)}"
+                    }
                     if (returnPlace.matches(positionUiModel)) {
                         if (returningReadingPlace == returnPlace) finishReadingReturn(returnPlace)
                         else if (moved) clearReadingReturn()
@@ -1189,8 +1216,15 @@ class ReaderViewModel(
                         updateState { it.copy(bookSearchReadingOrder = it.bookSearchReadingOrder.ifEmpty { readingOrder }) }
                     }
                     if (currentState.hasTextLayer) viewModelScope.launch {
-                        val starts = bookController.chapterStartProgressions().filter { it > 0.0 && it < 1.0 }
-                        updateState { it.copy(journeyChapterProgressions = starts) }
+                        val starts = bookController.chapterStartProgressions()
+                        val order = viewState.value.bookSearchReadingOrder.ifEmpty { bookController.searchReadingOrder() }
+                        updateState {
+                            it.copy(
+                                chapterStartProgressions = starts,
+                                journeyChapterProgressions = starts.filter { value -> value > 0.0 && value < 1.0 },
+                                journeyPartProgressions = topLevelTickProgressions(it.tableOfContents, order, starts),
+                            )
+                        }
                     }
                     openTracker.complete(ProductOutcome.Succeeded)
                     refreshProductUsage()
@@ -1309,6 +1343,10 @@ class ReaderViewModel(
             .onEach { audioLocator ->
                 val audioHref = audioLocator?.locator?.href ?: return@onEach
                 audioTimeHref = audioHref
+                if (audioHref != narrationSpanHref) {
+                    narrationSpanHref = audioHref
+                    viewModelScope.launch { updateNarrationChapterSpan(audioHref) }
+                }
                 val currentHref = viewState.value.currentPosition?.href
                 if (!viewState.value.hasTextLayer && audioHref != currentHref) {
                     updatePublicationState { pubState ->
@@ -1562,6 +1600,9 @@ class ReaderViewModel(
         val isPdf = data.localEbookPath.endsWith(".pdf", ignoreCase = true)
         chapterHrefs = { pages.await()?.readingOrder.orEmpty().ifEmpty { if (isPdf) listOf(PdfPosition.HREF) else emptyList() } }
         val position = storedPosition.withResolvedChapter(chapterHrefs)
+        Logger.d(tag = "ParrotReaderPosition") {
+            "stored place at open: href=${position?.href} chapterIndex=${position?.chapterIndex} progression=${position?.progression} total=${position?.totalProgression}"
+        }
         openedPlace = data.progressResult.placeOnOpen()
         openedPlaceAt = kotlin.time.TimeSource.Monotonic.markNow()
         restoredPositionSaveGuard.restored(position)
@@ -1977,6 +2018,18 @@ class ReaderViewModel(
     private fun initTts(keepNarrationActive: Boolean = false) {
         observeTtsPlaybackOperations()
         viewModelScope.launch {
+            viewState.map { state ->
+                state.listenSource == ListenSource.DEVICE_VOICE && state.isTtsReadAloud &&
+                    state.selectedTtsVoiceId == null && !state.playbackReadyForGuide
+            }.distinctUntilChanged().collectLatest { probeDefaultVoice ->
+                if (!probeDefaultVoice) return@collectLatest
+                // A downloaded pack can finish voice discovery before Android has initialized its built-in voice.
+                val ready = ttsController.prepareVoice(null) {}
+                com.retro99.reader.ui.tts.TtsTrace.log("guide.defaultVoice", "ready" to ready)
+                updateState { it.copy(defaultVoiceReadyForGuide = ready) }
+            }
+        }
+        viewModelScope.launch {
             try {
                 ttsSetup().run(keepNarrationActive)
             } finally {
@@ -2029,6 +2082,7 @@ class ReaderViewModel(
                         voicesLoaded = state.ttsVoices.isNotEmpty(),
                         readAloudEnabled = state.currentSettings?.ttsEnabled == true,
                         isPlaying = state.isReadingOn,
+                        voiceNeedsSetup = deviceVoiceNeedsSetup(state),
                     )
                 }
             },
@@ -2495,14 +2549,6 @@ class ReaderViewModel(
         updateState { state -> state.openingListenPanel(state.listenPanel.voice()) }
     }
 
-    private fun dismissPrepareAutoOnNotice(openSettings: Boolean) {
-        viewModelScope.launch { saveReaderSettingsUpdate { settings -> settings.dismissingPrepareAutoOnNotice() } }
-        if (openSettings) {
-            ReadAloudSettingsRequest.pending = true
-            onSettingsClick()
-        }
-    }
-
     private fun closeVoiceSettings() {
         stopTtsPreview()
         updateState { state -> state.copy(listenPanel = state.listenPanel.back()) }
@@ -2758,6 +2804,16 @@ class ReaderViewModel(
             .flatMapLatest { href -> ttsController.preparedChapterAudio(href) }
             .onEach { audio -> updateState { state -> state.copy(preparedChapterAudio = audio) } }
             .launchIn(viewModelScope)
+        // QA-BUG-3046: the Listening panel's state and the page, one line per change, so a sheet that stays open can be traced.
+        // Debug builds only: a release build starts neither collector.
+        if (com.retro99.reader.ui.tts.TtsTrace.enabled) {
+            viewState.map { state -> state.listenPanel }.distinctUntilChanged()
+                .onEach { panel -> com.retro99.reader.ui.tts.TtsTrace.log("ui.sheet.state", "panel" to panel) }
+                .launchIn(viewModelScope)
+            bookController.currentLocator.map { locator -> locator.href }.distinctUntilChanged()
+                .onEach { href -> com.retro99.reader.ui.tts.TtsTrace.log("ui.page.chapter", "href" to href) }
+                .launchIn(viewModelScope)
+        }
         // Counted while the Listening sheet is open, and again for each chapter the reader
         // moves to; a closed sheet reads nothing.
         combine(
@@ -2802,6 +2858,29 @@ class ReaderViewModel(
             .distinctUntilChanged()
             .onEach { behind -> updateState { state -> state.copy(isLiveFallingBehind = behind) } }
             .launchIn(viewModelScope)
+        viewState
+            .map { state -> state.isListenSheetVisible && state.listenSource == ListenSource.DEVICE_VOICE }
+            .distinctUntilChanged()
+            .flatMapLatest { visible ->
+                if (visible) ttsController.chapterPreparationOffer else flowOf(null)
+            }
+            .onEach { offer -> updateState { state -> state.copy(chapterPreparationOffer = offer) } }
+            .launchIn(viewModelScope)
+        ttsController.preparationOfferChapter
+            .onEach { revision ->
+                updateState { state ->
+                    state.copy(
+                        chapterPreparationFeedback = state.chapterPreparationFeedback
+                            ?.takeIf { it.offer.chapterRevision == revision },
+                        offeredPreparationRequest = state.offeredPreparationRequest
+                            ?.takeIf { it.chapterRevision == revision },
+                    )
+                }
+            }
+            .launchIn(viewModelScope)
+        ttsController.queuedChapterBlockedByStorage
+            .onEach { block -> updateState { state -> state.copy(queuedChapterBlockedByStorage = block) } }
+            .launchIn(viewModelScope)
         ttsController.areNotificationsAllowed
             .onEach { allowed -> updateState { state -> state.copy(areNotificationsAllowed = allowed) } }
             .launchIn(viewModelScope)
@@ -2843,15 +2922,51 @@ class ReaderViewModel(
             .launchIn(viewModelScope)
     }
 
+    private fun answerChapterPreparationOffer(intent: ReaderIntent.AnswerChapterPreparationOffer) {
+        val state = viewState.value
+        if (state.visibleChapterPreparationOffer != intent.offer || !ttsController.answerChapterPreparationOffer(intent.offer)) return
+        updateState { it.copy(chapterPreparationOffer = null) }
+        if (intent.prepare) prepareOfferedChapter(intent.offer)
+    }
+
+    private fun retryOfferedChapterPreparation(offer: ChapterPreparationOffer) {
+        val state = viewState.value
+        val feedback = state.visibleChapterPreparationFeedback ?: return
+        if (feedback.offer != offer || !feedback.canRetry(state.chapterAudioQueue.size) ||
+            !ttsController.isChapterPreparationOfferCurrent(offer) || offeredChapterPreparationJob?.isActive == true
+        ) return
+        val storageBlockedJobId = state.queuedChapterBlockedByStorage
+            ?.takeIf { it.chapterHref == offer.nextHref }
+            ?.jobId
+        updateState { it.copy(chapterPreparationFeedback = null) }
+        prepareOfferedChapter(offer, storageBlockedJobId)
+    }
+
+    private fun prepareOfferedChapter(offer: ChapterPreparationOffer, storageBlockedJobId: String? = null) {
+        offeredChapterPreparationJob?.cancel()
+        offeredChapterPreparationJob = viewModelScope.launch {
+            val result = ttsController.prepareOfferedChapter(offer, preparationTitle(offer.nextHref), storageBlockedJobId)
+                ?: return@launch
+            if (!ttsController.isChapterPreparationOfferCurrent(offer)) return@launch
+            updateState { state ->
+                state.copy(
+                    chapterPreparationFeedback = result.offerFeedback(offer),
+                    offeredPreparationRequest = if (result == TtsChapterPreparationRequest.QUEUED ||
+                        result == TtsChapterPreparationRequest.ALREADY_QUEUED
+                    ) offer else state.offeredPreparationRequest,
+                )
+            }
+        }
+    }
+
+    private fun preparationTitle(chapterHref: String): String? = viewState.value.tableOfContents
+        .firstOrNull { item -> normaliseTocHref(item.href) == normaliseTocHref(chapterHref) }
+        ?.title
+
     private fun prepareChapter() {
         viewModelScope.launch {
             val chapterHref = bookController.currentLocator.first().href
-            // The title is for the notification's private version; the reader knows it and
-            // the controller does not.
-            val chapterTitle = viewState.value.tableOfContents
-                .firstOrNull { item -> normaliseTocHref(item.href) == normaliseTocHref(chapterHref) }
-                ?.title
-            val request = ttsController.prepareChapter(chapterHref, chapterTitle)
+            val request = ttsController.prepareChapter(chapterHref, preparationTitle(chapterHref))
             when (preparedChapterPressOutcome(request)) {
                 PreparedChapterPressOutcome.OPEN_VOICES -> openVoiceSettings()
                 PreparedChapterPressOutcome.SHOW_FAILURE ->
@@ -3206,7 +3321,7 @@ class ReaderViewModel(
                 val position = state.currentPosition ?: return@onEach
                 val audioTimestamp = narrationSaveTime(position.href, audioTimeHref, state.currentAudioPositionMs)
                 val current = createPositionDomainModel(position, audioTimestamp)
-                // A place from KOReader sync that was too slow for the open's wait: newer and further on, and nothing read
+                // A place from any server that was too slow for the open's wait: newer and further on, and nothing read
                 // here since the book opened, so the open reader goes there, as the open itself would have.
                 if (readerArrivalMovesOpenReader(state, openedPlace, arrived, openActivity())) {
                     val restored = arrived.toUiModel()
@@ -3252,7 +3367,10 @@ class ReaderViewModel(
                 observeArrivedPositionUseCase.withCurrentGeneration(conflict)
                     ?: conflict
             } else conflict
-            val selected = if (useLocal) conflict.localPosition else conflict.remotePosition
+            // "The server's" is the server's place now, not the cached one the dialog showed (it may have moved since).
+            val live = if (useLocal) null else getReadingProgressWithConflictUseCase.liveRemote(serverId, bookUuid)
+                ?.takeIf { !it.isSameReadingPlaceAs(conflict.remotePosition) }
+            val selected = if (useLocal) conflict.localPosition else live ?: conflict.remotePosition
             analytics.trackUsageOperation(
                 UsageOperation.Conflict,
                 if (useLocal) UsageAction.Local else UsageAction.Remote,
@@ -3262,7 +3380,7 @@ class ReaderViewModel(
                 } else ProductOutcome.Failed },
             ) {
                 if (useLocal) resolvePositionConflictUseCase.useLocal(conflict)
-                else resolvePositionConflictUseCase.useRemote(conflict)
+                else resolvePositionConflictUseCase.useRemote(conflict, live)
             }.onSuccess {
                 if (hasRequestedClose) return@onSuccess
                 if (useLocal) viewModelScope.launch {
@@ -3435,6 +3553,7 @@ class ReaderViewModel(
         if (hiddenListen && !restoredPositionSaveGuard.movedOnSinceLastWrite(position)) return
         if (!restoredPositionSaveGuard.shouldSave(position, audioTimestamp)) return
         restoredPositionSaveGuard.wrote(position)
+        Logger.d(tag = "ParrotReaderPosition") { "save: page report ${position.href} ${position.progression} total=${position.totalProgression}" }
         positionSaveCoordinator.submit(positionWrite(createPositionDomainModel(position, audioTimestamp)))
     }
 
@@ -3636,6 +3755,8 @@ class ReaderViewModel(
     private fun createPositionSaveCorrelationId(): String = Uuid.random().toString()
 
     private fun updateSettings(settings: ReaderSettingsUiModel) {
+        val oldSettings = viewState.value.publicationState?.settings
+        if (oldSettings != null && settings.reflowsFrom(oldSettings)) com.retro99.saved.ui.savedPagePercentages.reflow()
         updatePublicationState { publicationState ->
             publicationState.copy(
                 settings = settings.copy(
@@ -4095,6 +4216,7 @@ class ReaderViewModel(
     private fun setJumpOrigin(origin: PositionUiModel?, landing: ((PositionUiModel) -> Boolean)?) {
         jumpGeneration++
         jumpLanding = landing
+        Logger.d(tag = "SavedJump") { "setJumpOrigin ${origin?.href} generation=$jumpGeneration" }
         updateState { it.copy(jumpOrigin = origin) }
     }
 
@@ -4110,6 +4232,7 @@ class ReaderViewModel(
         jumpFade = jumpFade.next(state.jumpOrigin, jumpGeneration, now, chapterPage, chapterPages, jumpLanding?.invoke(now) ?: true)
         searchFade = searchFade.next(state.searchOrigin, searchGeneration, now, chapterPage, chapterPages, searchLanding?.invoke(now) ?: true)
         if (jumpFade.cleared || searchFade.cleared) {
+            Logger.d(tag = "SavedJump") { "origin fade cleared jump=${jumpFade.cleared} search=${searchFade.cleared}" }
             updateState {
                 it.copy(
                     jumpOrigin = if (jumpFade.cleared) null else it.jumpOrigin,
@@ -4128,11 +4251,13 @@ class ReaderViewModel(
     private var returningReadingPlace: ReaderReturnPlace? = null
 
     private fun clearReadingReturn() {
+        Logger.d(tag = "ScrubReturn") { "chip cleared returning=${returningReadingPlace != null}" }
         returningReadingPlace = null
         updateState { it.copy(journeyReturn = null, returnedReadingPlace = null) }
     }
 
     private fun finishReadingReturn(destination: ReaderReturnPlace) {
+        Logger.d(tag = "ScrubReturn") { "finish at ${destination.position.totalProgression}" }
         clearReadingReturn()
         updateState { it.copy(returnedReadingPlace = destination) }
         pillReturned(destination.position)
@@ -4146,6 +4271,9 @@ class ReaderViewModel(
             finishReadingReturn(destination)
             return
         }
+        Logger.d(tag = "ScrubReturn") {
+            "return tapped target=${destination.position.href}@${destination.position.progression} total=${destination.position.totalProgression} selector=${destination.position.cssSelector} anchor=${destination.position.textAnchor} now=${state.currentPosition?.totalProgression}"
+        }
         returningReadingPlace = destination
         navigateKeepingAudio(chapterHref = destination.position.href) {
             closeBookSearch()
@@ -4158,7 +4286,8 @@ class ReaderViewModel(
             // A text locator can land one page off after reflow. Reuse the reader's bounded page correction.
             withTimeoutOrNull(3_000L) {
                 bookController.currentLocator.first { normaliseTocHref(it.href) == resource }
-            } ?: return@launch
+            } ?: run { Logger.d(tag = "ScrubReturn") { "no locator for the target chapter within 3s" }; return@launch }
+            Logger.d(tag = "ScrubReturn") { "landed in chapter now=${viewState.value.currentPosition?.totalProgression}" }
             delay(350L)
             fun stillReturning(): Boolean =
                 returningReadingPlace === destination && viewState.value.currentPosition?.href?.let(::normaliseTocHref) == resource
@@ -4169,8 +4298,16 @@ class ReaderViewModel(
                 paginated = { viewState.value.currentSettings?.scrollMode != true },
                 edge = { SavedPageScript.parseRelation(bookController.runPageScript(PAGE_EDGE_SCRIPT)) },
                 move = { forward -> if (forward) bookController.goToNextPage() else bookController.goToPreviousPage() },
+                lost = {
+                    Logger.d(tag = "ScrubReturn") { "text search landed far off; going by position ${destination.position.cssSelector}@${destination.position.progression}" }
+                    bookController.goToPosition(destination.position)
+                    delay(350L)
+                },
             )
-            if (stillReturning() && SavedPageScript.parseRelation(bookController.runPageScript(relation)) == "on" && stillReturning()) {
+            val held = stillReturning()
+            val on = if (held) SavedPageScript.parseRelation(bookController.runPageScript(relation)) else null
+            Logger.d(tag = "ScrubReturn") { "after nudge held=$held relation=$on now=${viewState.value.currentPosition?.totalProgression}" }
+            if (held && on == "on" && stillReturning()) {
                 finishReadingReturn(destination)
             }
         }
@@ -4203,6 +4340,7 @@ class ReaderViewModel(
 
     private fun pageTurned() {
         pendingLinkReadingPlace = null
+        if (returningReadingPlace != null) Logger.d(tag = "ScrubReturn") { "pageTurned ends the return" }
         returningReadingPlace = null
         readingControlsLearned()
         val state = viewState.value
@@ -4243,10 +4381,18 @@ class ReaderViewModel(
     private var earlyPlayExpiry: Job? = null
 
     // One instance: a Play pressed before the voices are listed is kept in it for markReadAloudAvailable (QA-BUG-0882).
+    private fun deviceVoiceNeedsSetup(state: ReaderViewState = viewState.value): Boolean {
+        val selectedVoice = state.ttsVoices.firstOrNull { voice -> voice.id == state.selectedTtsVoiceId }
+            ?: return false
+        if (selectedVoice.needsDownload) return true
+        return selectedVoice.neuralVoicePackage == NeuralVoicePackage.SUPERTONIC && !state.hasAcceptedSupertonicTerms
+    }
+
     private val listeningStart: ReaderListeningStart = ReaderListeningStart(
         enableReadAloud = { setTtsEnabled(true) },
         enterListening = ::enterListening,
         requestPlayback = ::requestPlayback,
+        openVoiceSettings = ::openVoiceSettings,
         earlyPlayWaitChanged = { remainingMs ->
             earlyPlayExpiry?.cancel()
             updateState { it.copy(isEarlyPlayPending = remainingMs != null) }
@@ -4269,6 +4415,7 @@ class ReaderViewModel(
             readAloudEnabled = state.currentSettings?.ttsEnabled == true,
             isPlaying = state.isReadingOn,
             autoPlay = autoPlay,
+            voiceNeedsSetup = deviceVoiceNeedsSetup(state),
         )
     }
 
@@ -4595,6 +4742,7 @@ class ReaderViewModel(
     }
 
     private fun toggleListenSheet() {
+        com.retro99.reader.ui.tts.TtsTrace.log("ui.sheet.toggle", "wasVisible" to viewState.value.isListenSheetVisible, "panel" to viewState.value.listenPanel)
         if (viewState.value.isVoiceSettingsVisible) stopTtsPreview()
         // A Play pressed before the voices were listed is given up with the sheet it was pressed in (QA-BUG-0882).
         if (viewState.value.isListenSheetVisible) listeningStart.cancelEarlyPlay()
@@ -4672,7 +4820,8 @@ class ReaderViewModel(
         val before = state.currentPosition
         when (state.listenSource) {
             ListenSource.NARRATION -> audioController.pauseAudio()
-            ListenSource.DEVICE_VOICE -> ttsController.stop()
+            ListenSource.DEVICE_VOICE ->
+                if (transportNavigation) ttsController.stopForChapterSkip() else ttsController.stop()
         }
         navigate()
         // The page jump is immediate. Only the delayed playback restart can be superseded.
@@ -4891,6 +5040,7 @@ class ReaderViewModel(
                     bookAuthor = state.bookAuthor.takeIf { author -> author.isNotBlank() },
                     isListening = state.isListening,
                     bookLanguage = state.bookLanguage,
+                    isClosing = hasRequestedClose,
                     // The same resolver as the reader's header, so a saved item's heading is its page's chapter.
                     chapterTitleFor = { href, progression ->
                         comicController?.let { comic -> comicPageTitles.getOrNull(ComicPosition.pageIndex(href, null, null, comic.pages)) } ?:
@@ -4942,7 +5092,8 @@ class ReaderViewModel(
     private fun readFromSentence(fragmentId: String, chapterHref: String) {
         enterListening()
         if (activeNarrationController is AudioController) { // narration is the source; comparing with audioController would create it
-            audioController.playFromSentence(fragmentId, chapterHref)
+            syncCoordinator.notePlayRequested()
+            viewModelScope.launch { audioController.playFromSentence(narrationSentenceFor(fragmentId, chapterHref), chapterHref) }
             return
         }
         if (viewState.value.currentSettings?.ttsEnabled != true) setTtsEnabled(true)
@@ -5048,6 +5199,7 @@ class ReaderViewModel(
             normaliseTocHref(href) == normaliseTocHref(result.href)
         }
         val origin = viewState.value.currentPosition
+        Logger.d(tag = "SavedJump") { "goToSaved from=${origin?.href} to=${result.href} inThisCopy=$inThisCopy jumpOriginBefore=${viewState.value.jumpOrigin?.href}" }
         navigateKeepingAudio(searchResult = result.takeIf { inThisCopy }) {
             beginNavigation(ReaderNavigationMethod.Bookmark) { position ->
                 normaliseTocHref(position.href) == normaliseTocHref(result.href)
@@ -5078,6 +5230,7 @@ class ReaderViewModel(
         contentsPick.close()
         finishNavigation(ProductOutcome.Cancelled)
         hasRequestedClose = true
+        if (!hiddenListen) com.retro99.saved.ui.savedPagePercentages.readerClosed()
         if (!hiddenListen && isTtsControllerCreated) {
             val state = viewState.value
             val reading = state.currentPosition.takeIf { state.positionConflict == null && state.linkedResumeOffer == null }
@@ -5192,9 +5345,15 @@ class ReaderViewModel(
 
     /** Toggles the active ReadAloud or TTS narration implementation. */
     private fun togglePlayback() {
-        if (cancelListeningStart()) return
-        if (listeningStart.cancelEarlyPlay()) return
-        if (cancelPlaybackRestart()) return
+        // Every early return below swallows a Play or Pause tap: say which one did (QA-BUG-3036, a Pause that paused nothing).
+        val shown = viewState.value
+        fun swallowed(by: String) = com.retro99.reader.ui.tts.TtsTrace.log(
+            "ui.toggle.swallowed", "by" to by, "isPlaying" to shown.isReadingOn, "restartPending" to shown.isPlaybackRestartPending,
+        )
+        com.retro99.reader.ui.tts.TtsTrace.log("ui.toggle", "isPlaying" to shown.isReadingOn, "restartPending" to shown.isPlaybackRestartPending)
+        if (cancelListeningStart()) return swallowed("listeningStart")
+        if (listeningStart.cancelEarlyPlay()) return swallowed("earlyPlay")
+        if (cancelPlaybackRestart()) return swallowed("playbackRestart")
         if (viewState.value.listenSource == ListenSource.DEVICE_VOICE) {
             val selectedVoice = viewState.value.ttsVoices
                 .firstOrNull { voice -> voice.id == viewState.value.selectedTtsVoiceId }
@@ -5213,8 +5372,12 @@ class ReaderViewModel(
     /** Play or pause; after a chapter jump made while not playing, Play starts at its entry while the page shows it (RA-50). */
     private fun requestPlayback() {
         // A second tap while Play waits on the page check: the voice stays paused, as before the first.
-        if (pausedChapterJump.cancelWaitingStart()) return
+        if (pausedChapterJump.cancelWaitingStart()) return com.retro99.reader.ui.tts.TtsTrace.log("ui.toggle.swallowed", "by" to "chapterJumpWait")
         val state = viewState.value
+        if (state.listenSource == ListenSource.DEVICE_VOICE && deviceVoiceNeedsSetup(state)) {
+            openVoiceSettings()
+            return
+        }
         if (!pausedChapterJump.isPending || state.listenSource != ListenSource.DEVICE_VOICE || state.isReadingOn) {
             pausedChapterJump.forget()
             // The device voice is asked for on behalf of the Listen request this reader belongs to, or of the user (no owner).
@@ -5299,6 +5462,41 @@ class ReaderViewModel(
             audioController.currentAudioLocator.value?.locator?.let { locator ->
                 bookController.goToLocator(locator)
             }
+        }
+    }
+
+    private var narrationSpanHref: String? = null
+    private var narrationSpanFiles: List<String> = emptyList()
+    private var narrationFileLengthsCache: List<Long>? = null
+
+    private suspend fun narrationReadingOrder(): List<String> =
+        viewState.value.bookSearchReadingOrder.ifEmpty { bookController.searchReadingOrder() }
+
+    private fun narrationLengths(order: List<String>, timing: ListeningNarrationTiming): List<Long> =
+        narrationFileLengthsCache ?: narrationFileLengths(order) { href -> timing.resource(href)?.clips }
+            .also { narrationFileLengthsCache = it }
+
+    /** The narration of the Contents chapter's other files around [audioHref], for the Listening bar (QA-BUG-NEW-user-email-4). */
+    private suspend fun updateNarrationChapterSpan(audioHref: String) {
+        val timing = readingNarrationTiming()
+        val order = narrationReadingOrder()
+        val files = contentsChapterFiles(viewState.value.tableOfContents, audioHref, 0.0, order)
+        val around = if (timing == null || files == null) null else narrationAround(files, audioHref, order, narrationLengths(order, timing))
+        if (narrationSpanHref != audioHref) return
+        narrationSpanFiles = files.orEmpty()
+        updateState { it.copy(narrationChapterBeforeMs = around?.first ?: 0L, narrationChapterAfterMs = around?.second ?: 0L) }
+    }
+
+    /** A seek on the chapter bar into another file of the chapter: narration starts at the sentence at that time there. */
+    private fun seekInNarrationChapter(chapterMs: Long) {
+        viewModelScope.launch {
+            val timing = readingNarrationTiming() ?: return@launch
+            val order = narrationReadingOrder()
+            val (href, fragment) = narrationSeekTarget(
+                narrationSpanFiles, order, narrationLengths(order, timing), { file -> timing.resource(file)?.clips }, chapterMs,
+            ) ?: return@launch
+            Logger.d(tag = "ParrotReaderPosition") { "chapter seek $chapterMs -> $href#$fragment" }
+            audioController.playFromFragment(fragment.orEmpty(), href)
         }
     }
 
@@ -5532,32 +5730,48 @@ class ReaderViewModel(
     private suspend fun saveCurrentAudioPositionSync(): PositionDomainModel? {
         val currentState = viewState.value
         if (currentState.positionConflict != null || currentState.linkedResumeOffer != null) return null
-        val currentPosition = currentState.currentPosition ?: return null
+        val pagePosition = currentState.currentPosition ?: return null
+        if (currentState.listenSource != ListenSource.NARRATION) return null
+        val currentPosition = narrationPlaceToSave(pagePosition, currentState)
         val audioPositionMs = narrationSaveTime(currentPosition.href, audioTimeHref, currentState.currentAudioPositionMs)
-        if (audioPositionMs == null || currentState.listenSource != ListenSource.NARRATION) {
-            return null
-        }
+            ?: return null
         if (hiddenListen && !restoredPositionSaveGuard.movedOnSinceLastWrite(currentPosition)) return null
         if (!restoredPositionSaveGuard.shouldSave(currentPosition, audioPositionMs)) return null
 
         restoredPositionSaveGuard.wrote(currentPosition)
         val position = createPositionDomainModel(currentPosition, audioPositionMs)
+        Logger.d(tag = "ParrotReaderPosition") { "save: submit ${position.locatorHref} ${position.progression} total=${position.totalProgression}" }
         positionSaveCoordinator.submit(positionWrite(position))
         return position
+    }
+
+    /**
+     * Narration's own chapter when it played on past the page shown, the screen off (QA-BUG-NEW-user-email-1,
+     * [narrationAheadHref]); else [page]. The text place inside that chapter is unknown, so only the chapter and its time go.
+     */
+    private fun narrationPlaceToSave(page: PositionUiModel, state: ReaderViewState): PositionUiModel {
+        val href = narrationAheadHref(page.href, audioTimeHref, state.currentAudioPositionMs, syncCoordinator.recordedAway.value)
+            ?: return page
+        Logger.d(tag = "ParrotReaderPosition") { "narration ahead of page=${page.href}: saving $href at ${state.currentAudioPositionMs}" }
+        return page.copy(href = href, progression = null, position = null, cssSelector = null, textAnchor = null)
     }
 
     /** @return the final position saved, or null when there was none. */
     private suspend fun saveCurrentPositionForClose(): PositionDomainModel? {
         val currentState = viewState.value
         if (currentState.positionConflict != null || currentState.linkedResumeOffer != null) return null
-        val currentPosition = currentState.currentPosition ?: return null
+        val pagePosition = currentState.currentPosition ?: return null
+        val narrating = currentState.isReadAloud && currentState.listenSource == ListenSource.NARRATION
+        // Only while narration plays: a page turned back after a pause is the person's place (QA-BUG-0107).
+        val currentPosition = if (narrating && currentState.isPlaying) narrationPlaceToSave(pagePosition, currentState) else pagePosition
         val audioPositionMs = narrationSaveTime(currentPosition.href, audioTimeHref, currentState.currentAudioPositionMs)
-            .takeIf { currentState.isReadAloud && currentState.listenSource == ListenSource.NARRATION }
+            .takeIf { narrating }
         // A hidden reader writes a place at close only when read aloud moved it from the one written or stored (round 5, item 1).
         if (hiddenListen && !restoredPositionSaveGuard.movedOnSinceLastWrite(currentPosition)) return null
         if (!restoredPositionSaveGuard.shouldSave(currentPosition, audioPositionMs)) return null
         restoredPositionSaveGuard.wrote(currentPosition)
         val position = createPositionDomainModel(currentPosition, audioPositionMs)
+        Logger.d(tag = "ParrotReaderPosition") { "save: close ${position.locatorHref} ${position.progression} total=${position.totalProgression}" }
         positionSaveCoordinator.saveForClose(positionWrite(position))
         return position
     }

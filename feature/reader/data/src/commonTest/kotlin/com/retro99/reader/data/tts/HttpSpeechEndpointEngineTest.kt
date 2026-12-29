@@ -208,6 +208,22 @@ class HttpSpeechEndpointEngineTest {
         { respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) }
 
     @Test
+    @OptIn(ExperimentalEncodingApi::class)
+    fun `both server formats repair placeholder sizes and preserve the samples`() = realTime {
+        val streamed = wav.copyOf().also { bytes ->
+            bytes.fill(-1, 4, 8)
+            bytes.fill(-1, 40, 44)
+        }
+        val binary = engine({ respond(streamed) }).speak(config, "Call me Ishmael.", 1f)
+        val wrapped = engine(json(mimoAnswer(Base64.encode(streamed)))).speak(mimo, "Call me Ishmael.", 1f)
+
+        assertContentEquals(wav, assertIs<SpeechResult.Audio>(binary).wav)
+        assertContentEquals(wav, assertIs<SpeechResult.Audio>(wrapped).wav)
+        assertEquals(-1, streamed[4].toInt())
+        assertEquals(-1, streamed[40].toInt())
+    }
+
+    @Test
     fun `a MiMo request goes to chat completions with the text as the assistant message and asks for wav`() = realTime {
         val seen = mutableListOf<HttpRequestData>()
         val result = engine(json(mimoAnswer()), seen).speak(mimo, "Call me Ishmael.", 1.25f)

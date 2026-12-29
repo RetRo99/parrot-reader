@@ -95,7 +95,12 @@ data class ReaderSavedState(
 data class SelectionNoteDraft(val selection: ReaderTextSelection, val item: SavedItem, val text: String = item.note.orEmpty())
 
 /** The card and the title of the chapter the name first appeared in (the contents' title, not the file's). */
-data class XRayState(val card: com.retro99.reader.domain.xray.XRayCard, val firstTitle: String?)
+data class XRayState(
+    val card: com.retro99.reader.domain.xray.XRayCard,
+    val firstTitle: String?,
+    /** The chapter title of each of [card]'s quotes, in the same order. */
+    val quoteTitles: List<String?> = emptyList(),
+)
 
 /** A selection on the page: its text and where it is, for placing the toolbar. */
 data class ReaderTextSelection(

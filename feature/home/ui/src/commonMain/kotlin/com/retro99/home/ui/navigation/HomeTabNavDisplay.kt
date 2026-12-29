@@ -1,7 +1,10 @@
 package com.retro99.home.ui.navigation
 
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -14,6 +17,9 @@ import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import androidx.navigation3.ui.defaultPopTransitionSpec
+import androidx.navigation3.ui.defaultPredictivePopTransitionSpec
+import androidx.navigation3.ui.defaultTransitionSpec
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -22,8 +28,20 @@ import com.retro99.base.ui.compose.LocalWebPointerLayout
 import com.retro99.base.ui.compose.currentWideLayout
 import com.retro99.base.ui.platform.isWebPlatform
 
+// NavDisplay drops the scenes it has left only when a scene transition stops running. On web the default transitions
+// and None togetherWith None last no time, so they never "run": the finished scenes stayed in its bookkeeping, tied the
+// next list-detail scene's z index and hid the list pane (QA-BUG-3005). Every transition therefore also scales the
+// incoming page in from 99.99 percent, a tenth of a pixel, for a few frames: nothing shows, and nothing else changes.
+private const val RUNNING_MILLIS = 48
+private fun ContentTransform.thatRuns() = ContentTransform(
+    targetContentEnter = targetContentEnter + scaleIn(tween(RUNNING_MILLIS), initialScale = 0.9999f),
+    initialContentExit = initialContentExit,
+    targetContentZIndex = targetContentZIndex,
+    sizeTransform = sizeTransform,
+)
+
 // These full pages replace their source list. Fading both together makes the list visible through the page.
-private val replaceListTransition = NavDisplay.transitionSpec { EnterTransition.None togetherWith ExitTransition.None }
+private val replaceListTransition = NavDisplay.transitionSpec { (EnterTransition.None togetherWith ExitTransition.None).thatRuns() }
 
 /** Decorator owners stay composed for every tab, even when its display is not selected. */
 @Composable
@@ -118,6 +136,9 @@ internal fun HomeTabNavDisplay(
             onBack = onBack,
             modifier = modifier,
             sceneStrategies = listOf(sheetStrategy, listDetailStrategy),
+            transitionSpec = { defaultTransitionSpec<HomeDestination>()().thatRuns() },
+            popTransitionSpec = { defaultPopTransitionSpec<HomeDestination>()().thatRuns() },
+            predictivePopTransitionSpec = { edge -> defaultPredictivePopTransitionSpec<HomeDestination>()(edge).thatRuns() },
         )
     }
 }

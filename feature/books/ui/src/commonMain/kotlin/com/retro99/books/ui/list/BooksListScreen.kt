@@ -138,6 +138,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
@@ -1296,11 +1297,19 @@ internal fun BooksListScreenContent(
             }
             if (wideHeaderFixed) {
                 // Title and search keep the reading width in every view mode, so they never jump.
-                Column(Modifier.centredMaxWidth(contentMaxWidth)) {
-                    // With the filter column shown, the title starts on the column's content line (its 12 dp inset).
-                    if (onVisitBack == null) LibraryHeader(if (showColumn) Modifier.padding(start = 12.dp) else Modifier)
-                    dock(Modifier, true)
+                val fixedHeader: @Composable (Modifier) -> Unit = { column ->
+                    Column(column) {
+                        if (onVisitBack == null) LibraryHeader()
+                        dock(Modifier, true)
+                    }
                 }
+                if (showColumn) {
+                    // Where the shelf's own header sits beside the filter column, so the title keeps its place (QA-BUG-3212).
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val margin = filterColumnMargin()
+                        fixedHeader(Modifier.padding(start = margin + FILTER_COLUMN_SHELF_OFFSET, end = margin))
+                    }
+                } else fixedHeader(Modifier.centredMaxWidth(contentMaxWidth))
             }
             if (temporaryAllBooks && !explainInPinnedControls) {
                 Column(topModifier) { TemporaryAllBooksExplanation() }
@@ -1582,15 +1591,11 @@ internal fun BooksListScreenContent(
                 // The shelf spans the window, so the wheel and its scrollbar work from both edges; the filter
                 // column lies over its start on web's site column, lined up with the header.
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                    val site = LocalColumnAlignment.current as? SiteColumnAlignment
-                    val margin = with(LocalDensity.current) {
-                        val space = constraints.maxWidth
-                        ((space - minOf(space, site?.widthPx ?: space)) / 2).toDp()
-                    } + 24.dp
+                    val margin = filterColumnMargin()
                     // Drawn and hit first, but still first for Tab and screen readers.
                     LibraryFilterColumn(viewState, intentDispatcher, filterHomes, Modifier.zIndex(1f).padding(start = margin))
-                    // 240 column and a 12 gap: the shelf's own 20-24 inner padding makes up the rest of the 32.
-                    CompositionLocalProvider(LocalShelfInsets provides ShelfInsets(start = margin + 252.dp, end = margin)) {
+                    // The shelf's own 20-24 inner padding makes up the rest of the 32 (FILTER_COLUMN_SHELF_OFFSET).
+                    CompositionLocalProvider(LocalShelfInsets provides ShelfInsets(start = margin + FILTER_COLUMN_SHELF_OFFSET, end = margin)) {
                         shelfArea()
                     }
                 }
@@ -1601,6 +1606,19 @@ internal fun BooksListScreenContent(
         }
     }
 }
+}
+
+/** The filter column's 240 and a 12 gap: the shelf and its header start this far right of the column. */
+private val FILTER_COLUMN_SHELF_OFFSET = 252.dp
+
+/** Where the filter column starts: on web's site column, 24 dp in (the shelf spans the window). */
+@Composable
+private fun BoxWithConstraintsScope.filterColumnMargin(): Dp {
+    val site = LocalColumnAlignment.current as? SiteColumnAlignment
+    return with(LocalDensity.current) {
+        val space = constraints.maxWidth
+        ((space - minOf(space, site?.widthPx ?: space)) / 2).toDp()
+    } + 24.dp
 }
 
 /** Screen title. Search and import live in the [LibraryDock]. */

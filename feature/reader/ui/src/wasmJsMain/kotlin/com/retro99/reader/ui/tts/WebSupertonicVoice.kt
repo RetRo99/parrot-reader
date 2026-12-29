@@ -8,14 +8,17 @@ import kotlin.js.Promise
 import kotlin.wasm.unsafe.wasmMemory
 import kotlin.wasm.unsafe.withScopedMemoryAllocator
 import kotlinx.coroutines.await
-import okio.FileSystem
-import okio.Path.Companion.toPath
 import org.koin.core.annotation.Single
 
 // globalThis.parrotVoices.supertonic (voice-pack.mjs): the four models on onnxruntime-web.
 private fun jsOpen(): Promise<JsAny?> = js("globalThis.parrotVoices.supertonic.open()")
 private fun jsClose(): Promise<JsAny?> = js("globalThis.parrotVoices.supertonic.close()")
-private fun jsRun(model: String, inputs: JsAny): Promise<JsAny?> = js("globalThis.parrotVoices.supertonic.run(model, inputs)")
+private fun jsRun(model: String, inputs: JsAny): Promise<JsAny?> = js("globalThis.parrotVoices.supertonic.run(model, inputs, true)")
+private fun jsRenderer(): Promise<JsAny?> = js("globalThis.parrotVoices.supertonic.renderer?.() ?? Promise.resolve(null)")
+private fun jsBegin(renderer: JsAny, inputs: JsAny): Promise<JsAny?> = js("renderer.begin(inputs)")
+private fun jsStep(renderer: JsAny): Promise<JsAny?> = js("renderer.step()")
+private fun jsVocode(renderer: JsAny): Promise<JsAny?> = js("renderer.vocode()")
+private fun jsDiscard(renderer: JsAny) { js("renderer.discard()") }
 private fun jsInputs(): JsAny = js("[]")
 // Copied out of the Wasm memory at once (slice), so the scoped memory may go when these return.
 private fun jsAddFloats(inputs: JsAny, memory: JsAny, at: Int, count: Int, dims: String) {
@@ -88,6 +91,9 @@ class WebSupertonicVoice : WebNeuralVoice {
         }
     }
 
+    override var lastSpeechMs: Long? = null
+        private set
+
     override suspend fun synthesize(text: String, voiceId: String?, rate: Float, language: String?): String? = webNeuralModel.sentence {
         val supertonic = engine ?: return@sentence null
         try {
@@ -95,11 +101,13 @@ class WebSupertonicVoice : WebNeuralVoice {
                 text = text,
                 speakerId = voiceId?.substringAfter(':', "")?.toIntOrNull() ?: 0,
                 speed = TtsSpeechRate.synthesisRate(voiceId, rate),
-                steps = GENERATION_STEPS,
+                steps = SUPERTONIC_GENERATION_STEPS,
                 language = supertonicLanguage(language),
+                render = ::renderOnWeb,
                 run = ::runOnWeb,
             )
-            webWavUrl(samples, supertonic.sampleRate, WAV)
+            lastSpeechMs = samples.size * 1000L / supertonic.sampleRate
+            webWavUrl(samples, supertonic.sampleRate)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -108,7 +116,28 @@ class WebSupertonicVoice : WebNeuralVoice {
         }
     }
 
-    private suspend fun runOnWeb(session: OnnxSession, inputs: List<OnnxTensorData>): OnnxTensorData.Floats {
+    private suspend fun runOnWeb(session: OnnxSession, inputs: List<OnnxTensorData>): OnnxTensorData.Floats =
+        readOutput(jsRun((session as WebModel).name, marshalInputs(inputs)))
+
+    private suspend fun renderOnWeb(initial: List<OnnxTensorData.Floats>, steps: Int): OnnxTensorData.Floats? {
+        if (steps <= 0) return null
+        val renderer = jsRenderer().await<JsAny?>() ?: return null
+        try {
+            jsBegin(renderer, marshalInputs(initial)).await<JsAny?>()
+            repeat(steps - 1) { jsStep(renderer).await<JsAny?>() }
+            return readOutput(jsVocode(renderer))
+        } catch (error: Throwable) {
+            jsDiscard(renderer)
+            throw error
+        }
+    }
+
+    private suspend fun readOutput(pending: Promise<JsAny?>): OnnxTensorData.Floats {
+        val out = pending.await<JsAny?>() ?: error("Supertonic gave no output")
+        return OnnxTensorData.Floats(webFloats(jsOutData(out)), jsOutDims(out).split(',').map { it.toLong() }.toLongArray())
+    }
+
+    private fun marshalInputs(inputs: List<OnnxTensorData>): JsAny {
         val list = jsInputs()
         withScopedMemoryAllocator { allocator ->
             for (input in inputs) {
@@ -127,8 +156,7 @@ class WebSupertonicVoice : WebNeuralVoice {
                 }
             }
         }
-        val out = jsRun((session as WebModel).name, list).await<JsAny?>() ?: error("Supertonic gave no output")
-        return OnnxTensorData.Floats(webFloats(jsOutData(out)), jsOutDims(out).split(',').map { it.toLong() }.toLongArray())
+        return list
     }
 
     /** One of the browser's models as the shared pipeline sees it; it runs through [runOnWeb]. */
@@ -143,8 +171,5 @@ class WebSupertonicVoice : WebNeuralVoice {
 
     private companion object {
         val LOG = Logger.withTag("WebSupertonicVoice")
-        // As the phones' synthesizers.
-        const val GENERATION_STEPS = 8
-        val WAV = "/supertonic-sentence.wav".toPath()
     }
 }

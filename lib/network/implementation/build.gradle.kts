@@ -24,6 +24,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.koin.core)
+            implementation(libs.kermit)
             api(libs.koin.annotations)
             implementation(libs.bundles.ktorClientBundle)
             implementation(libs.ktor.serialization.kotlinx.json)

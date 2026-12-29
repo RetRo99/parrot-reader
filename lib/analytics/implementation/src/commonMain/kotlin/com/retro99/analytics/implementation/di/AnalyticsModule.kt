@@ -10,6 +10,8 @@ import com.retro99.analytics.implementation.appPostHogClient
 import com.retro99.analytics.implementation.PostHogSdkFactory
 import com.retro99.analytics.implementation.UsageDataSharingManager
 import com.retro99.analytics.implementation.applyFirebaseCollection
+import com.retro99.analytics.implementation.firebaseAnalyticsOn
+import com.retro99.analytics.implementation.isInternalDevice
 import com.retro99.analytics.implementation.postHogCollects
 import com.retro99.base.AppInitializer
 import com.retro99.base.buildconfig.BuildConfig
@@ -82,7 +84,7 @@ class AnalyticsModule {
     ): UsageDataSharingManager = UsageDataSharingManager(preferences, { buildConfig.isDebug }) { on ->
         applyFirebaseCollection(
             on,
-            { Firebase.analytics.setAnalyticsCollectionEnabled(it) },
+            { Firebase.analytics.setAnalyticsCollectionEnabled(firebaseAnalyticsOn(it, isInternalDevice)) },
             { Firebase.crashlytics.setCrashlyticsCollectionEnabled(it) },
             { Firebase.crashlytics.deleteUnsentReports() },
         )

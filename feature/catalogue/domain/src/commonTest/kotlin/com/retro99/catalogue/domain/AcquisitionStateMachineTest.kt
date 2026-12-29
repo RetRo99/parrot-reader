@@ -12,6 +12,7 @@ import com.retro99.catalogue.domain.AcquisitionEvent.SignedIn
 import com.retro99.catalogue.domain.AcquisitionEvent.Start
 import com.retro99.catalogue.domain.AcquisitionEvent.StartAgain
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Connection
+import com.retro99.catalogue.domain.AcquisitionFailureReason.ConversionTooLarge
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Invalid
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Protected
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Refused
@@ -56,16 +57,16 @@ class AcquisitionStateMachineTest {
         listOf(Connection, TooLarge, Storage, Refused, SignIn).forEach { reason ->
             put(Downloading to Fail(reason), To(Failed(reason)))
         }
-        listOf(Invalid, Protected, Storage).forEach { reason ->
+        listOf(Invalid, Protected, ConversionTooLarge, Storage).forEach { reason ->
             put(Checking to Fail(reason), To(Failed(reason)))
         }
-        listOf(Invalid, Storage).forEach { reason ->
+        listOf(Invalid, Protected, ConversionTooLarge, Storage).forEach { reason ->
             put(Adding to Fail(reason), To(Failed(reason)))
         }
 
         // What you can do about a failure.
         listOf(Connection, Storage, Refused).forEach { reason -> put(Failed(reason) to Retry, To(Waiting)) }
-        listOf(TooLarge, Invalid, Protected).forEach { reason -> put(Failed(reason) to Dismiss, Removed) }
+        listOf(TooLarge, ConversionTooLarge, Invalid, Protected).forEach { reason -> put(Failed(reason) to Dismiss, Removed) }
         put(Failed(SignIn) to SignedIn, To(Waiting))
         put(Interrupted to StartAgain, To(Waiting))
 
@@ -92,9 +93,9 @@ class AcquisitionStateMachineTest {
     }
 
     @Test
-    fun `the table covers seven failure reasons and nothing else`() {
+    fun `the table covers eight failure reasons and nothing else`() {
         assertEquals(
-            listOf("connection", "too_large", "storage", "invalid", "protected", "refused", "sign_in"),
+            listOf("connection", "too_large", "conversion_too_large", "storage", "invalid", "protected", "refused", "sign_in"),
             AcquisitionFailureReason.entries.map { reason -> reason.key },
         )
     }
@@ -123,7 +124,7 @@ class AcquisitionStateMachineTest {
     fun `dismiss is offered for too large invalid and protected only`() {
         AcquisitionFailureReason.entries.forEach { reason ->
             val dismissed = AcquisitionStateMachine.transition(Failed(reason), Dismiss)
-            if (reason in setOf(TooLarge, Invalid, Protected)) {
+            if (reason in setOf(TooLarge, ConversionTooLarge, Invalid, Protected)) {
                 assertEquals(Removed, dismissed, "$reason")
             } else {
                 assertEquals(Rejected, dismissed, "$reason")

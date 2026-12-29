@@ -28,6 +28,9 @@ import com.retro99.reader.ui.model.ReaderSettingsUiModel
 import com.retro99.reader.ui.model.TocItemUiModel
 import com.retro99.reader.ui.reader.AudioSheetActions
 import com.retro99.reader.ui.reader.AudioSheetUi
+import com.retro99.reader.ui.reader.ListenPanel
+import com.retro99.reader.ui.reader.ListenPanelState
+import com.retro99.reader.ui.reader.TtsSentencePosition
 import com.retro99.reader.ui.reader.ListeningPreview
 import com.retro99.reader.ui.reader.MiniPlayerListeningPanel
 import com.retro99.reader.ui.playback.NowPlayingInfo
@@ -163,6 +166,23 @@ class UiGalleryTest {
     }
 
     @Test
+    fun readerBookControlsLongBook() = captureGallery("reader-book-controls-150-chapters") {
+        readerPage("Chapter 75") {
+            Column {
+                ReaderReadingPanel(
+                    dock = null, isEink = false, onContents = {}, onSearch = {}, onPlay = {}, onOpenListen = {},
+                    onFix = {}, onDisplay = {}, onSeek = {}, firstJourney = true,
+                    scrubber = ScrubberUi(
+                        0.5f, "", "", "50% of book",
+                        chapterTicks = List(150) { (it + 1) / 151.0 }, partTicks = listOf(0.2, 0.4, 0.6, 0.8),
+                    ),
+                )
+                ReaderJourneyFooter("Page 4 of 8 in chapter", "50% of book", false, null, null, {}, {})
+            }
+        }
+    }
+
+    @Test
     fun readerBookPanel() = captureGallery("95") {
         ReaderBookPanel(
             state = ReaderViewState(
@@ -242,6 +262,25 @@ class UiGalleryTest {
             listeningUi.copy(pronunciationCount = 2),
             hasNarration = true, canSwitchSource = true, actions = listeningActions, initialMoreOpen = true,
         )
+    }
+
+    @Test
+    fun readerChapterPreparationOffer() {
+        for (shot in listOf(Shot.PhoneDay, Shot.PhoneNight)) {
+            captureGallery("reader-chapter-preparation-offer", shot) {
+                readerPage("Chapter 2") {}
+                ListenPanel(ListenPanelState.Listen, isEink = false, onBack = {}, journey = true) {
+                    ReaderAudioSheet(
+                        listeningUi.copy(
+                            hasStarted = true, isPlaying = true, showChapterPreparationOffer = true,
+                            listeningPreview = ListeningPreview(voiceExcerpt = "Alice took up the fan and gloves."),
+                            sentencePosition = TtsSentencePosition(number = 3, count = 9),
+                        ),
+                        hasNarration = false, canSwitchSource = false, actions = listeningActions,
+                    )
+                }
+            }
+        }
     }
 
     @Test

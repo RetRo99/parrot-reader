@@ -57,6 +57,8 @@ data class TtsEnginePlayerItem(
     val artworkData: ByteArray?,
     /** Where playback of [file] starts: after a prepared file's recorded encoder priming (RA-25). */
     val clipStartUs: Long = 0L,
+    /** A part of a sentence made in parts: the raw speech of the parts before it (the lock screen's position adds it). */
+    val partStartMs: Long? = null,
 )
 
 /** The player callbacks the engine reacts to. */

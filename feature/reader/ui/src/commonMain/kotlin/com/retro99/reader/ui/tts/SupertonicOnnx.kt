@@ -15,6 +15,9 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.random.Random
 
+/** Flow-matching steps every platform generates with; 5 sounds as good as 8 and is about a third faster (owner blind test 2026-12-05). */
+const val SUPERTONIC_GENERATION_STEPS = 5
+
 /**
  * Supertonic 3 on four bare [OnnxSession]s, the pipeline sherpa-onnx 1.13.8 ran
  * (`offline-tts-supertonic-impl.cc`, Apache-2.0): characters -> ids through
@@ -51,18 +54,27 @@ class SupertonicOnnx(
     private val indexer: IntArray = unicodeIndexer.littleEndianInts()
 
     // voice.bin: six int64 dims (ttl: speakers x a x b, dp: speakers x c x d), then the floats.
-    private val ttlShape = LongArray(3) { voiceStyle.littleEndianLong(it * 8) }
-    private val dpShape = LongArray(3) { voiceStyle.littleEndianLong(24 + it * 8) }
-    private val ttlSlice = (ttlShape[1] * ttlShape[2]).toInt()
-    private val dpSlice = (dpShape[1] * dpShape[2]).toInt()
-    val numSpeakers = ttlShape[0].toInt()
-    private val ttl = voiceStyle.littleEndianFloats(48, numSpeakers * ttlSlice)
-    private val dp = voiceStyle.littleEndianFloats(48 + numSpeakers * ttlSlice * 4, numSpeakers * dpSlice)
+    val numSpeakers = voiceStyle.littleEndianLong(0).toInt()
+    private val ttl: List<OnnxTensorData.Floats>
+    private val dp: List<OnnxTensorData.Floats>
 
     init {
-        require(numSpeakers > 0 && dpShape[0].toInt() == numSpeakers) { "voice.bin: bad speaker dims" }
-        require(voiceStyle.size == 48 + (ttl.size + dp.size) * 4) { "voice.bin: size does not match its header" }
+        val ttlShape = longArrayOf(1, voiceStyle.littleEndianLong(8), voiceStyle.littleEndianLong(16))
+        val dpShape = longArrayOf(1, voiceStyle.littleEndianLong(32), voiceStyle.littleEndianLong(40))
+        val ttlSlice = (ttlShape[1] * ttlShape[2]).toInt()
+        val dpSlice = (dpShape[1] * dpShape[2]).toInt()
+        require(numSpeakers > 0 && voiceStyle.littleEndianLong(24) == numSpeakers.toLong()) { "voice.bin: bad speaker dims" }
+        require(voiceStyle.size.toLong() == 48L + (ttlSlice.toLong() + dpSlice) * numSpeakers * 4) {
+            "voice.bin: size does not match its header"
+        }
+        ttl = speakerStyles(voiceStyle, 48, ttlSlice, ttlShape)
+        dp = speakerStyles(voiceStyle, 48 + numSpeakers * ttlSlice * 4, dpSlice, dpShape)
     }
+
+    private fun speakerStyles(bin: ByteArray, offset: Int, size: Int, shape: LongArray): List<OnnxTensorData.Floats> =
+        List(numSpeakers) { speaker ->
+            OnnxTensorData.Floats(bin.littleEndianFloats(offset + speaker * size * 4, size), shape, reuseInput = true)
+        }
 
     /** Audio for [text], or null when [isCancelled] turned true between steps; a short silence when it has nothing to say. */
     fun generate(
@@ -73,12 +85,16 @@ class SupertonicOnnx(
         language: String = "en",
         isCancelled: () -> Boolean = { false },
     ): FloatArray? = pipeline(text, speakerId, language) { chunk, sid ->
-        process(chunk, language, sid, speed, steps, isCancelled) { session, inputs -> session.run(inputs) }
+        process(chunk, language, sid, speed, steps, runModel = { session, inputs -> session.run(inputs) }) { initial ->
+            denoiseAndVocode(initial, steps, isCancelled) { session, inputs -> session.run(inputs) }
+        }
     }
 
     /**
      * [generate] for a runtime whose models run asynchronously (the web's onnxruntime-web): the
-     * same pieces, each model run going through [run]; cancelled with the calling coroutine.
+     * same pieces, cancelled with the calling coroutine. [render] can keep intermediate tensors
+     * in the runtime after [run] computes the duration and text embedding. Returning null from
+     * [render] uses [run] for the remaining models too.
      */
     suspend fun generateAsync(
         text: String,
@@ -86,9 +102,14 @@ class SupertonicOnnx(
         speed: Float,
         steps: Int,
         language: String = "en",
+        render: (suspend (List<OnnxTensorData.Floats>, Int) -> OnnxTensorData.Floats?)? = null,
         run: suspend (OnnxSession, List<OnnxTensorData>) -> OnnxTensorData.Floats,
     ): FloatArray = pipeline(text, speakerId, language) { chunk, sid ->
-        process(chunk, language, sid, speed, steps, { false }) { session, inputs -> run(session, inputs) }
+        process(chunk, language, sid, speed, steps, runModel = { session, inputs -> run(session, inputs) }) { initial ->
+            render?.invoke(initial, steps) ?: denoiseAndVocode(initial, steps, { false }) { session, inputs ->
+                run(session, inputs)
+            }
+        }
     }!!
 
     // One pipeline for both, inline so the suspending caller's [runPiece] may suspend. Null when a piece returns null.
@@ -105,13 +126,7 @@ class SupertonicOnnx(
             pieces += playableRun { runPiece(chunk, sid) } ?: return null
         }
         val silence = (SILENCE_SECONDS * sampleRate).toInt()
-        val out = FloatArray(pieces.sumOf { it.size } + (pieces.size - 1).coerceAtLeast(0) * silence)
-        var at = 0
-        pieces.forEachIndexed { index, piece ->
-            if (index > 0) at += silence
-            piece.copyInto(out, at)
-            at += piece.size
-        }
+        val out = joinPcm(pieces, silence)
         return out.takeIf { it.isNotEmpty() } ?: nothingToSaySilence(sampleRate)
     }
 
@@ -121,51 +136,64 @@ class SupertonicOnnx(
         sid: Int,
         speed: Float,
         steps: Int,
-        isCancelled: () -> Boolean,
         runModel: (OnnxSession, List<OnnxTensorData>) -> OnnxTensorData.Floats,
+        render: (List<OnnxTensorData.Floats>) -> OnnxTensorData.Floats?,
     ): FloatArray? {
         val ids = supertonicTextIds(text, language, indexer)
         if (ids.isEmpty()) return FloatArray(0)
         val textIds = OnnxTensorData.Longs(ids, longArrayOf(1, ids.size.toLong()))
-        val textMask = OnnxTensorData.Floats(FloatArray(ids.size) { 1f }, longArrayOf(1, 1, ids.size.toLong()))
-        val styleTtl = OnnxTensorData.Floats(
-            ttl.copyOfRange(sid * ttlSlice, (sid + 1) * ttlSlice), longArrayOf(1, ttlShape[1], ttlShape[2]),
+        val textMask = OnnxTensorData.Floats(
+            FloatArray(ids.size) { 1f }, longArrayOf(1, 1, ids.size.toLong()), reuseInput = true,
         )
-        val styleDp = OnnxTensorData.Floats(
-            dp.copyOfRange(sid * dpSlice, (sid + 1) * dpSlice), longArrayOf(1, dpShape[1], dpShape[2]),
-        )
+        val styleTtl = ttl[sid]
+        val styleDp = dp[sid]
 
         var duration = runModel(durationPredictor, listOf(textIds, styleDp, textMask)).data.single()
         if (speed != 1f) duration = (duration / speed).coerceAtLeast(MIN_DURATION)
-        val textEmbedding = runModel(textEncoder, listOf(textIds, styleTtl, textMask))
+        val textEmbedding = runModel(textEncoder, listOf(textIds, styleTtl, textMask)).let { embedding ->
+            OnnxTensorData.Floats(embedding.data, embedding.shape, reuseInput = true)
+        }
 
         val wavLength = (duration * sampleRate).toLong().coerceAtLeast(1)
         val latentLength = ceil(wavLength.toDouble() / chunkSize).toInt().coerceAtMost(MAX_LATENT_LEN)
         val latentShape = longArrayOf(1, latentDim.toLong(), latentLength.toLong())
         // With one sentence per batch the latent mask is all ones, so the noise needs no masking.
-        val latentMask = OnnxTensorData.Floats(FloatArray(latentLength) { 1f }, longArrayOf(1, 1, latentLength.toLong()))
-        var latent = gaussianNoise(latentDim * latentLength)
-        val totalSteps = OnnxTensorData.Floats(floatArrayOf(steps.toFloat()), longArrayOf(1))
-        for (step in 0 until steps) {
-            if (isCancelled()) return null
-            latent = runModel(
-                vectorEstimator,
-                listOf(
-                    OnnxTensorData.Floats(latent, latentShape),
-                    textEmbedding,
-                    styleTtl,
-                    latentMask,
-                    textMask,
-                    OnnxTensorData.Floats(floatArrayOf(step.toFloat()), longArrayOf(1)),
-                    totalSteps,
-                ),
-            ).data
-        }
-        if (isCancelled()) return null
-        val wav = runModel(vocoder, listOf(OnnxTensorData.Floats(latent, latentShape)))
+        val latentMask = OnnxTensorData.Floats(
+            FloatArray(latentLength) { 1f }, longArrayOf(1, 1, latentLength.toLong()), reuseInput = true,
+        )
+        val initial = listOf(
+            OnnxTensorData.Floats(gaussianNoise(latentDim * latentLength), latentShape),
+            textEmbedding,
+            styleTtl,
+            latentMask,
+            textMask,
+            OnnxTensorData.Floats(floatArrayOf(0f), longArrayOf(1)),
+            OnnxTensorData.Floats(floatArrayOf(steps.toFloat()), longArrayOf(1), reuseInput = true),
+        )
+        val wav = render(initial) ?: return null
         // The vocoder pads to whole latent chunks; keep only the predicted duration.
         val batched = wav.shape.size == 3 || (wav.shape.size == 2 && wav.shape[0] == 1L)
         return if (batched) wav.data.copyOf(minOf(wavLength, wav.data.size.toLong()).toInt()) else wav.data
+    }
+
+    private inline fun denoiseAndVocode(
+        initial: List<OnnxTensorData.Floats>,
+        steps: Int,
+        isCancelled: () -> Boolean,
+        runModel: (OnnxSession, List<OnnxTensorData>) -> OnnxTensorData.Floats,
+    ): OnnxTensorData.Floats? {
+        val latentShape = initial[0].shape
+        var latent = initial[0].data
+        for (step in 0 until steps) {
+            if (isCancelled()) return null
+            val inputs = if (step == 0) initial else initial.toMutableList().apply {
+                this[0] = OnnxTensorData.Floats(latent, latentShape)
+                this[5] = OnnxTensorData.Floats(floatArrayOf(step.toFloat()), initial[5].shape)
+            }
+            latent = runModel(vectorEstimator, inputs).data
+        }
+        if (isCancelled()) return null
+        return runModel(vocoder, listOf(OnnxTensorData.Floats(latent, latentShape)))
     }
 
     private fun gaussianNoise(size: Int): FloatArray = FloatArray(size) {

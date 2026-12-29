@@ -196,10 +196,6 @@ internal fun automaticPackInstalled(
     null -> false
 }
 
-/** Whether the Listening sheet offers "Parrot will now prepare your next chapters": not for a voice unattended preparation never uses. */
-internal fun showsAutoPrepareNotice(isNarration: Boolean, settingsShowIt: Boolean, voiceId: String?): Boolean =
-    !isNarration && settingsShowIt && automaticPreparationAllowed(voiceId)
-
 internal fun automaticVoiceKind(voiceId: String?): TtsPreparationVoiceKind =
     if (voiceId.neuralVoicePackage() != null) TtsPreparationVoiceKind.NEURAL else TtsPreparationVoiceKind.SYSTEM
 

@@ -4,7 +4,7 @@ coverage (for example, in a book title) can still appear as boxes. NoFontDownloa
 keeps Compose from requesting fonts from Google.
 
 Preload order and source faces (all SIL Open Font License 1.1, see OFL.txt):
-  ParrotFallbackSans.ttf      Noto Sans 2.015, regular, including basic Cyrillic
+  ParrotFallbackSans.ttf      Noto Sans 2.015, regular, including basic Cyrillic and the Greek of the interface
   ParrotFallbackSymbols.ttf   Noto Sans Symbols 2 2.008
   ParrotFallbackCJK.ttf       Noto Sans SC 2.004, regular
   ParrotFallbackArabic.ttf    Noto Sans Arabic 2.013, regular

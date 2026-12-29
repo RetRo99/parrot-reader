@@ -4,6 +4,8 @@ import com.retro99.server.api.TextAnchor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Link
@@ -23,6 +25,30 @@ import org.robolectric.annotation.Config
 class ReflowPlaceTest {
     private val locator = Locator(href = Url("c1.xhtml")!!, mediaType = MediaType.XHTML)
     private val anchor = TextAnchor.of(before = "bank, and of", after = "book her sister was reading, but it had no pictures or conversations in it")!!
+
+    @Test
+    fun `a capture from an intermediate page is not current after a jump lands`() {
+        val intermediate = locator.copy(locations = Locator.Locations(progression = 0.0))
+        val landed = locator.copy(locations = Locator.Locations(progression = 0.291666))
+        assertFalse(currentCapture(intermediate, landed))
+        assertTrue(currentCapture(landed, landed))
+        assertTrue(currentCapture(reflowPlaceLocator(landed, anchor, "p"), landed))
+    }
+
+    @Test
+    fun `a control tap keeps the reflow anchor only while the reader remains on that page`() {
+        val beforeReflow = locator.copy(locations = Locator.Locations(progression = 0.2241))
+        val afterReflow = locator.copy(locations = Locator.Locations(progression = 0.2265))
+        val nextPage = locator.copy(locations = Locator.Locations(progression = 0.25))
+        assertTrue(canRestorePlace(beforeReflow, afterReflow, held = false, releasedAt = afterReflow))
+        assertFalse(canRestorePlace(beforeReflow, nextPage, held = false, releasedAt = afterReflow))
+        assertFalse(canRestorePlace(beforeReflow, afterReflow, held = false, releasedAt = null))
+        assertTrue(canRestorePlace(beforeReflow, afterReflow, held = true, releasedAt = null))
+        assertEquals(afterReflow, touchPage(afterReflow, afterReflow, moved = false))
+        assertNull(touchPage(afterReflow, nextPage, moved = false))
+        assertNull(touchPage(afterReflow, afterReflow, moved = true))
+        assertNull(touchPage(null, afterReflow, moved = false))
+    }
 
     @Test
     fun `the place names the element the page starts in so repeated text finds the right copy`() {

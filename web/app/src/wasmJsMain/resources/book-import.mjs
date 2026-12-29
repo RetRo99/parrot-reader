@@ -369,21 +369,26 @@ function unstage(path) {
     staged.delete(path);
     dropChunks(file).catch(() => {});
 }
+async function stagedBlob(file) {
+    if (file.filled) writeChunk(file);
+    await Promise.all(file.written);
+    const cache = await file.cache;
+    const chunks = await Promise.all(file.written.map(async (_, n) => {
+        const kept = await cache.match(file.prefix + n);
+        if (!kept) throw new Error("Download not kept");
+        return kept.blob();
+    }));
+    return new Blob(chunks);
+}
+const stagedHash = (file) => file.digest ??= file.hash.hex();
+
 // The finished download is imported like a picked file; from then on its path stands for the book.
 async function finishStaged(path) {
     const file = staged.get(path);
     if (!file) return;
     file.finishing ??= (async () => {
-        if (file.filled) writeChunk(file);
         try {
-            await Promise.all(file.written);
-            const cache = await file.cache;
-            const chunks = await Promise.all(file.written.map(async (_, n) => {
-                const kept = await cache.match(file.prefix + n);
-                if (!kept) throw new Error("Download not kept");
-                return kept.blob();
-            }));
-            files()[path] = await importEpub(new Blob(chunks), file.hash.hex());
+            files()[path] = await importEpub(await stagedBlob(file), stagedHash(file));
         } finally {
             await dropChunks(file);
         }
@@ -399,16 +404,9 @@ const PREPARED = "parrot-tts-prepared";
 async function keepStaged(path, destination) {
     const file = staged.get(path);
     if (!file) throw new Error("Nothing staged at " + path);
-    if (file.filled) writeChunk(file);
     try {
-        await Promise.all(file.written);
-        const cache = await file.cache;
-        const chunks = await Promise.all(file.written.map(async (_, n) => {
-            const kept = await cache.match(file.prefix + n);
-            if (!kept) throw new Error("Download not kept");
-            return kept.blob();
-        }));
-        await (await caches.open(PREPARED)).put(location.origin + destination, new Response(new Blob(chunks), { headers: { "Content-Type": "application/zip" } }));
+        const blob = await stagedBlob(file);
+        await (await caches.open(PREPARED)).put(location.origin + destination, new Response(blob, { headers: { "Content-Type": "application/zip" } }));
     } finally {
         await dropChunks(file);
         if (staged.get(path) === file) staged.delete(path);
@@ -467,6 +465,7 @@ export function installParrotBooks() {
         stage,
         unstage,
         finishStaged,
+        readStaged: async (path, name) => new File([await stagedBlob(staged.get(path))], name),
         keepStaged,
         prepared,
         exists: (path) => staged.has(path) || !!files()[path],
@@ -489,6 +488,6 @@ export function installParrotBooks() {
         // The size is that of the kept packed file (0 when the book kept none); the hash is in the address.
         // While a download is being written it is the bytes written so far.
         sizeOf: (path) => (staged.get(path) || imported[manifestOf(path)] || { size: 0 }).size,
-        hashOf: (path) => (mark(manifestOf(path), path) || {}).sha256 || null,
+        hashOf: (path) => staged.has(path) ? stagedHash(staged.get(path)) : (mark(manifestOf(path), path) || {}).sha256 || null,
     });
 }

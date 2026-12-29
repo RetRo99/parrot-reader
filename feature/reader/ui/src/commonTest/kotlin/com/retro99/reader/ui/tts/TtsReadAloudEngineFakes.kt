@@ -4,6 +4,7 @@ import okio.Path
 import okio.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.yield
 
 /**
@@ -320,6 +321,11 @@ internal class FakeSentenceAudioSource(private val directory: Path) : TtsSentenc
      */
     val deferredTexts = mutableSetOf<String>()
 
+    /** Texts answered from the cache: instantly, flagged [TtsSynthesisResult.cached]. */
+    val cachedTexts = mutableSetOf<String>()
+
+    override suspend fun isCached(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?, preparedPitch: Float): Boolean = text in cachedTexts
+
     val requestedTexts = mutableListOf<String>()
 
     /** Every request with the settings it was made with, in order. */
@@ -327,19 +333,32 @@ internal class FakeSentenceAudioSource(private val directory: Path) : TtsSentenc
 
     var durationMs: Long? = 1_000L
 
+    /** A slow voice: each synthesis takes this many seconds of (virtual) time per second of its speech. */
+    var workPerSpeech: Double = 0.0
+
+    /** The first piece of a real voice is made slower than the rest (model warm-up). */
+    var firstPieceWorkFactor: Double = 1.0
+    private var workedPieces = 0
+
     /** Lengths for single texts, over [durationMs]. */
     val durationsByText = mutableMapOf<String, Long>()
+
+    /** Texts whose result carries no duration (a file whose header cannot be read): QA-BUG-3029. */
+    val nullDurationTexts = mutableSetOf<String>()
 
     /** How many prepared keys were computed: the chapter's keys hash every sentence (C2). */
     var preparedKeyCalls = 0
 
-    /** Called for every prepared key, before it is returned. */
-    var onPreparedKey: (String) -> Unit = {}
+    val preparedModelVersions = mutableListOf<String?>()
 
     override fun preparedKeyOrNull(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?): String {
         preparedKeyCalls++
-        onPreparedKey(text)
         return "$text|$voiceId|$rate|$pitch" + (language?.let { "|$it" } ?: "")
+    }
+
+    override fun preparedKeyForPlayback(text: String, voiceId: String?, modelVersion: String?, rate: Float, pitch: Float, language: String?): String {
+        preparedModelVersions += modelVersion
+        return preparedKeyOrNull(text, voiceId, rate, pitch, language)
     }
 
     data class SynthesisRequest(
@@ -391,12 +410,17 @@ internal class FakeSentenceAudioSource(private val directory: Path) : TtsSentenc
         if (text in cancelledTexts) {
             return TtsSynthesisResult(status = TtsSynthesisStatus.CANCELLED)
         }
+        if (workPerSpeech > 0.0 && text !in cachedTexts) {
+            val factor = if (workedPieces++ == 0) firstPieceWorkFactor else 1.0
+            delay(((durationsByText[text] ?: durationMs ?: 0L) * workPerSpeech * factor + 115L).toLong()) // 115 ms a piece, like the real voice
+        }
         val file = directory / "${text.hashCode()}-$voiceId-$rate-$pitch.wav"
         if (realWav) writePcm16Wav(file, FloatArray(100) { 0.1f }, sampleRate = 1000) else file.writeBytes(ByteArray(WAV_BYTES))
         return TtsSynthesisResult(
             status = TtsSynthesisStatus.SUCCESS,
             file = file,
-            durationMs = durationsByText[text] ?: durationMs,
+            durationMs = if (text in nullDurationTexts) null else durationsByText[text] ?: durationMs,
+            cached = text in cachedTexts,
         )
     }
 
@@ -406,6 +430,8 @@ internal class FakeSentenceAudioSource(private val directory: Path) : TtsSentenc
 }
 
 internal class FakeTtsSynthesizer : TtsSynthesizer {
+    var modelVersion: String? = null
+    override fun activeModelVersion(voiceId: String?): String? = modelVersion
 
     private val voice = TtsVoice(id = "en-us", name = "Test voice", locale = "en-US")
 

@@ -19,6 +19,15 @@ interface FileImportManager {
     suspend fun importEpubBytes(fileName: String, bytes: ByteArray): AppResult<ImportedBookFile>
 }
 
+/** Prepares a catalogue file for the ordinary staged import, using the picker’s converter. */
+interface DownloadedBookPreparer {
+    /**
+     * Returns the path to check. A conversion writes only to [epubPath] and leaves the original
+     * at [path] for the download queue to clean up. [fileName] supplies a known format extension.
+     */
+    suspend fun prepareDownloadedBook(path: String, epubPath: String, fileName: String): AppResult<String>
+}
+
 /** The library book an imported file was added to, and the file's media type. */
 data class ImportedBookFile(
     val libraryBookId: String,

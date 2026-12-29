@@ -1,5 +1,6 @@
 package com.retro99.books.data.transfer
 
+import co.touchlab.kermit.Logger
 import com.retro99.books.domain.BookFileTransfer.Companion.ACTIVE_STATES
 import com.retro99.books.domain.BookFileTransfer.Companion.PENDING as STATE_PENDING
 import com.retro99.books.domain.BookFileTransfer.Companion.TRANSFERRING as STATE_TRANSFERRING
@@ -86,6 +87,8 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.uuid.Uuid
 import kotlin.uuid.ExperimentalUuidApi
+
+private val transferLog = Logger.withTag("BookFileTransfer")
 
 @OptIn(ExperimentalUuidApi::class)
 class BookFileTransferEngine(
@@ -1029,7 +1032,12 @@ class BookFileTransferEngine(
                         dropNarratedUpload(transfer)
                         return@forEach
                     }
-                    if (transfer.state == STATE_FAILED) return@forEach
+                    if (transfer.state == STATE_FAILED) {
+                        if (transfer.direction == DIRECTION_DOWNLOAD && transfer.lastError == ERROR_FILE_NOT_OWNED) {
+                            dropNotOwnedDownload(transfer)
+                        }
+                        return@forEach
+                    }
                     // The app died between a stop and its cancel: the stopped book's track is stopped, not resumed (S2).
                     if (transfer.isUploadTrack() &&
                         audiobooksFor(transfer.mediaType)?.isStopped(transfer.serverId, transfer.libraryBookId) == true
@@ -1567,7 +1575,17 @@ class BookFileTransferEngine(
         )
     }
 
+    /** A file another account owns can never be fetched; a failed row would show "Can't sync right now" for good. */
+    private suspend fun dropNotOwnedDownload(transfer: CloudFileTransferEntity) {
+        transferLog.d { "dropping not-owned download ${transfer.transferId} (${transfer.mediaType}, book ${transfer.libraryBookId})" }
+        cloudFilesDatabase.deleteTransfer(transfer.transferId)
+    }
+
     private suspend fun failPermanently(transfer: CloudFileTransferEntity, reason: String) {
+        if (transfer.direction == DIRECTION_DOWNLOAD && reason == ERROR_FILE_NOT_OWNED) {
+            dropNotOwnedDownload(transfer)
+            return
+        }
         val failed = transfer.copy(
             state = STATE_FAILED,
             lastError = reason,
@@ -1801,6 +1819,7 @@ class BookFileTransferEngine(
         const val ERROR_VERIFY_FAILED = "verify_failed"
         const val ERROR_RESTORE_UNAVAILABLE = "restore_unavailable"
         const val ERROR_ACCOUNT_SUSPENDED = "cloud_account_suspended"
+        const val ERROR_FILE_NOT_OWNED = "cloud_book_file_not_owned"
         const val MAX_TRANSFER_ATTEMPTS = 10
         const val ERROR_FILE_EXISTS = "file_exists"
         const val FILE_STATUS_DELETING = "deleting"

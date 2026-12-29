@@ -10,6 +10,7 @@ import com.retro99.base.result.AppResult
 import com.retro99.books.data.source.LibraryLocalSource
 import com.retro99.books.data.transfer.BookFileTransferFileStore
 import com.retro99.books.domain.BookFileOrigin
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.FileImportManager
 import com.retro99.books.domain.model.BookType
 import com.retro99.books.domain.ImportedBookFile
@@ -116,6 +117,7 @@ private suspend fun finishStagedDownload(path: String) {
 private fun jsKeepCover(memory: JsAny, path: String, address: Int, size: Int): Promise<JsString?> =
     js("globalThis.parrotBooks.keepCover(path, new Int8Array(memory.buffer, address, size).slice())")
 
+private fun jsReadStagedBook(path: String, name: String): Promise<JsAny> = js("globalThis.parrotBooks.readStaged(path, name)")
 private fun jsImportAs(path: String, file: JsAny): Promise<JsAny?> = js("globalThis.parrotBooks.importAs(path, file)")
 private fun jsFileOf(memory: JsAny, address: Int, size: Int, name: String): JsAny =
     js("new File([new Int8Array(memory.buffer, address, size).slice()], name)")
@@ -154,14 +156,30 @@ private suspend fun epubOf(file: JsAny, fileName: String): JsAny {
  * [StagedBookImporter]. It ends in ".epub", as Android's staged copy does: the shared importer
  * asks the EPUB checker (protected books) only for such a path.
  */
-@Single(binds = [FileImportManager::class])
+@Single(binds = [FileImportManager::class, DownloadedBookPreparer::class])
 class WebFileImportManager(
     @Provided private val metadataExtractor: EpubMetadataExtractor,
     @Provided private val libraryLocalSource: LibraryLocalSource,
     @Provided private val epubFileChecker: EpubFileChecker,
-) : FileImportManager {
+) : FileImportManager, DownloadedBookPreparer {
 
     private val stagedBookImporter = StagedBookImporter(metadataExtractor, libraryLocalSource, epubFileChecker)
+
+    override suspend fun prepareDownloadedBook(path: String, epubPath: String, fileName: String): AppResult<String> =
+        try {
+            val file = jsReadStagedBook(path, fileName).await<JsAny>()
+            val epub = epubOf(file, fileName)
+            if (jsSameFile(file, epub)) {
+                Ok(path)
+            } else {
+                withContext(NonCancellable) { jsImportAs(epubPath, epub).await<JsAny?>() }
+                Ok(epubPath)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Err(AppError.UnknownError(e))
+        }
 
     // The bytes stay in JavaScript: copying them into Kotlin one at a time is far too slow.
     override suspend fun importEpubFile(platformFile: PlatformFile): AppResult<ImportedBookFile> =

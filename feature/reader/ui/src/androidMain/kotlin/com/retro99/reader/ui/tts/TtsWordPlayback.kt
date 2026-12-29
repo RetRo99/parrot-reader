@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.retro99.reader.ui.di.ReaderScope
 import com.retro99.reader.ui.playback.MediaPlaybackController
 import java.io.File
-import okio.Path.Companion.toOkioPath
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -103,8 +102,10 @@ class TtsWordAudioSource(
 ) : WordAudioSource {
 
     override suspend fun synthesize(text: String, voiceId: String, rate: Float): WordAudioClip? {
-        audioGenerator.findCached(text = text, voiceId = voiceId, rate = rate, pitch = WORD_PITCH)
-            ?.let { cached -> return FileWordAudioClip(cached.toFile()) }
+        withContext(Dispatchers.IO) {
+            audioGenerator.findCached(text = text, voiceId = voiceId, rate = rate, pitch = WORD_PITCH)
+                ?.let { prepareWordClipFile(it) }
+        }?.let { return FileWordAudioClip(it.toFile()) }
         engine.holdPrefetchForWord()
         try {
             val result = audioGenerator.synthesize(
@@ -115,12 +116,11 @@ class TtsWordAudioSource(
                 // shortcut: speak-word has no book language, so Supertonic says the word as English; RA-62 left it.
                 language = null,
             )
-            val file = result.file?.toFile()
-            if (result.status != TtsSynthesisStatus.SUCCESS || file == null || !file.exists()) {
-                return null
+            val file = result.file ?: return null
+            if (result.status != TtsSynthesisStatus.SUCCESS) return null
+            return withContext(Dispatchers.IO) {
+                if (file.toFile().exists()) FileWordAudioClip(prepareWordClipFile(file).toFile()) else null
             }
-            val clip = withContext(Dispatchers.IO) { prepareWordClipFile(file) }
-            return FileWordAudioClip(clip)
         } finally {
             engine.resumePrefetchAfterWord()
         }
@@ -130,26 +130,6 @@ class TtsWordAudioSource(
         const val WORD_PITCH = 1f
     }
 }
-
-/**
- * The clip the word player plays, out of the file the audio cache holds. The engine's padding
- * is trimmed (Supertonic pads a word with ~0.35 s + ~0.5 s of silence, bench 2026-10-05), but
- * off a copy: the cached file is the sentence entry read-aloud may be playing, and rewriting
- * it under the engine's player is TTS-F21. The copy keeps its own name in the same directory,
- * so no lookup can land on it and the cache's own trim still evicts it.
- */
-internal fun prepareWordClipFile(cacheFile: File): File {
-    val copy = File(cacheFile.parentFile, "${cacheFile.nameWithoutExtension}$WORD_CLIP_SUFFIX")
-    return try {
-        cacheFile.copyTo(copy, overwrite = true)
-        trimWavSilence(copy.toOkioPath()).toFile()
-    } catch (_: Exception) {
-        copy.delete()
-        cacheFile
-    }
-}
-
-private const val WORD_CLIP_SUFFIX = "-word.wav"
 
 /** Recorded narration and the audiobook share the service player, so one interruption covers both. */
 class MediaPlaybackWordInterruption(

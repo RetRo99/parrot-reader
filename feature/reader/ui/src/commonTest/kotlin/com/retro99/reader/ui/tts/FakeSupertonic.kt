@@ -3,6 +3,8 @@ package com.retro99.reader.ui.tts
 /** Supertonic on fake sessions; every known code point c maps to id c + 1. */
 internal class FakeSupertonic(unknown: Set<Char> = emptySet(), private val onVocoder: () -> Unit = {}) {
     val ids = mutableListOf<LongArray>()
+    var closedSessions = 0
+        private set
     private val indexer = ByteArray(65_536 * 4).also { bytes ->
         for (c in 0 until 65_536) {
             val v = if (c.toChar() in unknown) -1 else c + 1
@@ -33,6 +35,8 @@ internal class FakeSupertonic(unknown: Set<Char> = emptySet(), private val onVoc
     private fun session(answer: (List<OnnxTensorData>) -> OnnxTensorData.Floats) = object : OnnxSession {
         override val metadata: Map<String, String> = emptyMap()
         override fun run(inputs: List<OnnxTensorData>): OnnxTensorData.Floats = answer(inputs)
-        override fun close() = Unit
+        override fun close() {
+            closedSessions++
+        }
     }
 }

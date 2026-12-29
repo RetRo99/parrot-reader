@@ -1,6 +1,8 @@
 package com.retro99.books.domain.copy
 
 import com.github.michaelbull.result.getOrElse
+import com.retro99.analytics.api.Analytics
+import com.retro99.analytics.api.BillingAnalyticsEvent
 import com.retro99.base.server.PARROT_CLOUD_SERVER_ID
 import com.retro99.books.domain.BookFileOrigin
 import com.retro99.books.domain.BookFileTransferManager
@@ -48,6 +50,7 @@ class ParrotCloudCopyJobs(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val uploadRetryDelay: Duration = 10.seconds,
     private val uploadAttempts: Int = 12,
+    @Provided private val analytics: Analytics? = null,
 ) : CopyJobs {
     private val runner = CopyJobRunner(
         target = CopySource.Library,
@@ -171,7 +174,12 @@ class ParrotCloudCopyJobs(
         return if (sizeBytes > usage.availableBytes) CopyJobFailure.OutOfParrotCloudSpace else null
     }
 
-    private suspend fun fail(job: CopyJob, failure: CopyJobFailure) = runner.fail(job, failure)
+    private suspend fun fail(job: CopyJob, failure: CopyJobFailure) {
+        if (failure == CopyJobFailure.OutOfParrotCloudSpace) {
+            analytics?.logEvent(BillingAnalyticsEvent.LimitReached(BillingAnalyticsEvent.LimitReached.CLOUD_STORAGE))
+        }
+        runner.fail(job, failure)
+    }
 
     private suspend fun save(job: CopyJob): CopyJob = runner.save(job)
 

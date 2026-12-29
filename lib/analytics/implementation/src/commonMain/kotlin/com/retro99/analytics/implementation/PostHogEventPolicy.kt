@@ -5,7 +5,6 @@ package com.retro99.analytics.implementation
  * [filter] returns the properties to send, or null to send nothing. Not thread safe: [PostHogClient] calls it under its lock.
  */
 internal class PostHogEventPolicy(private val nowMs: () -> Long) {
-    private var lastSync: Pair<String?, Long>? = null
     private val exposed = mutableSetOf<Pair<Any?, Any?>>()
     private var pendingSummary: Map<String, Any>? = null
     private var lastSummarySentAt: Long? = null
@@ -13,7 +12,6 @@ internal class PostHogEventPolicy(private val nowMs: () -> Long) {
 
     /** Forgets what was sent, so what a user opts back in to is not held back as a repeat of what they opted out of. */
     fun reset() {
-        lastSync = null
         exposed.clear()
         pendingSummary = null
         lastSummarySentAt = null
@@ -24,19 +22,11 @@ internal class PostHogEventPolicy(private val nowMs: () -> Long) {
         val now = nowMs()
         return when (name) {
             in ATTEMPT_EVENTS -> null
-            "sync_run_completed" -> properties.takeIf { syncDue(properties["result"] as? String, now) }
             "feature_exposed" -> properties.takeIf { exposed.add(properties["feature_name"] to properties["screen"]) }
             "reading_session_summary" -> summary(properties, now)
             "screen_view" -> properties.takeIf { screenDue(properties, now) }
             else -> properties
         }
-    }
-
-    private fun syncDue(result: String?, now: Long): Boolean {
-        val last = lastSync
-        val due = result != "completed" || last == null || last.first != result || now - last.second >= HOUR_MS
-        if (due) lastSync = result to now
-        return due
     }
 
     private fun screenDue(properties: Map<String, Any>, now: Long): Boolean {

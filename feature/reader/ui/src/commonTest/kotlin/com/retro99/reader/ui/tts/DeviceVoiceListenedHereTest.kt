@@ -44,14 +44,14 @@ class DeviceVoiceListenedHereTest {
         assertFalse(store.hasChapterSavedWhileListening())
     }
 
-    @Test fun `an earlier listener with a history row is marked at start and the switch turns itself on`() = runTest {
+    @Test fun `an earlier listener with a history row is marked at start without opting into charging preparation`() = runTest {
         val settings = MutableStateFlow(ReaderSettingsDomainModel())
         recordDeviceVoiceListenedHere(settings, { settings.value = it }, MutableStateFlow(listOf(Unit)), earlierEvidence = { false })
 
         assertTrue(settings.value.deviceVoiceListenedHere)
         assertTrue(settings.value.hasListenedWithDeviceVoice)
-        assertTrue(settings.value.prepareUpcomingWhileCharging)
-        assertEquals(PrepareAutoOnNotice.PENDING, settings.value.prepareAutoOnNotice)
+        assertFalse(settings.value.prepareUpcomingWhileCharging)
+        assertEquals(PrepareAutoOnNotice.NONE, settings.value.prepareAutoOnNotice)
     }
 
     @Test fun `phase A evidence alone marks an earlier listener`() = runTest {
@@ -70,7 +70,7 @@ class DeviceVoiceListenedHereTest {
         history.value = listOf(Unit)
         watch.await()
         assertTrue(settings.value.deviceVoiceListenedHere)
-        assertTrue(settings.value.prepareUpcomingWhileCharging)
+        assertFalse(settings.value.prepareUpcomingWhileCharging)
     }
 
     @Test fun `someone who chose off stays off and gets no notice`() = runTest {

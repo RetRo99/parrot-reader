@@ -65,7 +65,7 @@ class TtsPreparedChapterWriteCoordinator {
     private fun generationOf(bookId: String): Long = synchronized(generations) { bookGenerations[bookId] ?: 0L }
 
     internal fun token(id: PreparedChapterId) = synchronized(generations) {
-        Token(allGeneration, chapterGenerations.getOrPut(id) { 0L }, bookGenerations[id.bookId] ?: 0L)
+        Token(allGeneration, chapterGenerations[id] ?: 0L, bookGenerations[id.bookId] ?: 0L)
     }
 
     internal fun isCurrent(id: PreparedChapterId, token: Token) = synchronized(generations) {

@@ -24,13 +24,4 @@ class EndpointAutomaticPreparationTest {
         assertFalse(automaticPackInstalled(NeuralVoicePackage.KOKORO, { false }, all, all))
         assertFalse(automaticPackInstalled(null, all, all, all))
     }
-
-    @Test
-    fun `the auto prepare notice is not offered for the speech server voice`() {
-        assertFalse(showsAutoPrepareNotice(isNarration = false, settingsShowIt = true, voiceId = ENDPOINT_VOICE_ID))
-        assertTrue(showsAutoPrepareNotice(isNarration = false, settingsShowIt = true, voiceId = null))
-        assertTrue(showsAutoPrepareNotice(isNarration = false, settingsShowIt = true, voiceId = "kokoro:heart"))
-        assertFalse(showsAutoPrepareNotice(isNarration = true, settingsShowIt = true, voiceId = null))
-        assertFalse(showsAutoPrepareNotice(isNarration = false, settingsShowIt = false, voiceId = null))
-    }
 }

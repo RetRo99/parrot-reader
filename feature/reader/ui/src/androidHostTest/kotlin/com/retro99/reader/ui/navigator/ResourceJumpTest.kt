@@ -1,6 +1,9 @@
 package com.retro99.reader.ui.navigator
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +15,25 @@ import kotlin.test.assertEquals
  * resource instead of the locator; a go() within the resource always landed.
  */
 class ResourceJumpTest {
+
+    @Test
+    fun `cross resource jump stays active until its final page arrives`() = runTest {
+        val resource = MutableStateFlow("old")
+        val page = MutableStateFlow("old page")
+        val jump = async {
+            goAcrossResources("new", "old", resource, settle = { page.first { it == "target page" } }) {
+                if (resource.value == "old") {
+                    resource.value = "new"
+                    page.value = "intermediate page"
+                }
+            }
+        }
+        runCurrent()
+        assertEquals(false, jump.isCompleted)
+        page.value = "target page"
+        runCurrent()
+        assertEquals(true, jump.isCompleted)
+    }
 
     /** Readium as seen on the phones: [go] into another resource lands on its last page. */
     private class RacingReadium(resource: String, var page: Int) {

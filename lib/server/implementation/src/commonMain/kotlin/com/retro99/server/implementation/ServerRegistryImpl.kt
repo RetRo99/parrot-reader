@@ -18,6 +18,7 @@ import com.retro99.server.api.PublicCatalogueSources
 import com.retro99.server.api.ServerConfig
 import com.retro99.server.api.ServerCredentials
 import com.retro99.server.api.ServerRegistry
+import com.retro99.server.api.RowIds
 import com.retro99.server.api.SourceDefinition
 import com.retro99.server.api.ServerType
 import com.retro99.base.server.isCatalogue
@@ -26,6 +27,7 @@ import com.retro99.server.api.OpdsAccountDetails
 import com.retro99.server.api.CatalogueAccountEditor
 import com.retro99.server.api.CatalogueAccessStore
 import com.retro99.server.api.CatalogueWorkController
+import com.retro99.server.api.AddressSalt
 import com.retro99.server.api.DuplicateServerException
 import com.retro99.user.api.UserRegistry
 import kotlinx.coroutines.CoroutineScope
@@ -264,6 +266,15 @@ class ServerRegistryImpl(
             addedAt = Clock.System.now().toEpochMilliseconds(),
             instanceIds = instanceIds,
         ).let { preset?.copy(addedAt = it.addedAt) ?: definition?.initialConfig(it) ?: it }
+            .let { fresh ->
+                val previous = _servers.value[id]
+                // A setup is born with its own row id (Dropbox: its account; a built-in public catalogue: its fixed id); a re-saved id keeps the one it had.
+                when {
+                    fresh.type == ServerType.Dropbox || fresh.rowId != null || preset != null -> fresh
+                    previous != null -> fresh.copy(rowId = previous.rowId, rowFresh = previous.rowFresh, movedTo = previous.movedTo, legacyAddress = previous.legacyAddress)
+                    else -> fresh.copy(rowId = RowIds.newId(), rowFresh = true)
+                }
+            }
 
         val previousServers = _servers.value
         persistStateMutation(
@@ -355,10 +366,11 @@ class ServerRegistryImpl(
             // What a preset said about its own catalogue says nothing about another one. A
             // search address kept across a move would send what the user types to the old host.
             // The custom headers are secrets for the old host: they do not follow the catalogue to another one.
-            val stored = if (moved) config.copy(searchTemplate = null, listEntriesAreBooks = false, headers = emptyList(), accountName = null, accountNameRemoved = false) else config
+            val (stored, siblings) = (if (moved) config.copy(searchTemplate = null, listEntriesAreBooks = false, headers = emptyList(), accountName = null, accountNameRemoved = false) else config)
+                .withRowFields(previous).let { settleRow(previous, it) }
             persistStateMutation(
                 previousValue = _servers.value,
-                updatedValue = _servers.value + (config.id to stored),
+                updatedValue = _servers.value + (config.id to stored) + siblings,
                 update = { _servers.value = it },
                 persist = ::persistCatalogueSources,
             )
@@ -372,14 +384,80 @@ class ServerRegistryImpl(
                 ?.let { throw DuplicateServerException(it.id) }
         }
         // The custom headers are secrets for the old host: they do not follow the server to another one.
-        val stored = if (previous != null && !ServerAddress.sameOrigin(previous.baseUrl, config.baseUrl)) config.copy(headers = emptyList()) else config
+        val (stored, siblings) = (if (previous != null && !ServerAddress.sameOrigin(previous.baseUrl, config.baseUrl)) config.copy(headers = emptyList()) else config)
+            .let { if (previous == null) it else it.withRowFields(previous) }
+            .let { settleRow(previous, it) }
         persistStateMutation(
             previousValue = _servers.value,
-            updatedValue = _servers.value + (config.id to stored),
+            updatedValue = _servers.value + (config.id to stored) + siblings,
             update = { _servers.value = it },
             persist = ::persistServers,
         )
     }
+
+    /**
+     * What an edit does to the row this setup belongs to (this phone only): the row id stays (a move is an edit of the same row), an
+     * address that changed ends "waits for the new address" ([ServerConfig.movedTo]), and a setup that never had an id gets the one its
+     * row has been named by (the fingerprint of the address it had), so the row keeps its name after the move. Without the salt, or with an
+     * address that never synced, there is no such row: the setup gets a new id.
+     */
+    private suspend fun ServerConfig.withRowFields(previous: ServerConfig): ServerConfig {
+        if (type == ServerType.Dropbox) return this
+        val keptId = rowId ?: previous.rowId
+        val changed = rowAddress(previous) != rowAddress(this)
+        val movedTo = if (changed && movedTo == previous.movedTo) null else movedTo
+        if (keptId != null || !changed) return copy(rowId = keptId, movedTo = movedTo)
+        // The old row's name is the fingerprint of the old address; without the salt it cannot be made, so it is remembered and made at the first read with one.
+        val was = previous.legacyAddress ?: ServerAddress.syncable(previous.baseUrl)?.takeIf { previous.name.none { c -> c == '@' } }
+            ?: return copy(rowId = RowIds.newId(), legacyAddress = null, movedTo = movedTo)
+        val salt = addressSalt() ?: return copy(legacyAddress = was, movedTo = movedTo)
+        return copy(rowId = SourceDefinition.fingerprintOf(was, salt), legacyAddress = null, movedTo = movedTo)
+    }
+
+    /**
+     * QA-BUG-3431, 3435, 3437, 3439, 3440. A setup from before row ids is named by its address, so setups of one address share one name and none
+     * of them syncs. When an edit names [stored] (its address changed), the edited setup and every other no-id setup of that old address (the
+     * group) get a row id of their own in the same write, so every one of them syncs under a name of its own, and two phones that edit
+     * different setups of the group still give the same setup the same id (the edited one is taken as it was before the edit).
+     * An id comes from what every phone holds: the old address and the name; setups of one name add their synced content (never the local id,
+     * which differs per phone). Setups still equal in all of it cannot be told apart by any phone: they get random ids, which leaves a row
+     * more on the account but never a swap. Without the salt nothing is minted: the edited setup waits ([ServerConfig.legacyAddress]) and the
+     * group stays unsynced. Returns [stored] (possibly with its id) and the siblings that got one.
+     * shortcut: setups of one name whose synced content differs between phones before minting can pair crosswise (QA-BUG-3445); the settings
+     * written by one phone's edit can then land on the other phone's setup of that name. Needs a content-free id that two phones can agree on.
+     */
+    private suspend fun settleRow(previous: ServerConfig?, stored: ServerConfig): Pair<ServerConfig, Map<String, ServerConfig>> {
+        val none = stored to emptyMap<String, ServerConfig>()
+        if (previous == null || previous.rowId != null || stored.type == ServerType.Dropbox || stored.rowId == null && stored.legacyAddress == null) return none
+        val was = oldRowAddress(previous) ?: return none
+        val siblings = _servers.value.values.filter { it.id != stored.id && it.type == stored.type && it.rowId == null && oldRowAddress(it) == was }
+        if (siblings.isEmpty()) return none
+        val salt = addressSalt() ?: return none
+        val editedInGroup = stored.rowId == null || stored.rowId == SourceDefinition.fingerprintOf(was, salt)
+        val members = siblings + listOfNotNull(previous.takeIf { editedInGroup })
+        val nameCounts = members.groupingBy { it.name }.eachCount()
+        val tieCounts = members.groupingBy { it.name to syncedKey(it) }.eachCount()
+        fun idOf(member: ServerConfig): String =
+            if (tieCounts.getValue(member.name to syncedKey(member)) > 1) RowIds.newId()
+            else SourceDefinition.fingerprintOfText("sibling:$was:${member.name}" + if (nameCounts.getValue(member.name) > 1) ":${syncedKey(member)}" else "", salt)
+        val settled = if (editedInGroup) stored.copy(rowId = idOf(previous), legacyAddress = null) else stored
+        return settled to siblings.associate { it.id to it.copy(rowId = idOf(it), legacyAddress = null) }
+    }
+
+    /** What of a setup syncs and is the same on every phone (not the local id, headers, local address or timestamps). */
+    private fun syncedKey(c: ServerConfig) =
+        listOf(c.enabled, c.listEntriesAreBooks, c.instanceIds.joinToString(","), c.accountName, c.accountNameRemoved, c.searchTemplate).joinToString("|")
+
+    /** The address a setup without a row id is named by, in one spelling; null when it is no synced row. */
+    private fun oldRowAddress(config: ServerConfig): String? =
+        (config.legacyAddress ?: ServerAddress.syncable(config.baseUrl)?.takeIf { config.name.none { c -> c == '@' } })?.let(SourceDefinition::canonicalUrl)
+
+    /** The address as it travels (the query is cut): two spellings of one are one address. */
+    private fun rowAddress(config: ServerConfig): String =
+        SourceDefinition.canonicalUrl(ServerAddress.syncable(config.baseUrl) ?: config.baseUrl)
+
+    override suspend fun addressSalt(): ByteArray? =
+        userRegistry.getActiveProfileId()?.let { AddressSalt.readSignedIn(preferences, it) }
 
     override suspend fun removeServer(serverId: String) = catalogueChanges.withLock {
         val catalogueOf = mutex.withLock {

@@ -68,8 +68,11 @@ enum class AcquisitionFailureReason(val key: String) {
     /** The connection was lost, timed out, or the file arrived incomplete. Retry. */
     Connection("connection"),
 
-    /** Larger than Parrot adds. Dismiss. */
+    /** Larger than the download limit. Dismiss. */
     TooLarge("too_large"),
+
+    /** Larger than the converter can handle on this device. Dismiss. */
+    ConversionTooLarge("conversion_too_large"),
 
     /** Not enough space on this device. Retry. */
     Storage("storage"),
@@ -86,6 +89,9 @@ enum class AcquisitionFailureReason(val key: String) {
     /** The catalogue asks for account details. Sign in. */
     SignIn("sign_in"),
     ;
+
+    val isDismissible: Boolean
+        get() = this == TooLarge || this == ConversionTooLarge || this == Invalid || this == Protected
 
     companion object {
         fun fromKey(key: String): AcquisitionFailureReason? = entries.firstOrNull { reason -> reason.key == key }

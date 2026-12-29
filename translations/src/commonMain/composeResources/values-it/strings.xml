@@ -2,12 +2,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="positions_intro">A che punto sei in ogni versione di %1$s. Sceglierne una sposta le altre allo stesso punto.</string>
     <string name="positions_format_ebook">eBook</string>
-    <!-- translate -->
-    <string name="car_reading_voice">Reading voice</string>
-    <!-- translate -->
-    <string name="car_offline_voice_unavailable">No offline reading voice is available for this book. Set up a voice in Parrot when parked.</string>
-    <!-- translate -->
-    <string name="car_format_epub_listening">EPUB Listening</string>
+    <string name="car_reading_voice">Voce di lettura</string>
+    <string name="car_offline_voice_unavailable">Nessuna voce di lettura offline è disponibile per questo libro. Configura una voce in Parrot quando sei fermo.</string>
+    <string name="car_format_epub_listening">Ascolto EPUB</string>
     <string name="positions_format_audio">Audiolibro</string>
     <string name="positions_format_readalong">Lettura guidata</string>
     <string name="positions_on_device">Su %1$s</string>
@@ -23,8 +20,7 @@
     <string name="positions_server_stale">Impossibile controllare il server ora: questo è l'ultimo punto noto.</string>
     <string name="positions_use_selected">Usa questa posizione…</string>
     <string name="positions_loading">Caricamento…</string>
-    <!-- translate -->
-    <string name="reader_still_opening">Still opening…</string>
+    <string name="reader_still_opening">Apertura in corso…</string>
     <string name="positions_load_error">Impossibile caricare le posizioni</string>
     <string name="positions_load_error_help">Controlla la connessione e riprova. Non è stato modificato nulla.</string>
     <string name="positions_try_again">Riprova</string>
@@ -433,9 +429,6 @@
     <string name="reader_tts_prepare_upcoming_while_charging" tools:ignore="MissingTranslation">Prepara i prossimi capitoli in carica</string>
     <string name="reader_tts_prepare_upcoming_while_charging_sub" tools:ignore="MissingTranslation">I capitoli successivi dei libri che leggi o ascolti, mentre il telefono è in carica e ha spazio. Android potrebbe metterlo in pausa.</string>
     <string name="reader_tts_prepare_upcoming_while_charging_sub_ios" tools:ignore="MissingTranslation">I capitoli successivi dei libri che leggi o ascolti, mentre %1$s è in carica e ha spazio. iOS sceglie il momento, di solito di notte.</string>
-    <string name="reader_tts_auto_on_notice" tools:ignore="MissingTranslation">Parrot ora preparerà i prossimi capitoli mentre il telefono è in carica.</string>
-    <string name="reader_tts_auto_on_notice_ok" tools:ignore="MissingTranslation">OK</string>
-    <string name="reader_tts_auto_on_notice_settings" tools:ignore="MissingTranslation">Impostazioni</string>
     <string name="reader_tts_auto_never" tools:ignore="MissingTranslation">Non è ancora partito. Partirà alla prossima ricarica.</string>
     <string name="reader_tts_auto_last_night" tools:ignore="MissingTranslation">Ieri notte: %1$s di %2$s</string>
     <string name="reader_tts_auto_last_run" tools:ignore="MissingTranslation">Ultima esecuzione: %1$s, %2$s</string>
@@ -469,6 +462,10 @@
     <string name="reader_tts_prepared_chapter_slow_sub_short" tools:ignore="MissingTranslation">Questa voce legge più lentamente di quanto parla su questo telefono. Prepara prima il capitolo e andrà fluido, anche offline. Richiede meno di un minuto · %1$s.</string>
     <string name="reader_tts_prepared_chapter_slow_sub_plain" tools:ignore="MissingTranslation">Questa voce legge più lentamente di quanto parla su questo telefono. Prepara prima il capitolo e andrà fluido, anche offline.</string>
     <string name="reader_tts_prepared_chapter_slow_prepare" tools:ignore="MissingTranslation">Prepara capitolo</string>
+    <string name="reader_tts_stall_offer">Preparare il prossimo capitolo per una riproduzione più fluida?</string>
+    <string name="reader_tts_stall_offer_dismiss">Continua ad ascoltare</string>
+    <string name="reader_tts_stall_offer_queue_full">La coda è piena. Rimuovi un capitolo per aggiungere questo.</string>
+    <string name="reader_tts_stall_offer_low_storage">Non c'è spazio sufficiente per preparare il prossimo capitolo. Libera spazio e riprova.</string>
     <string name="reader_tts_falling_behind" tools:ignore="MissingTranslation">Al momento questo telefono non riesce a stare al passo con questa voce.</string>
     <string name="reader_tts_switch_to_supertonic" tools:ignore="MissingTranslation">Passa a Supertonic</string>
     <string name="reader_tts_switch_to_supertonic_download" tools:ignore="MissingTranslation">Passa a Supertonic (download di %1$d MB)</string>
@@ -1291,6 +1288,16 @@
     <string name="reader_full_screen" tools:ignore="MissingTranslation">Schermo intero</string>
     <string name="reader_full_screen_sub" tools:ignore="MissingTranslation">Nascondi la barra di stato del telefono durante la lettura</string>
     <string name="reader_position" tools:ignore="MissingTranslation">Posizione</string>
+    <string name="reader_scrub_audio_line">%1$s ascoltati · %2$s rimanenti</string>
+    <string name="reader_scrub_hours_minutes">%1$d h %2$d min</string>
+    <string name="reader_scrub_minutes">%1$d min</string>
+    <string name="reader_scrub_back_to">Torna al %1$d%</string>
+    <string name="reader_scrub_destination">Destinazione</string>
+    <string name="reader_scrub_go">Vai</string>
+    <string name="reader_scrub_cancel">Annulla</string>
+    <string name="reader_scrub_prev_chapter">Capitolo precedente</string>
+    <string name="reader_scrub_next_chapter">Capitolo successivo</string>
+    <string name="reader_scrub_go_to">Vai a %1$s</string>
     <string name="reader_progress_line" tools:ignore="MissingTranslation">La riga di progresso mostra</string>
     <string name="reader_progress_line_nothing" tools:ignore="MissingTranslation">Niente</string>
     <string name="reader_book_pages" tools:ignore="MissingTranslation">Numeri di pagina del libro</string>
@@ -2045,6 +2052,8 @@
     <string name="saved_too_long" tools:ignore="MissingTranslation">È troppo lungo per essere evidenziato</string>
     <string name="saved_ribbon_a11y" tools:ignore="MissingTranslation">Questa pagina ha un segnalibro</string>
     <string name="saved_row_a11y" tools:ignore="MissingTranslation">%1$s, %2$s, %3$d percento: %4$s</string>
+    <string name="saved_row_a11y_word" tools:ignore="MissingTranslation">%1$s, %2$s, pagina nell'impaginazione attuale, %3$d percento del libro: %4$s</string>
+    <string name="saved_row_a11y_unavailable" tools:ignore="MissingTranslation">%1$s, %2$s, percentuale di pagina non disponibile nell'impaginazione attuale: %3$s</string>
     <string name="saved_row_a11y_listening" tools:ignore="MissingTranslation">%1$s, %2$s, ascolto a %3$s: %4$s</string>
     <string name="saved_row_a11y_note" tools:ignore="MissingTranslation">%1$s. Nota: %2$s</string>
     <string name="saved_delete_a11y" tools:ignore="MissingTranslation">Elimina %1$s</string>
@@ -2452,6 +2461,7 @@
     <string name="catalogue_failure_connection" tools:ignore="MissingTranslation">Non completato · connessione persa</string>
     <string name="catalogue_failure_needs_connector" tools:ignore="MissingTranslation">Impossibile scaricare in questo browser · questo catalogo richiede Parrot Connector, oppure l'app Parrot su Android o iPhone</string>
     <string name="catalogue_failure_too_large" tools:ignore="MissingTranslation">Troppo grande per essere aggiunto · %1$s (il limite è %2$s)</string>
+    <string name="catalogue_failure_conversion_too_large">Questo file è troppo grande per essere convertito qui.</string>
     <string name="catalogue_failure_storage" tools:ignore="MissingTranslation">Spazio insufficiente su %1$s · servono %2$s</string>
     <string name="catalogue_failure_invalid" tools:ignore="MissingTranslation">Questo file non è un libro che Parrot può aprire</string>
     <string name="catalogue_failure_protected" tools:ignore="MissingTranslation">Questo file è protetto (DRM) e non può essere aperto</string>
@@ -3471,16 +3481,27 @@
     <string name="books_audio_import_failed" tools:ignore="MissingTranslation">Impossibile aggiungere questo audiolibro. Un file potrebbe essere danneggiato o non essere audio.</string>
     <string name="books_audio_import_no_space" tools:ignore="MissingTranslation">Spazio libero insufficiente su questo telefono per questo audiolibro.</string>
     <string name="books_audio_confirm_left_out" tools:ignore="MissingTranslation">Questa cartella è molto grande, quindi alcuni file sono stati esclusi. Aggiungi il resto scegliendo una cartella più piccola.</string>
-    <string name="xray_title">Chi è?</string>
-    <plurals name="xray_mentions">
-        <item quantity="one">Citato %1$d volta finora</item>
-        <item quantity="other">Citato %1$d volte finora</item>
-    </plurals>
-    <string name="xray_first">Apparso per la prima volta in %1$s</string>
-    <string name="xray_first_untitled">Apparso prima nel libro</string>
+    <string name="xray_title">X-Ray</string>
     <string name="xray_neighbours">Spesso vicino a: %1$s</string>
-    <string name="xray_partial">È coperta solo la prima parte del libro.</string>
-    <string name="xray_only_read">Solo il testo che hai letto.</string>
+    <plurals name="xray_mentions_read">
+        <item quantity="one">%1$d menzione finora · solo ciò che hai letto</item>
+        <item quantity="other">%1$d menzioni finora · solo ciò che hai letto</item>
+    </plurals>
+    <plurals name="xray_mentions_partial">
+        <item quantity="one">%1$d menzione finora · solo la prima parte del libro</item>
+        <item quantity="other">%1$d menzioni finora · solo la prima parte del libro</item>
+    </plurals>
+    <string name="xray_first_label">Prima apparizione</string>
+    <string name="xray_first_description">Appare per la prima volta in %1$s. Vai lì.</string>
+    <plurals name="xray_show_all_mentions">
+        <item quantity="one">Mostra %1$d menzione</item>
+        <item quantity="other">Mostra tutte le %1$d menzioni</item>
+    </plurals>
+    <plurals name="xray_show_all_quotes">
+        <item quantity="one">Mostra %1$d citazione</item>
+        <item quantity="other">Mostra tutte le %1$d citazioni</item>
+    </plurals>
+    <string name="xray_show_fewer">Mostra meno</string>
     <string name="cast_switch">Cast</string>
     <string name="cast_switch_description">Voci diverse per i personaggi. Parrot legge il libro una volta per capire chi parla.</string>
     <string name="cast_status_starting">Un attimo…</string>
@@ -3846,7 +3867,7 @@
     <string name="reader_own_voice_permission">Parrot ha bisogno del microfono per registrare la tua voce. Consentilo nelle impostazioni del telefono.</string>
     <string name="reader_own_voice_mic_failed">La registrazione non ha funzionato. Riprova.</string>
     <string name="reader_own_voice_licence_title">Licenza della tua voce</string>
-    <string name="reader_own_voice_licence_text">La tua voce è creata con Pocket TTS di Kyutai (https://github.com/kyutai-labs/pocket-tts), eseguito con sherpa-onnx (licenza Apache 2.0, https://github.com/k2-fsa/sherpa-onnx) da un’esportazione ONNX del modello realizzata da terzi. I pesi del modello sono pubblicati con licenza Creative Commons Attribuzione 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/\n\nUsa solo la tua voce. La tua registrazione resta sui tuoi dispositivi; se hai effettuato l’accesso, una copia è conservata nel tuo account Parrot Cloud così anche un nuovo telefono ha la tua voce.</string>
+    <string name="reader_own_voice_licence_text">La tua voce è creata con Pocket TTS di Kyutai (https://github.com/kyutai-labs/pocket-tts, licenza MIT), da un’esportazione ONNX del modello realizzata da KevinAHM (https://github.com/KevinAHM/pocket-tts-onnx-export). I pesi del modello sono pubblicati con licenza Creative Commons Attribuzione 4.0 (CC BY 4.0), credito: KevinAHM: https://creativecommons.org/licenses/by/4.0/ . Viene eseguito con sherpa-onnx (licenza Apache 2.0, https://github.com/k2-fsa/sherpa-onnx).\n\nClona una voce solo con il consenso di chi parla. In Parrot puoi registrare solo la tua voce. La tua registrazione resta sui tuoi dispositivi; se hai effettuato l’accesso, una copia è conservata nel tuo account Parrot Cloud così anche un nuovo telefono ha la tua voce.</string>
     <string name="reader_own_voice_close">Chiudi</string>
     <string name="webdav_type_name">Server WebDAV</string>
     <string name="webdav_settings_header_time">Server WebDAV · controllato %1$s</string>
@@ -3901,7 +3922,7 @@
     <string name="endpoint_test">Prova la connessione</string>
     <string name="endpoint_testing">Prova in corso…</string>
     <string name="endpoint_test_ok">Funziona: il server ha risposto con la voce.</string>
-    <string name="endpoint_sync_note">Indirizzo, modello, voce e chiave restano per ora su questo telefono: configurali di nuovo su un nuovo telefono.</string>
+    <string name="endpoint_sync_note">L’indirizzo e la chiave restano su questo telefono: inserisci di nuovo l’indirizzo su un nuovo telefono e il modello e la voce torneranno dal tuo account.</string>
     <string name="endpoint_problem_no_url">Inserisci l’indirizzo del server.</string>
     <string name="endpoint_problem_bad_url">Questo indirizzo non sembra corretto. Deve iniziare con https://</string>
     <string name="endpoint_problem_insecure">http:// funziona solo per un server della tua rete. Usa https:// per tutti gli altri.</string>
@@ -4182,14 +4203,10 @@
     <string name="onboarding_card_read_aloud">Letto ad alta voce da %1$s</string>
     <string name="onboarding_card_download">Scarica la voce · %1$d MB</string>
     <string name="onboarding_card_download_unknown">Scarica la voce</string>
-    <!-- translate -->
-    <string name="onboarding_card_play_with">Play with %1$s</string>
-    <!-- translate -->
-    <string name="onboarding_card_play_after_download">Available when the download finishes.</string>
-    <!-- translate -->
-    <string name="onboarding_card_downloading">Downloading %1$s · %2$d of %3$d MB</string>
-    <!-- translate -->
-    <string name="onboarding_card_downloading_unknown">Downloading %1$s · %2$d MB</string>
+    <string name="onboarding_card_play_with">Riproduci con %1$s</string>
+    <string name="onboarding_card_play_after_download">Disponibile al termine del download.</string>
+    <string name="onboarding_card_downloading">Download di %1$s · %2$d di %3$d MB</string>
+    <string name="onboarding_card_downloading_unknown">Download di %1$s · %2$d MB</string>
     <string name="onboarding_card_wait">Riproduci apparirà qui quando sarà pronto.</string>
     <string name="guide_tip_pane">Suggerimento</string>
     <string name="guide_got_it">Ho capito</string>
@@ -4223,8 +4240,11 @@
     <string name="guide_pl_back">Ti è sfuggito qualcosa? Questo torna indietro di una frase.</string>
     <string name="guide_pl_back_web">Ti è sfuggito qualcosa? Questo torna indietro di una frase. Oppure premi ←.</string>
     <string name="guide_pl_speed">Cambia la velocità di lettura, da 0,5× a 2×.</string>
+    <string name="guide_pl_speed_inline">Cambia la velocità di lettura di Parrot.</string>
     <string name="guide_pl_voice">Prova un’altra voce. Una nuova voce si scarica una volta e poi funziona offline.</string>
+    <string name="guide_pl_voice_inline">Prova un’altra voce. Alcune vanno scaricate una sola volta.</string>
     <string name="guide_pl_sleep">Ascolti a letto? Imposta un timer di spegnimento: dopo un certo tempo o a fine capitolo.</string>
+    <string name="guide_pl_sleep_inline">Metti in pausa dopo il tempo impostato o alla fine del capitolo.</string>
     <string name="guide_cn_done">I libri di questa biblioteca ora compaiono in Libri. Il punto di lettura si sincronizza in entrambe le direzioni.</string>
     <string name="guide_rd_zones_screen_reader">Per girare pagina, apri il menu delle azioni sul testo della pagina e scegli Pagina successiva o Pagina precedente.</string>
     <string name="guide_settings_replay">Rivedi il tour</string>
@@ -4233,14 +4253,10 @@
     <string name="connect_empty_title">Nessuna biblioteca collegata</string>
     <string name="connect_empty_message">Porta i libri che tieni già altrove. Parrot li legge e li riproduce come qualsiasi altro libro.</string>
     <string name="catalogue_downloads_finished">Aggiunti alla libreria nelle ultime 24 ore</string>
-    <!-- translate -->
-    <string name="catalogue_offline_after_download">Available offline after download</string>
-    <!-- translate -->
-    <string name="catalogue_preparing_to_add">Preparing to add…</string>
-    <!-- translate -->
-    <string name="catalogue_checking_available_files">Checking available files…</string>
-    <!-- translate -->
-    <string name="catalogue_no_downloadable_edition">No downloadable edition available</string>
+    <string name="catalogue_offline_after_download">Disponibile offline dopo il download</string>
+    <string name="catalogue_preparing_to_add">Preparazione dell'aggiunta…</string>
+    <string name="catalogue_checking_available_files">Controllo dei file disponibili…</string>
+    <string name="catalogue_no_downloadable_edition">Nessuna edizione scaricabile disponibile</string>
     <string name="add_books_free_row">Cataloghi</string>
     <string name="add_books_free_row_sub">Sfoglia i cataloghi salvati e scopri libri per la tua libreria.</string>
     <string name="free_books_lead">Sfoglia un catalogo e aggiungi alla tua libreria i libri che desideri.</string>
@@ -4265,6 +4281,7 @@
     <string name="selection_menu_word_already_saved">“%1$s” è già salvata</string>
     <string name="selection_menu_opening">Quando seleziono del testo</string>
     <string name="selection_menu_preview_mode">Anteprima sopra il menu</string>
+    <string name="selection_menu_xray_hint">Mostra chi o cosa è un nome selezionato, in Altro.</string>
     <string name="selection_menu_preview_unavailable">Disponibile se scegli “%1$s” qui sopra.</string>
     <string name="selection_menu_cast_unavailable">La funzione Cast non è disponibile in questa versione.</string>
     <string name="selection_menu_translation_unavailable_opening">%1$s · La traduzione integrata non è disponibile qui. Quando selezioni del testo si apre il tuo menu.</string>

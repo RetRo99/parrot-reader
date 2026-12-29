@@ -373,7 +373,7 @@ class CatalogueBookPageTest {
             h.page.cancelDownload(); runCurrent(); assertTrue(h.queue.cancelled.isEmpty())
             h.page.failureAction(); runCurrent()
             if (reason == AcquisitionFailureReason.SignIn) assertNotNull(h.state.signIn)
-            else assertEquals(if (reason in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)) "dismiss" else "retry", h.queue.actions.last())
+            else assertEquals(if (reason in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)) "dismiss" else "retry", h.queue.actions.last())
         }
         h.queue.rows.value = listOf(acquisition(AcquisitionState.Interrupted)); runCurrent()
         h.page.failureAction(); runCurrent(); assertEquals("startAgain", h.queue.actions.last())

@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 /** Every translated string keeps the placeholders, escapes and entities of the English one, and names nothing the English does not. */
 class TranslationPlaceholdersTest {
     private val root = File("src/commonMain/composeResources")
-    private val languages = listOf("de", "es", "fr", "pt", "it")
+    private val languages = translatedLanguages
 
     private val token = Regex("""%\d*\$?[sd]|\\n|\\t|\\\\|\\u[0-9a-fA-F]{4}|&\w+;""")
 
@@ -53,6 +53,16 @@ class TranslationPlaceholdersTest {
         else -> null
     }
 
+    /**
+     * A plural form answers to the English "other": English has no "few", "many" or "two", and where "one" also
+     * means 21 or 101 it shows the number. A plain "one" may follow either English form ("1 book" or "%1$d book").
+     */
+    private fun pluralFault(english: Map<String, String>, lang: String, key: String, text: String): String? {
+        val other = english[key.substringBeforeLast(':') + ":other"] ?: return null
+        val strict = fault(other, text)
+        return if (key.endsWith(":one") && lang !in oneAlsoMeansMore) strict?.let { fault(english[key] ?: other, text) } else strict
+    }
+
     @Test
     fun everyTranslatedStringKeepsTheEnglishPlaceholders() {
         val english = read("values")
@@ -60,7 +70,10 @@ class TranslationPlaceholdersTest {
         for (lang in languages) {
             val translated = read("values-$lang")
             // Keys in only one file are for another test to count: work in progress elsewhere adds and renames English strings.
-            val faults = translated.mapNotNull { (key, text) -> english[key]?.let { fault(it, text) }?.let { "$lang $key: $it" } }
+            val faults = translated.mapNotNull { (key, text) ->
+                val found = if (key.startsWith("p:")) pluralFault(english, lang, key, text) else english[key]?.let { fault(it, text) }
+                found?.let { "$lang $key: $it" }
+            }
             assertEquals(emptyList(), faults, "Strings that changed a placeholder, escape or entity")
         }
     }
@@ -76,12 +89,35 @@ class TranslationPlaceholdersTest {
     }
 
     @Test
+    fun aPluralFormIsCheckedAgainstTheEnglishFormItStandsFor() {
+        val english = mapOf("p:left:one" to "1 book left", "p:left:other" to "%1\$d books left")
+        assertEquals(null, pluralFault(english, "pl", "p:left:one", "Została 1 książka"), "one is exactly 1 in Polish")
+        assertEquals(null, pluralFault(english, "pl", "p:left:one", "Została %1\$d książka"))
+        assertEquals(null, pluralFault(english, "pl", "p:left:few", "Zostały %1\$d książki"), "English has no few: it answers to other")
+        assertTrue(pluralFault(english, "pl", "p:left:many", "Zostało książek") != null, "a form that lost the number")
+        assertEquals(null, pluralFault(english, "sl", "p:left:one", "Ostaja %1\$d knjiga"))
+        assertTrue(pluralFault(english, "sl", "p:left:one", "Ostaja 1 knjiga") != null, "one is also 101 in Slovenian: it must show the number")
+    }
+
+    @Test
+    fun everyPluralHasTheFormsItsLanguageNeeds() {
+        for (lang in languages) {
+            val wanted = pluralForms[lang] ?: setOf("one", "other")
+            val forms = read("values-$lang").keys.filter { it.startsWith("p:") }
+                .groupBy({ it.substringBeforeLast(':') }, { it.substringAfterLast(':') })
+            val faults = forms.filterValues { it.toSet() != wanted }.map { (key, found) -> "$lang $key has $found, needs $wanted" }
+            assertEquals(emptyList(), faults)
+        }
+    }
+
+    @Test
     fun everyLanguageTranslatesAlmostEverything() {
         val english = read("values")
         for (lang in languages) {
             val translated = read("values-$lang")
             val missing = english.keys - translated.keys
-            val extra = translated.keys - english.keys
+            // A plural form English has no use for (few, many, two) is not an extra key.
+            val extra = translated.keys.filter { it !in english && !(it.startsWith("p:") && it.substringBeforeLast(':') + ":other" in english) }
             // Reported, not failed: other branches add, rename and remove English strings. A large gap is a real fault.
             println("$lang: ${missing.size} of ${english.size} English strings have no translation, ${extra.size} translated keys are not in English: ${(missing + extra).take(20)}")
             assertTrue(missing.size * 100 < english.size * 15, "$lang misses ${missing.size} of ${english.size}")

@@ -30,4 +30,18 @@ data class ServerConfig(
     val accountName: String? = null,
     /** True after the user removed the account or its name on this phone, until a name is set again: only then does the synced row tell other phones to clear their hint. */
     val accountNameRemoved: Boolean = false,
+    /**
+     * The id of this setup's synced row (kept on this phone only, never synced as a field). Null: a setup that never got one, whose row is
+     * named by the fingerprint of its address (how rows on accounts were named before ids), until it is edited.
+     */
+    val rowId: String? = null,
+    /** A new setup whose row id is its own and was never pushed or attached to a row: the one kind of setup a pulled row of the same address may attach to. */
+    val rowFresh: Boolean = false,
+    /** The fingerprint (tagged with the salt it was made under, see [SourceDefinition.markMoved]) the account's row holds when it is not this address's (the row moved here from another address): this phone waits for the address to be added. */
+    val movedTo: String? = null,
+    /**
+     * The address this setup had when it was edited while it had no row id and the account had no salt yet (this phone only, never synced): the id
+     * it gets at the first read with a salt is the fingerprint of this address, the name its row has on the account.
+     */
+    val legacyAddress: String? = null,
 )

@@ -40,6 +40,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -110,7 +111,10 @@ class CloudSignOutRetainedChangesTest {
         val users = koin.get<UserRegistry>()
         val cloudLogout = koin.get<BulkCloudLogout>()
         users.createProfile("other-profile", "Other profile", null)
+        val accounts = koin.get<CloudAccountRepository>()
         repeat(50) {
+            // Switching back to PROFILE restores its session in the background too; target() refuses while that runs (QA-BUG-3180).
+            accounts.observeAuthState().first { it != CloudAuthState.RestoringSession }
             val target = cloudLogout.target()
             val cleaning = CompletableDeferred<Unit>()
 

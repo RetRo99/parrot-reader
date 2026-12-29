@@ -24,7 +24,7 @@ class DefaultAcquisitionClassifier : OpdsAcquisitionClassifier {
             else -> null
         }
         if (link.isTemplate || !recognized) return OpdsAcquisitionAction.NotAvailable(reason ?: OpdsUnavailableReason.UNSUPPORTED_FORMAT)
-        if (reason == null && link.indirectAcquisition == null && link.isOpenable(capabilities)) {
+        if (reason == null && link.indirectAcquisition == null && link.isOpenable(capabilities, relations)) {
             return OpdsAcquisitionAction.Download(link)
         }
         val unavailable = reason ?: OpdsUnavailableReason.UNSUPPORTED_FORMAT
@@ -55,9 +55,18 @@ class DefaultAcquisitionClassifier : OpdsAcquisitionClassifier {
     }
 
     /** A direct payload of a type this client opens (no "indirect" parameter). */
-    private fun OpdsLink.isOpenable(capabilities: OpdsClientCapabilities): Boolean {
+    private fun OpdsLink.isOpenable(capabilities: OpdsClientCapabilities, relations: Set<String>): Boolean {
         val type = mediaType ?: return false
-        return type.parameter("indirect") == null && type.mediaName().lowercase() in capabilities.openableMediaTypes
+        val name = type.mediaName().lowercase()
+        if (type.parameter("indirect") != null || name !in capabilities.openableMediaTypes) return false
+        // Generic HTML acquisition links often open a provider page. An explicit download or an
+        // HTML file address identifies the links that are meant to be imported.
+        if (name == "text/html" || name == "application/xhtml+xml") {
+            val extension = resolvedHref.orEmpty().substringBefore('#').substringBefore('?')
+                .substringAfterLast('/').substringAfterLast('.', "").lowercase()
+            return extension in setOf("html", "htm", "xhtml") || "open-access" in relations || "download" in relations
+        }
+        return true
     }
 
     private fun OpdsLink.isWebLink() = !isTemplate && mediaType?.mediaName() in setOf("text/html", "application/xhtml+xml")

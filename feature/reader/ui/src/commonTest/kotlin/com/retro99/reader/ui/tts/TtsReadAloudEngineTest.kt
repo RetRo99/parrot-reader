@@ -7,6 +7,10 @@ import com.retro99.books.domain.model.BookType
 import com.retro99.database.api.tts.TtsDeviceVoiceChapterHistoryDatabase
 import com.retro99.database.api.tts.TtsDeviceVoiceChapterHistoryEntity
 import com.retro99.database.api.tts.TtsDeviceVoiceSentenceCompletion
+import com.retro99.preferences.testing.InMemoryPreferences
+import com.retro99.reader.domain.pronunciation.PronunciationLexicon
+import com.retro99.reader.domain.pronunciation.PronunciationRule
+import com.retro99.reader.domain.pronunciation.PronunciationScope
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -58,6 +62,24 @@ class TtsReadAloudEngineTest {
         TtsSentence(index = 1, elementId = "p1", text = "Sentence one."),
         TtsSentence(index = 2, elementId = "p2", text = "Sentence two."),
     )
+
+    @Test
+    fun `live lookahead finishes the next sentence before starting a farther one`() = runTest {
+        val engine = createEngine()
+        engine.setPlaybackInfo(lastChapter)
+        engine.setSentences(sentences)
+        val next = sentences[1].text
+        audioSource.deferredTexts += next
+
+        assertNull(userStart(engine, index = 0))
+        assertTrue(audioSource.isAwaitingCompletion(next))
+        assertEquals(sentences.take(2).map { it.text }, audioSource.requestedTexts)
+
+        audioSource.completeSynthesis(next)
+        advanceUntilIdle()
+
+        assertEquals(sentences.map { it.text }, audioSource.requestedTexts)
+    }
 
     @Test
     fun `completed default-system sentence is persisted without a reader-flow subscriber`() = runTest {
@@ -116,7 +138,7 @@ class TtsReadAloudEngineTest {
         assertEquals(listOf<String?>("fr-FR"), languages.distinct(), "the prepared chapter lookup")
         assertTrue(audioSource.requests.isNotEmpty())
         assertEquals(listOf<String?>("fr-FR"), audioSource.requests.map { request -> request.language }.distinct())
-        assertEquals(sentences.map { sentence -> "${sentence.text}|$VOICE_ID|1.0|1.0|fr-FR" }, savedAudio.single().keys)
+        assertEquals(sentences.map { sentence -> "${sentence.text}|$VOICE_ID|1.0|1.0|fr-FR" }, savedAudio.single().keys.value)
     }
 
     @Test
@@ -204,14 +226,26 @@ class TtsReadAloudEngineTest {
         val live = savedAudio.single()
         assertEquals(id, live.id)
         assertEquals(PreparedVoiceSettings(VOICE_ID, null, 1f, 1.3f), live.settings)
-        assertEquals(sentences.map { sentence -> "${sentence.text}|$VOICE_ID|1.0|1.3" }, live.keys)
-        assertEquals(live.keys.first(), live.key)
+        assertEquals(sentences.map { sentence -> "${sentence.text}|$VOICE_ID|1.0|1.3" }, live.keys.value)
+        assertEquals(live.keys.value?.first(), live.key)
         assertEquals("wav", live.wav.extension)
+    }
+
+    @Test
+    fun `starting playback needs no prepared save keys even in a long chapter`() = runTest {
+        val engine = createEngine()
+        engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c.xhtml"))
+        engine.setSentences(List(1_200) { i -> TtsSentence(index = i, elementId = "p$i", text = "Sentence $i.") })
+
+        assertNull(userStart(engine, index = 0))
+        assertTrue(audioSource.requests.isNotEmpty(), "live synthesis already started")
+        assertEquals(0, audioSource.preparedKeyCalls, "playback does not need the chapter's save keys")
     }
 
     @Test
     fun `the chapter's prepared keys are computed once per chapter not per sentence`() = runTest {
         val engine = createEngine()
+        val savedAudio = collectLiveAudio(engine)
         val chapter = List(8) { i -> TtsSentence(index = i, elementId = "p$i", text = "Sentence $i.") }
         engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c.xhtml"))
         engine.setSentences(chapter)
@@ -224,17 +258,23 @@ class TtsReadAloudEngineTest {
         engine.skipToPreviousSentence()
         advanceUntilIdle()
 
+        assertEquals(3, savedAudio.size)
+        savedAudio.forEach { assertEquals(chapter.size, it.keys.value?.size) }
         assertEquals(chapter.size, audioSource.preparedKeyCalls, "prepared keys computed for an 8-sentence chapter")
     }
 
     @Test
     fun `seek pause and resume keep the chapter's keys and only a new chapter computes them again`() = runTest {
         val engine = createEngine()
+        val savedAudio = collectLiveAudio(engine)
         val chapter = List(20) { i -> TtsSentence(index = i, elementId = "p$i", text = "Sentence $i.") }
         engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c.xhtml"))
         engine.setSentences(chapter)
         userStart(engine, index = 0)
         startedPlaying()
+        player.finishCurrentItem()
+        advanceUntilIdle()
+        assertEquals(chapter.size, savedAudio.single().keys.value?.size)
 
         // A seek well past what was made ahead, then pause and resume.
         userStart(engine, index = 15)
@@ -253,32 +293,44 @@ class TtsReadAloudEngineTest {
         engine.setSentences(next)
         userStart(engine, index = 0)
         startedPlaying()
+        player.finishCurrentItem()
         advanceUntilIdle()
+        assertEquals(next.size, savedAudio.last().keys.value?.size)
         assertEquals(chapter.size + next.size, audioSource.preparedKeyCalls, "a new chapter computes its own keys")
     }
 
     @Test
-    fun `a chapter change stops the superseded chapter's key hashing`() = runTest {
-        val engine = createEngine()
-        val chapter = List(20) { i -> TtsSentence(index = i, elementId = "p$i", text = "Sentence $i.") }
-        val next = List(5) { i -> TtsSentence(index = i, elementId = "q$i", text = "Next $i.") }
-        var oldChapterKeys = 0
-        audioSource.onPreparedKey = { text ->
-            if (text.startsWith("Sentence")) {
-                oldChapterKeys++
-                // The reader moves on while the old chapter's keys are still being made.
-                if (oldChapterKeys == 3) {
-                    engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter 2", null, "d.xhtml"))
-                    engine.setSentences(next)
-                }
-            }
-        }
-        engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c.xhtml"))
-        engine.setSentences(chapter)
-        userStart(engine, index = 0)
-        advanceUntilIdle()
+    fun `a delayed save uses the chapter and voice that produced the heard WAV`() = runTest {
+        val lexicon = PronunciationLexicon(InMemoryPreferences())
+        val previous = SpokenTexts.testing
+        SpokenTexts.testing = lexicon
+        try {
+            val synthesizer = FakeTtsSynthesizer().apply { modelVersion = "played-pack" }
+            val engine = createEngine(synthesizer = synthesizer)
+            val savedAudio = collectLiveAudio(engine)
+            val info = TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c.xhtml")
+            lexicon.save(info.bookUuid, PronunciationRule("Sentence", "Original"), PronunciationScope.Book)
+            engine.setPlaybackInfo(info)
+            engine.setSentences(sentences)
+            userStart(engine, index = 0)
+            startedPlaying()
+            player.finishCurrentItem()
+            advanceUntilIdle()
 
-        assertEquals(3, oldChapterKeys, "the old chapter's hashing stopped at the chapter change")
+            val save = savedAudio.single()
+            synthesizer.modelVersion = "new-pack"
+            lexicon.save(info.bookUuid, PronunciationRule("Sentence", "Updated"), PronunciationScope.Book)
+            engine.setPlaybackInfo(info.copy(chapterHref = "next.xhtml"))
+            engine.setSentences(listOf(TtsSentence(index = 0, elementId = "next", text = "Next.")))
+
+            assertEquals(0, audioSource.preparedKeyCalls)
+            assertEquals("c.xhtml", save.id.chapterHref)
+            assertEquals("Original zero.|$VOICE_ID|1.0|1.0", save.key)
+            assertEquals(listOf("played-pack"), audioSource.preparedModelVersions.distinct())
+            assertEquals(sentences.size, audioSource.preparedKeyCalls)
+        } finally {
+            SpokenTexts.testing = previous
+        }
     }
 
     @BeforeTest
@@ -949,9 +1001,69 @@ class TtsReadAloudEngineTest {
         assertEquals(7L, engine.playbackOwner)
     }
 
-    private fun TestScope.createEngine(history: TtsDeviceVoiceChapterHistoryDatabase? = null): TtsReadAloudEngine =
+    /** A chapter whose pieces are about 2.5, 3.3, 2.2, 18.9 and 8.9 s long (the Safari wasm walk), like the real voice: 556 ms to start and 78 ms a character. */
+    private fun TestScope.slowChapter(workPerSpeech: Double): List<Long> {
+        val seconds = listOf(2_500L, 3_300L, 2_200L, 18_900L, 8_900L).map { 556L + 78L * ((it - 556L) / 78L) }
+        val chapter = seconds.mapIndexed { i, ms -> TtsSentence(index = i, elementId = "p$i", text = "x".repeat(((ms - 556L) / 78L).toInt())) }
+        chapter.zip(seconds).forEach { (sentence, ms) -> audioSource.durationsByText[sentence.text] = ms }
+        audioSource.workPerSpeech = workPerSpeech
+        audioSource.firstPieceWorkFactor = 1.2
+        val engine = createEngine()
+        engine.clockMs = { testScheduler.currentTime }
+        engine.setPlaybackInfo(lastChapter)
+        engine.setSentences(chapter)
+        userStartInSteps(engine)
+        return seconds
+    }
+
+    /** Runs the start in 50 ms steps of virtual time and notes when each player command first appeared. */
+    private val commandSeenAtMs = mutableMapOf<String, Long>()
+
+    private fun TestScope.userStartInSteps(engine: TtsReadAloudEngine) {
+        launch { play(engine, 0) }
+        repeat(600) {
+            runCurrent()
+            player.commands.forEach { commandSeenAtMs.getOrPut(it) { testScheduler.currentTime } }
+            testScheduler.advanceTimeBy(50)
+        }
+        runCurrent()
+        player.commands.forEach { commandSeenAtMs.getOrPut(it) { testScheduler.currentTime } }
+    }
+
+    /** The longest silence a listener would hear after the first sound: when a piece reaches the player against when it is needed. */
+    private fun longestSilenceMs(speechMs: List<Long>): Long {
+        val firstSound = commandSeenAtMs.getValue("play")
+        var needed = firstSound
+        var worst = 0L
+        for ((index, ms) in speechMs.withIndex()) {
+            val piece = Regex("tts:book-1:$index(,|$)")
+            val queued = commandSeenAtMs.entries.first { (command, _) -> piece.containsMatchIn(command) }.value
+            worst = maxOf(worst, queued - needed)
+            needed = maxOf(needed, queued) + ms
+        }
+        return worst
+    }
+
+    @Test
+    fun `a slow voice holds the first sound so the long fourth sentence leaves no silence`() = runTest {
+        val speech = slowChapter(workPerSpeech = 0.55)
+        assertTrue(longestSilenceMs(speech) <= 100L, "silence ${longestSilenceMs(speech)} ms, play at ${commandSeenAtMs["play"]} ms")
+        assertTrue(commandSeenAtMs.getValue("play") in 5_000L..9_000L, "play at ${commandSeenAtMs["play"]} ms")
+    }
+
+    @Test
+    fun `a fast voice starts at the first piece as before`() = runTest {
+        slowChapter(workPerSpeech = 0.1)
+        val firstReadyAt = (2_506L * 0.1 * 1.2).toLong() + 115L // the first piece is made 20 percent slower, plus the 115 ms a piece
+        assertTrue(commandSeenAtMs.getValue("play") <= firstReadyAt + 100L, "play at ${commandSeenAtMs["play"]} ms")
+    }
+
+    private fun TestScope.createEngine(
+        history: TtsDeviceVoiceChapterHistoryDatabase? = null,
+        synthesizer: TtsSynthesizer = FakeTtsSynthesizer(),
+    ): TtsReadAloudEngine =
         TtsReadAloudEngine(
-            synthesizer = FakeTtsSynthesizer(),
+            synthesizer = synthesizer,
             audioGenerator = audioSource,
             mediaSession = mediaSession,
             playerProvider = playerProvider,
@@ -1039,11 +1151,9 @@ class TtsReadAloudEngineTest {
         return collected
     }
 
-    private fun TestScope.collectLiveAudio(engine: TtsReadAloudEngine): List<TtsPreparedLiveAudioSave> {
+    private fun collectLiveAudio(engine: TtsReadAloudEngine): List<TtsPreparedLiveAudioSave> {
         val collected = mutableListOf<TtsPreparedLiveAudioSave>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            engine.finishedLiveAudio.collect { item -> collected += item }
-        }
+        engine.onLiveAudioFinished = { item -> collected += item }
         return collected
     }
 

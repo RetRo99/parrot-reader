@@ -42,6 +42,16 @@ class TtsSynthesisUnderrunRecord {
     private val clock = TimeSource.Monotonic.markNow()
     private val lock = SynchronizedObject()
     private val longWaitsAt = ArrayDeque<Long>()
+    private var extendedLookahead = false
+    private val chapterLongWaitsAt = ArrayDeque<Long>()
+    private val chapterOffer = MutableStateFlow(false)
+    private var preparationOfferAnswered = false
+    private val chapterRevision = MutableStateFlow(0L)
+
+    internal val preparationOfferChapter: StateFlow<Long> = chapterRevision.asStateFlow()
+
+    internal val shouldExtendLookahead: Boolean
+        get() = synchronized(lock) { extendedLookahead }
 
     /**
      * RA-3 (c): live reading is falling behind right now: [LONG_WAITS] waits over
@@ -50,18 +60,39 @@ class TtsSynthesisUnderrunRecord {
      */
     val isFallingBehind: StateFlow<Boolean> = fallingBehind.asStateFlow()
 
+    internal val shouldOfferPreparation: StateFlow<Boolean> = chapterOffer.asStateFlow()
+
+    /** Either action consumes the offer for the current listening session. */
+    internal fun answerPreparationOffer(revision: Long = chapterRevision.value): Boolean = synchronized(lock) {
+        if (revision != chapterRevision.value || !chapterOffer.value) return@synchronized false
+        preparationOfferAnswered = true
+        chapterOffer.value = false
+        true
+    }
+
     /** A sentence started after playback waited [waitMs] for it (0 when it was ready). */
     fun sentenceStarted(waitMs: Long = 0L) = noteSentence(waitMs, clock.elapsedNow().inWholeMilliseconds)
 
     internal fun noteSentence(waitMs: Long, atMs: Long): Unit = synchronized(lock) {
-        if (waitMs > LONG_WAIT_MS) longWaitsAt.addLast(atMs)
-        while (longWaitsAt.size > LONG_WAITS) longWaitsAt.removeFirst()
-        val lastLongWait = longWaitsAt.lastOrNull()
-        fallingBehind.value = when {
-            lastLongWait == null || atMs - lastLongWait > WINDOW_MS -> false
-            fallingBehind.value -> true
-            else -> longWaitsAt.size == LONG_WAITS && atMs - longWaitsAt.first() <= WINDOW_MS
+        if (waitMs > LONG_WAIT_MS) {
+            longWaitsAt.addLongWait(atMs)
+            if (!preparationOfferAnswered) chapterLongWaitsAt.addLongWait(atMs)
         }
+        // Widen the buffer before a further wait can make the chapter offer eligible.
+        extendedLookahead = longWaitsAt.getOrNull(longWaitsAt.size - 2)
+            ?.let { atMs - it <= WINDOW_MS } == true
+        fallingBehind.value = longWaitsAt.isFallingBehind(atMs, fallingBehind.value)
+        chapterOffer.value = !preparationOfferAnswered && chapterLongWaitsAt.isFallingBehind(atMs, chapterOffer.value)
+    }
+
+    private fun ArrayDeque<Long>.addLongWait(atMs: Long) {
+        if (size == LONG_WAITS) removeFirst()
+        addLast(atMs)
+    }
+
+    private fun ArrayDeque<Long>.isFallingBehind(atMs: Long, wasBehind: Boolean): Boolean {
+        val lastWait = lastOrNull() ?: return false
+        return atMs - lastWait <= WINDOW_MS && (wasBehind || size == LONG_WAITS && atMs - first() <= WINDOW_MS)
     }
 
     /** Starts the slow-voice count again: where a session ends. */
@@ -69,15 +100,34 @@ class TtsSynthesisUnderrunRecord {
         mutableCount.value = 0
     }
 
-    /** Starts the falling-behind window afresh: another voice or rate, Play, prepared audio. */
-    fun resetFallingBehind() = synchronized(lock) {
+    /** Play resets the legacy falling-behind line while keeping the unanswered chapter offer. */
+    fun resetFallingBehind(keepChapterOffer: Boolean = false) = synchronized(lock) {
         longWaitsAt.clear()
+        extendedLookahead = false
         fallingBehind.value = false
+        if (keepChapterOffer) {
+            val now = clock.elapsedNow().inWholeMilliseconds
+            chapterOffer.value = chapterOffer.value && chapterLongWaitsAt.isFallingBehind(now, wasBehind = true)
+        } else {
+            clearChapterOffer()
+        }
     }
 
-    fun reset() {
+    internal fun startNextChapter() = synchronized(lock) { clearChapterOffer() }
+
+    private fun clearChapterOffer() {
+        chapterLongWaitsAt.clear()
+        chapterOffer.value = false
+        chapterRevision.value++
+    }
+
+    fun reset(keepOfferAnswer: Boolean = false) = synchronized(lock) {
         resetCount()
-        resetFallingBehind()
+        longWaitsAt.clear()
+        extendedLookahead = false
+        fallingBehind.value = false
+        clearChapterOffer()
+        if (!keepOfferAnswer) preparationOfferAnswered = false
     }
 
     private companion object {

@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.sources
 
+import com.retro99.base.ui.compose.CentredPage
 import com.retro99.base.server.ServerAddress
 import com.retro99.base.server.isLocalNetworkName
 import com.retro99.base.ui.replay.noSessionReplay
@@ -487,82 +488,84 @@ fun CatalogueSourcesContent(
 ) {
     val saved = viewState.catalogues.filter { it.config.type == ServerType.Opds }
     val available = viewState.presets.filterNot { preset -> saved.any { preset.matchesAddress(it.config.baseUrl) } }
-    Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
-        val large = downloadsUnderTitle(LocalDensity.current.fontScale, windowSize().width)
-        val downloadsButton: @Composable () -> Unit = { DownloadsButton(viewState.activeOrFailedDownloads, onDownloads) }
-        // At large text the button goes under the title, so the title keeps its width.
-        EmberTopBar(
-            title = stringResource(StringRes.add_books_free_row),
-            onBack = onBack,
-            actions = { if (!large) downloadsButton() },
-        )
-        if (large) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) { downloadsButton() }
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                // Wide windows: a centred 720 dp column; the whole width still scrolls.
-                .then(if (LocalWindowWidthClass.current != WindowWidthClass.Compact) {
-                    Modifier.centredMaxWidth(contentMaxWidth)
-                } else Modifier),
-        ) {
-            val side = Modifier.padding(horizontal = 22.dp)
-            Column(side) {
-                Spacer(Modifier.height(8.dp))
-                if (catalogueNeedsConnector()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        stringResource(StringRes.catalogue_sources_connector_note),
-                        style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                        color = Ember.colors.ink,
-                    )
-                    GetConnectorButton(Modifier.padding(top = 8.dp))
-                }
-                Spacer(Modifier.height(22.dp))
-            }
-            if (saved.isNotEmpty()) Column(side) {
-                EmberSectionLabel(stringResource(StringRes.catalogue_saved_heading))
-                Spacer(Modifier.height(10.dp))
-                CatalogueCard {
-                    saved.forEachIndexed { index, row ->
-                        if (index > 0) EmberDivider()
-                        val status = when {
-                            !row.config.enabled -> StringRes.catalogue_status_off_title
-                            row.account == CatalogueAccountState.SignInUnsupported -> StringRes.catalogue_status_unsupported_title
-                            row.account == CatalogueAccountState.SignInNeeded -> StringRes.catalogue_status_sign_in_needed_title
-                            else -> StringRes.catalogue_browse
-                        }
-                        ClickableCatalogueRow(row.config.name, row.host, row.config.name.take(1).uppercase(),
-                            onClick = { onCatalogueClick(row) }, detail = stringResource(status))
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
+            val large = downloadsUnderTitle(LocalDensity.current.fontScale, windowSize().width)
+            val downloadsButton: @Composable () -> Unit = { DownloadsButton(viewState.activeOrFailedDownloads, onDownloads) }
+            // At large text the button goes under the title, so the title keeps its width.
+            EmberTopBar(
+                title = stringResource(StringRes.add_books_free_row),
+                onBack = onBack,
+                actions = { if (!large) downloadsButton() },
+            )
+            if (large) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.End) { downloadsButton() }
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    // Wide windows: a centred 720 dp column; the whole width still scrolls.
+                    .then(if (LocalWindowWidthClass.current != WindowWidthClass.Compact) {
+                        Modifier.centredMaxWidth(contentMaxWidth)
+                    } else Modifier),
+            ) {
+                val side = Modifier.padding(horizontal = 22.dp)
+                Column(side) {
+                    Spacer(Modifier.height(8.dp))
+                    if (catalogueNeedsConnector()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            stringResource(StringRes.catalogue_sources_connector_note),
+                            style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                            color = Ember.colors.ink,
+                        )
+                        GetConnectorButton(Modifier.padding(top = 8.dp))
                     }
+                    Spacer(Modifier.height(22.dp))
                 }
-                Spacer(Modifier.height(18.dp))
-            }
-            Column(side) {
-                val (account, public) = available.partition { it.needsAccount }
-                listOf(StringRes.catalogue_sources_section_free to public, StringRes.catalogue_sources_account_required to account).forEach { (heading, presets) ->
-                    if (presets.isNotEmpty()) {
-                        EmberSectionLabel(stringResource(heading))
-                        Spacer(Modifier.height(10.dp))
-                        CatalogueCard {
-                            presets.forEachIndexed { index, preset ->
-                                if (index > 0) EmberDivider()
-                                PresetRow(preset, Ember.colors.catalogueCovers.let { it[index % it.size] }) {
-                                    if (preset.needsAccount) onPresetClick(preset) else onPublicCatalogue(preset.publicSourceId)
+                if (saved.isNotEmpty()) Column(side) {
+                    EmberSectionLabel(stringResource(StringRes.catalogue_saved_heading))
+                    Spacer(Modifier.height(10.dp))
+                    CatalogueCard {
+                        saved.forEachIndexed { index, row ->
+                            if (index > 0) EmberDivider()
+                            val status = when {
+                                !row.config.enabled -> StringRes.catalogue_status_off_title
+                                row.account == CatalogueAccountState.SignInUnsupported -> StringRes.catalogue_status_unsupported_title
+                                row.account == CatalogueAccountState.SignInNeeded -> StringRes.catalogue_status_sign_in_needed_title
+                                else -> StringRes.catalogue_browse
+                            }
+                            ClickableCatalogueRow(row.config.name, row.host, row.config.name.take(1).uppercase(),
+                                onClick = { onCatalogueClick(row) }, detail = stringResource(status))
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+                Column(side) {
+                    val (account, public) = available.partition { it.needsAccount }
+                    listOf(StringRes.catalogue_sources_section_free to public, StringRes.catalogue_sources_account_required to account).forEach { (heading, presets) ->
+                        if (presets.isNotEmpty()) {
+                            EmberSectionLabel(stringResource(heading))
+                            Spacer(Modifier.height(10.dp))
+                            CatalogueCard {
+                                presets.forEachIndexed { index, preset ->
+                                    if (index > 0) EmberDivider()
+                                    PresetRow(preset, Ember.colors.catalogueCovers.let { it[index % it.size] }) {
+                                        if (preset.needsAccount) onPresetClick(preset) else onPublicCatalogue(preset.publicSourceId)
+                                    }
                                 }
                             }
+                            Spacer(Modifier.height(18.dp))
                         }
-                        Spacer(Modifier.height(18.dp))
                     }
                 }
-            }
-            starterBooks?.invoke()
-            Column(side) {
-                EmberButton(
-                    text = stringResource(StringRes.free_books_connect_link),
-                    onClick = onConnectClick,
-                    style = EmberButtonStyle.Text,
-                    compact = true,
-                )
-                Spacer(Modifier.height(36.dp))
+                starterBooks?.invoke()
+                Column(side) {
+                    EmberButton(
+                        text = stringResource(StringRes.free_books_connect_link),
+                        onClick = onConnectClick,
+                        style = EmberButtonStyle.Text,
+                        compact = true,
+                    )
+                    Spacer(Modifier.height(36.dp))
+                }
             }
         }
     }
@@ -679,66 +682,68 @@ fun PresetDetailScreen(
     onTerms: () -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
-        EmberTopBar(title = "", onBack = onBack)
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.size(96.dp).clipFill(Ember.colors.navActive, RoundedCornerShape(26.dp)).noSessionReplay().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                Text(
-                    preset.host.firstOrNull()?.uppercase() ?: preset.name.first().uppercase(),
-                    style = Ember.type.screenTitle.copy(fontSize = 48.sp),
-                    color = Ember.colors.navActiveContent,
-                )
-            }
-            Text(preset.name, style = Ember.type.screenTitle.copy(fontSize = 34.sp, lineHeight = 42.sp), color = Ember.colors.ink, modifier = Modifier.semantics { heading() })
-            Text(
-                presetAccessLabel(preset),
-                modifier = Modifier.clipFill(Ember.colors.navActive, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
-                style = Ember.type.meta.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                color = selectedRowText(Ember.colors),
-            )
-            if (catalogueNeedsConnector()) GetConnectorButton()
-            Text(preset.description, style = Ember.type.meta.copy(fontSize = 17.sp, lineHeight = 25.sp), color = Ember.colors.ink)
-            CatalogueCard {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text(stringResource(StringRes.catalogue_address_label), style = Ember.type.meta.copy(fontSize = 14.sp), color = Ember.colors.ink2)
-                    Text(preset.host, style = Ember.type.meta.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Ember.colors.ink)
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
+            EmberTopBar(title = "", onBack = onBack)
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.size(96.dp).clipFill(Ember.colors.navActive, RoundedCornerShape(26.dp)).noSessionReplay().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                    Text(
+                        preset.host.firstOrNull()?.uppercase() ?: preset.name.first().uppercase(),
+                        style = Ember.type.screenTitle.copy(fontSize = 48.sp),
+                        color = Ember.colors.navActiveContent,
+                    )
                 }
-                if (preset.termsUrl != null) {
-                    EmberDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTerms).padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            stringResource(StringRes.catalogue_preset_terms_link, preset.name),
-                            modifier = Modifier.weight(1f),
-                            style = Ember.type.meta.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                            color = Ember.colors.accentText,
-                        )
-                        Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = Ember.colors.accentText)
+                Text(preset.name, style = Ember.type.screenTitle.copy(fontSize = 34.sp, lineHeight = 42.sp), color = Ember.colors.ink, modifier = Modifier.semantics { heading() })
+                Text(
+                    presetAccessLabel(preset),
+                    modifier = Modifier.clipFill(Ember.colors.navActive, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = Ember.type.meta.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                    color = selectedRowText(Ember.colors),
+                )
+                if (catalogueNeedsConnector()) GetConnectorButton()
+                Text(preset.description, style = Ember.type.meta.copy(fontSize = 17.sp, lineHeight = 25.sp), color = Ember.colors.ink)
+                CatalogueCard {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        Text(stringResource(StringRes.catalogue_address_label), style = Ember.type.meta.copy(fontSize = 14.sp), color = Ember.colors.ink2)
+                        Text(preset.host, style = Ember.type.meta.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Ember.colors.ink)
+                    }
+                    if (preset.termsUrl != null) {
+                        EmberDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTerms).padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(StringRes.catalogue_preset_terms_link, preset.name),
+                                modifier = Modifier.weight(1f),
+                                style = Ember.type.meta.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                                color = Ember.colors.accentText,
+                            )
+                            Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = Ember.colors.accentText)
+                        }
                     }
                 }
+                Text(
+                    stringResource(StringRes.catalogue_preset_not_part_note, preset.name),
+                    style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                    color = Ember.colors.ink2,
+                )
+                Text(stringResource(StringRes.catalogue_preset_destination), style = Ember.type.meta, color = Ember.colors.ink)
+                error?.let { CatalogueAddErrorLine(it) }
+                Spacer(Modifier.height(12.dp))
             }
-            Text(
-                stringResource(StringRes.catalogue_preset_not_part_note, preset.name),
-                style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 22.sp),
-                color = Ember.colors.ink2,
+            EmberButton(
+                text = stringResource(if (isChecking) StringRes.catalogue_add_checking else StringRes.catalogue_save_and_browse),
+                onClick = onAdd,
+                loading = isChecking,
+                modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
             )
-            Text(stringResource(StringRes.catalogue_preset_destination), style = Ember.type.meta, color = Ember.colors.ink)
-            error?.let { CatalogueAddErrorLine(it) }
-            Spacer(Modifier.height(12.dp))
         }
-        EmberButton(
-            text = stringResource(if (isChecking) StringRes.catalogue_add_checking else StringRes.catalogue_save_and_browse),
-            onClick = onAdd,
-            loading = isChecking,
-            modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        )
     }
 }
 
@@ -778,136 +783,138 @@ fun CatalogueAddScreenContent(
     val webdav = flow.kind == ServerType.Webdav
     val accountInView = remember { BringIntoViewRequester() }
     val accountScope = rememberCoroutineScope()
-    Column(modifier.fillMaxSize().background(Ember.colors.bg).imePadding()) {
-        EmberTopBar(
-            title = stringResource(if (webdav) StringRes.webdav_add_title else StringRes.catalogue_add_title),
-            onBack = onBack,
-            titleMaxLines = 2, // "WebDAV-Server hinzufügen" is cut at font scale 1.3 on one line
-        )
-        Column(
-            modifier = Modifier.weight(1f).onFocusChanged { formHasFocus = it.hasFocus }.verticalScroll(rememberScrollState()).formColumn().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Spacer(Modifier.height(8.dp))
-            val credentialError = state.needsAccount && state.error == CatalogueAddError.WrongCredentials
-            val signInNeeded = state.error == CatalogueAddError.SignInNeeded
-            val addressError = state.error.takeUnless { credentialError || signInNeeded }
-            EmberTextField(
-                value = state.address,
-                onValueChange = flow::updateAddress,
-                label = stringResource(if (webdav) StringRes.webdav_address_label else StringRes.catalogue_add_address_label),
-                helperText = stringResource(if (webdav) StringRes.webdav_address_helper else StringRes.catalogue_add_address_helper_v2),
-                isError = addressError != null || state.addressProblem != null,
-                errorText = addressError?.let { addErrorMessage(it, flow.kind) } ?: state.addressProblem?.let { stringResource(addressProblemText(it)) },
-                enabled = state.isEditable,
-                modifier = Modifier.focusRequester(addressFocusRequester),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (state.isEditable && state.address.isNotBlank()) scope.launch { flow.submit() } }),
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg).imePadding()) {
+            EmberTopBar(
+                title = stringResource(if (webdav) StringRes.webdav_add_title else StringRes.catalogue_add_title),
+                onBack = onBack,
+                titleMaxLines = 2, // "WebDAV-Server hinzufügen" is cut at font scale 1.3 on one line
             )
-            if (webdav) {
-                // toggleable: TalkBack reads title and helper, then "on"/"off" in the device's language.
-                Row(
-                    modifier = Modifier.fillMaxWidth().toggleable(value = state.needsAccount, enabled = state.isEditable, role = Role.Switch, onValueChange = flow::updateNeedsAccount),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(StringRes.catalogue_needs_account), style = Ember.type.meta.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Ember.colors.ink)
-                        Text(stringResource(if (webdav) StringRes.webdav_needs_account_helper else StringRes.catalogue_needs_account_helper), style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp), color = Ember.colors.ink2)
+            Column(
+                modifier = Modifier.weight(1f).onFocusChanged { formHasFocus = it.hasFocus }.verticalScroll(rememberScrollState()).formColumn().padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
+                val credentialError = state.needsAccount && state.error == CatalogueAddError.WrongCredentials
+                val signInNeeded = state.error == CatalogueAddError.SignInNeeded
+                val addressError = state.error.takeUnless { credentialError || signInNeeded }
+                EmberTextField(
+                    value = state.address,
+                    onValueChange = flow::updateAddress,
+                    label = stringResource(if (webdav) StringRes.webdav_address_label else StringRes.catalogue_add_address_label),
+                    helperText = stringResource(if (webdav) StringRes.webdav_address_helper else StringRes.catalogue_add_address_helper_v2),
+                    isError = addressError != null || state.addressProblem != null,
+                    errorText = addressError?.let { addErrorMessage(it, flow.kind) } ?: state.addressProblem?.let { stringResource(addressProblemText(it)) },
+                    enabled = state.isEditable,
+                    modifier = Modifier.focusRequester(addressFocusRequester),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { if (state.isEditable && state.address.isNotBlank()) scope.launch { flow.submit() } }),
+                )
+                if (webdav) {
+                    // toggleable: TalkBack reads title and helper, then "on"/"off" in the device's language.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(value = state.needsAccount, enabled = state.isEditable, role = Role.Switch, onValueChange = flow::updateNeedsAccount),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(StringRes.catalogue_needs_account), style = Ember.type.meta.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), color = Ember.colors.ink)
+                            Text(stringResource(if (webdav) StringRes.webdav_needs_account_helper else StringRes.catalogue_needs_account_helper), style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp), color = Ember.colors.ink2)
+                        }
+                        EmberSwitch(checked = state.needsAccount)
                     }
-                    EmberSwitch(checked = state.needsAccount)
+                } else if (!state.needsAccount) {
+                    EmberButton(
+                        text = stringResource(StringRes.catalogue_add_account_optional),
+                        onClick = { flow.updateNeedsAccount(true) },
+                        style = EmberButtonStyle.Text,
+                        enabled = state.isEditable,
+                        modifier = Modifier.focusRequester(addAccountFocus),
+                    )
                 }
-            } else if (!state.needsAccount) {
-                EmberButton(
-                    text = stringResource(StringRes.catalogue_add_account_optional),
-                    onClick = { flow.updateNeedsAccount(true) },
-                    style = EmberButtonStyle.Text,
+                if (signInNeeded) {
+                    Text(
+                        if (webdav) addErrorMessage(CatalogueAddError.SignInNeeded, flow.kind) else stringResource(StringRes.catalogue_add_asks_account),
+                        style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold),
+                        color = Ember.colors.ink,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                if (state.needsAccount) CredentialFormArea(credentialForm) {
+                    Row(
+                        // The pinned Add button and the keyboard leave a short scroll area: once the keyboard is up, bring both fields clear of the button (QA-BUG-0644).
+                        modifier = Modifier.bringIntoViewRequester(accountInView).onFocusChanged { if (it.hasFocus) accountScope.launch { delay(300); accountInView.bringIntoView() } },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        EmberTextField(
+                            value = state.username,
+                            onValueChange = flow::updateUsername,
+                            label = stringResource(StringRes.catalogue_username),
+                            modifier = Modifier.weight(1f),
+                            enabled = state.isEditable,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                            webInput = CredentialInput.Username,
+                        )
+                        CataloguePasswordField(
+                            value = state.password,
+                            onValueChange = flow::updatePassword,
+                            modifier = Modifier.weight(1f),
+                            enabled = state.isEditable,
+                            error = credentialError,
+                            errorText = if (credentialError) addErrorMessage(CatalogueAddError.WrongCredentials, flow.kind) else null,
+                        )
+                    }
+                }
+                if (state.needsAccount) {
+                    Text(stringResource(if (webdav) StringRes.webdav_password_helper else StringRes.catalogue_password_helper), style = Ember.type.meta.copy(fontSize = 13.sp, lineHeight = 18.sp), color = Ember.colors.ink2)
+                }
+                // WebDAV turns its account off with the switch; an OPDS catalogue's fields look mandatory once open, so they get a way out.
+                if (!webdav && state.needsAccount) {
+                    EmberButton(
+                        text = stringResource(StringRes.catalogue_remove_account_details),
+                        onClick = { flow.removeAccountDetails(); accountRemoved++; announce(accountRemovedText) },
+                        style = EmberButtonStyle.Text,
+                        enabled = state.isEditable,
+                    )
+                }
+                // A catalogue behind a login proxy can be added: the headers go with the check and are saved with it.
+                com.retro99.catalogue.ui.access.ServerAccessSection(
+                    type = flow.kind,
+                    mainAddress = state.address,
+                    headers = state.headers,
+                    localAddress = state.localAddress,
+                    collapsible = true,
                     enabled = state.isEditable,
-                    modifier = Modifier.focusRequester(addAccountFocus),
+                    embedded = true,
+                    onSaveHeaders = { flow.updateAccess(it, state.localAddress) },
+                    onSaveLocalAddress = { flow.updateAccess(state.headers, it) },
                 )
+                Spacer(Modifier.height(10.dp))
             }
-            if (signInNeeded) {
+            val checking = state.phase != CatalogueAddPhase.Idle
+            val addressMissing = state.address.isBlank()
+            EmberButton(
+                text = stringResource(
+                    when {
+                        state.phase == CatalogueAddPhase.SigningIn -> StringRes.catalogue_add_signing_in
+                        checking -> StringRes.catalogue_add_checking
+                        webdav -> StringRes.webdav_add_button
+                        else -> StringRes.catalogue_add_catalogue
+                    },
+                ),
+                onClick = { credentialForm.submit() },
+                enabled = state.isEditable && !addressMissing,
+                loading = checking,
+                modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = if (addressMissing) 4.dp else 16.dp)
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            )
+            if (addressMissing) {
                 Text(
-                    if (webdav) addErrorMessage(CatalogueAddError.SignInNeeded, flow.kind) else stringResource(StringRes.catalogue_add_asks_account),
-                    style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold),
-                    color = Ember.colors.ink,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    stringResource(if (webdav) StringRes.webdav_add_needs_address else StringRes.catalogue_add_needs_address),
+                    style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                    color = Ember.colors.ink2,
+                    modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp),
                 )
             }
-            if (state.needsAccount) CredentialFormArea(credentialForm) {
-                Row(
-                    // The pinned Add button and the keyboard leave a short scroll area: once the keyboard is up, bring both fields clear of the button (QA-BUG-0644).
-                    modifier = Modifier.bringIntoViewRequester(accountInView).onFocusChanged { if (it.hasFocus) accountScope.launch { delay(300); accountInView.bringIntoView() } },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    EmberTextField(
-                        value = state.username,
-                        onValueChange = flow::updateUsername,
-                        label = stringResource(StringRes.catalogue_username),
-                        modifier = Modifier.weight(1f),
-                        enabled = state.isEditable,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-                        webInput = CredentialInput.Username,
-                    )
-                    CataloguePasswordField(
-                        value = state.password,
-                        onValueChange = flow::updatePassword,
-                        modifier = Modifier.weight(1f),
-                        enabled = state.isEditable,
-                        error = credentialError,
-                        errorText = if (credentialError) addErrorMessage(CatalogueAddError.WrongCredentials, flow.kind) else null,
-                    )
-                }
-            }
-            if (state.needsAccount) {
-                Text(stringResource(if (webdav) StringRes.webdav_password_helper else StringRes.catalogue_password_helper), style = Ember.type.meta.copy(fontSize = 13.sp, lineHeight = 18.sp), color = Ember.colors.ink2)
-            }
-            // WebDAV turns its account off with the switch; an OPDS catalogue's fields look mandatory once open, so they get a way out.
-            if (!webdav && state.needsAccount) {
-                EmberButton(
-                    text = stringResource(StringRes.catalogue_remove_account_details),
-                    onClick = { flow.removeAccountDetails(); accountRemoved++; announce(accountRemovedText) },
-                    style = EmberButtonStyle.Text,
-                    enabled = state.isEditable,
-                )
-            }
-            // A catalogue behind a login proxy can be added: the headers go with the check and are saved with it.
-            com.retro99.catalogue.ui.access.ServerAccessSection(
-                type = flow.kind,
-                mainAddress = state.address,
-                headers = state.headers,
-                localAddress = state.localAddress,
-                collapsible = true,
-                enabled = state.isEditable,
-                embedded = true,
-                onSaveHeaders = { flow.updateAccess(it, state.localAddress) },
-                onSaveLocalAddress = { flow.updateAccess(state.headers, it) },
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        val checking = state.phase != CatalogueAddPhase.Idle
-        val addressMissing = state.address.isBlank()
-        EmberButton(
-            text = stringResource(
-                when {
-                    state.phase == CatalogueAddPhase.SigningIn -> StringRes.catalogue_add_signing_in
-                    checking -> StringRes.catalogue_add_checking
-                    webdav -> StringRes.webdav_add_button
-                    else -> StringRes.catalogue_add_catalogue
-                },
-            ),
-            onClick = { credentialForm.submit() },
-            enabled = state.isEditable && !addressMissing,
-            loading = checking,
-            modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = if (addressMissing) 4.dp else 16.dp)
-                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        )
-        if (addressMissing) {
-            Text(
-                stringResource(if (webdav) StringRes.webdav_add_needs_address else StringRes.catalogue_add_needs_address),
-                style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = Ember.colors.ink2,
-                modifier = Modifier.readingColumn().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 16.dp),
-            )
         }
     }
 }

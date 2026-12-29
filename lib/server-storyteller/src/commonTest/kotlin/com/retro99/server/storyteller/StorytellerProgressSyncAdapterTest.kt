@@ -49,6 +49,14 @@ import kotlin.test.assertTrue
 
 class StorytellerProgressSyncAdapterTest {
     @Test
+    fun `a Storyteller failure is its own issue and never the run's`() {
+        val adapter = createAdapter(RecordingAdapterOutbox(emptyList()), RecordingAdapterPositions())
+        assertTrue(adapter.isolatesFailures)
+        assertEquals("storyteller", adapter.id)
+        assertEquals("Storyteller", adapter.label)
+    }
+
+    @Test
     fun `one sync sends the latest queued reading instead of an obsolete page`() = runTest {
         val old = positionMutation("old-page", "storyteller-1").copy(
             localGeneration = 1L, state = SyncOutboxEntry.STATE_DISPATCHED,

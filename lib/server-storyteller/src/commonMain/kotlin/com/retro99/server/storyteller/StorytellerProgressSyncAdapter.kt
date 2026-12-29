@@ -30,6 +30,9 @@ import kotlinx.serialization.Serializable
 import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Single
 
+/** The destination's name in the sync issues (a map by label). */
+const val STORYTELLER_SYNC_LABEL = "Storyteller"
+
 /**
  * Runs Storyteller progress through the shared outbox and progress engine.
  * The network client is supplied per configured Storyteller server; this class
@@ -45,6 +48,11 @@ class StorytellerProgressSyncAdapter(
     @Provided private val profileDatabaseSession: ProfileDatabaseSession,
     @Provided private val userRegistry: UserRegistry,
 ) : SyncDestination {
+    // An extra source, not the library's sync (QA-BUG-3908): see AudiobookshelfProgressSyncAdapter.
+    override val id = "storyteller"
+    override val label = STORYTELLER_SYNC_LABEL
+    override val isolatesFailures = true
+
     private val json = SyncJson
 
     suspend fun execute(request: SyncRequest): SyncResult? = execute(request) { _, _, _ -> }

@@ -5,7 +5,7 @@
     const path = require("path");
     const glue = path.resolve(__dirname, "parrot-inflate-glue.mjs");
     fs.writeFileSync(glue, `import { Inflate, inflateSync } from "fflate";
-import { inflatePrefixWith } from "../../app/src/wasmJsMain/resources/inflate-prefix.mjs";
+import { inflatePrefixWith } from "../../../../web/app/src/wasmJsMain/resources/inflate-prefix.mjs";
 globalThis.parrotBooks = Object.assign(globalThis.parrotBooks || {}, {
     // A test download writes nothing to the browser's cache, so there is nothing to finish.
     async finishStaged() {},

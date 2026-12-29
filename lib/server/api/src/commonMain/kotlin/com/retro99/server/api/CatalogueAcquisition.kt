@@ -1,5 +1,7 @@
 package com.retro99.server.api
 
+import com.retro99.base.text.percentDecode
+
 /**
  * Enough to find one file of one publication again later. It names the catalogue page that
  * lists the publication, never the file's own link: a download link can be signed and expire.
@@ -24,7 +26,11 @@ interface CatalogueFileSink {
 }
 
 sealed interface CatalogueDownloadOutcome {
-    data class Complete(val bytes: Long, val declaredLength: Long?) : CatalogueDownloadOutcome
+    data class Complete(
+        val bytes: Long,
+        val declaredLength: Long?,
+        val audioExtension: String? = null,
+    ) : CatalogueDownloadOutcome
     /** [declaredLength]: for [CatalogueDownloadFailure.TooLarge], the size the catalogue declared, when it did. */
     data class Failed(val kind: CatalogueDownloadFailure, val declaredLength: Long? = null) : CatalogueDownloadOutcome
 
@@ -88,6 +94,11 @@ interface CatalogueAcquisitionRepository {
      */
     suspend fun tracksOf(locator: CatalogueAcquisitionLocator): CatalogueTracksOutcome = CatalogueTracksOutcome.SingleFile
 }
+
+/** Suffix advertised by a file address, used only after its content has been checked. */
+fun catalogueFileExtension(address: String): String? =
+    percentDecode(address.substringBefore('#').substringBefore('?').substringAfterLast('/'))
+        .substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() }
 
 /** The stable key of a publication inside one catalogue. */
 val CataloguePublication.publicationKey: String get() = identity.value

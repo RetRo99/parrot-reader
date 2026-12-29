@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.fold
 import com.retro99.base.result.*
+import com.retro99.books.domain.AUDIO_EXTENSIONS
 import com.retro99.opds.api.model.OpdsBudgets
 import com.retro99.opds.api.*
 import com.retro99.opds.api.model.OpdsRejection
@@ -184,7 +185,10 @@ class OpdsCatalogueRepository(
     override suspend fun discoverSearch(document: CatalogueDocument): AppResult<CatalogueSearch?> = request {
         if ((document.context as? Target)?.owner != owner) return@request Err(AppError.ApiError(400, "ForeignCatalogueDocument"))
         val offer = (document as? CatalogueFeedDocument)?.search ?: return@request Ok(null)
-        config.searchTemplate?.let { override ->
+        // A hand-typed address of a known public catalogue gets that catalogue's search address too: Project Gutenberg's
+        // advertised description answers 404 (QA-BUG-3143).
+        val knownTemplate = PublicCatalogueSources.all.firstOrNull { PublicCatalogueSources.matchesAddress(it, config.baseUrl) }?.searchTemplate
+        (config.searchTemplate ?: knownTemplate)?.let { override ->
             val template = OpdsSearchTemplate(null, override, inputEncoding = "UTF-8", baseUrl = config.baseUrl)
             return@request Ok(Search(session) { query -> openSearch.expand(template, query.text, query.fields) })
         }
@@ -262,14 +266,27 @@ class OpdsCatalogueRepository(
                 ?.choiceForRepresentation(locator.representationKey)
                 ?.let { (it.action as? CatalogueAcquisitionAction.Download)?.link?.resolvedHref }
                 ?: return@coroutineScope CatalogueDownloadOutcome.Failed(CatalogueDownloadFailure.Refused)
-            val result = transport.download(networkRequest(href, false, OPDS_DOWNLOAD_ACCEPT_MEDIA_TYPES, unasked = true), object : OpdsDownloadSink {
+            val mediaType = locator.representationKey.substringBefore('#')
+            val accept = if (mediaType == OpdsClientCapabilities.EPUB_MEDIA_TYPE) OPDS_DOWNLOAD_ACCEPT_MEDIA_TYPES
+                else listOf(mediaType, "*/*;q=0.5")
+            val result = transport.download(networkRequest(href, false, accept, unasked = true), object : OpdsDownloadSink {
                 override suspend fun start(declaredLength: Long?) { checkCurrent(); sink.start(declaredLength) }
                 override suspend fun write(buffer: ByteArray, length: Int) = sink.write(buffer, length)
             }, OpdsBudgets.downloadLimit(locator.representationKey.startsWith("audio/")))
             currentCoroutineContext().ensureActive()
             checkCurrent()
             when (result) {
-                is OpdsDownloadResult.Complete -> CatalogueDownloadOutcome.Complete(result.bytes, result.declaredLength)
+                is OpdsDownloadResult.Complete -> CatalogueDownloadOutcome.Complete(
+                    result.bytes,
+                    result.declaredLength,
+                    audioExtension = if (mediaType.startsWith("audio/")) {
+                        listOf(href, result.effectiveUrl).firstNotNullOfOrNull { address ->
+                            catalogueFileExtension(address)?.takeIf { it in AUDIO_EXTENSIONS }
+                        }
+                    } else {
+                        null
+                    },
+                )
                 is OpdsDownloadResult.Failure ->
                     CatalogueDownloadOutcome.Failed(downloadFailure(result.error), result.error.declaredLength)
                 is OpdsDownloadResult.SinkFailure -> CatalogueDownloadOutcome.SinkFailed(result.cause)

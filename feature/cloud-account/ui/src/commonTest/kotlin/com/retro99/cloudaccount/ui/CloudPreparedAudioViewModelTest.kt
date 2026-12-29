@@ -60,7 +60,7 @@ class CloudPreparedAudioViewModelTest {
 
     private val account = object : CloudAccountRepository {
         override fun observeAuthState(): Flow<CloudAuthState> = authState
-        override fun currentAuthState(): CloudAuthState = authState.value
+        override suspend fun currentAuthState(): CloudAuthState = authState.value
         override suspend fun <T> withProfileSession(localProfileId: String, operation: suspend () -> T): T = operation()
         override suspend fun register(localProfileId: String, email: String, password: String): CloudRegistrationResult = TODO()
         override suspend fun signIn(localProfileId: String, email: String, password: String): CloudAccount = TODO()

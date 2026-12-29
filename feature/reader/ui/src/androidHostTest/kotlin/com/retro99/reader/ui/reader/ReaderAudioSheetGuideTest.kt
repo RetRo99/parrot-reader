@@ -2,22 +2,29 @@ package com.retro99.reader.ui.reader
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import com.retro99.base.ui.compose.EmberMode
 import com.retro99.base.ui.compose.GuideEvents
 import com.retro99.base.ui.compose.LocalGuideEvents
 import com.retro99.base.ui.compose.LocalTipAnchors
+import com.retro99.base.ui.compose.LocalWindowWidthClass
 import com.retro99.base.ui.compose.ParrotTheme
 import com.retro99.base.ui.compose.TipAnchors
+import com.retro99.base.ui.compose.WindowWidthClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,7 +39,7 @@ import org.robolectric.annotation.Config
 
 /** The Listening panel is the player: it carries the guide's player anchors and tells the guide what the person does there. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w320dp-h820dp-port-xxhdpi")
 class ReaderAudioSheetGuideTest {
     @get:Rule(order = 0)
     val registerActivity = object : ExternalResource() {
@@ -48,6 +55,9 @@ class ReaderAudioSheetGuideTest {
         val events = mutableListOf<String>()
         val playing = mutableListOf<Boolean>()
         val slots = mutableListOf<String>()
+        var showInlineTip = false
+        @Composable override fun inlinePlayerTipShowing() = showInlineTip
+        @Composable override fun InlinePlayerTip() { Text("Change how fast Parrot reads.") }
         override fun event(name: String) { events += name }
         override fun voiceReady(ready: Boolean) = Unit
         override fun playing(playing: Boolean) { this.playing += playing }
@@ -60,7 +70,7 @@ class ReaderAudioSheetGuideTest {
     private var actionLog = mutableListOf<String>()
 
     private val actions = AudioSheetActions(
-        onDismiss = {}, onStop = {}, onPlayPause = { actionLog += "play" }, onSeek = {}, onSkipBack = { actionLog += "back" }, onSkipForward = {},
+        onDismiss = {}, onStop = { actionLog += "stop" }, onPlayPause = { actionLog += "play" }, onSeek = {}, onSkipBack = { actionLog += "back" }, onSkipForward = {},
         onPreviousChapter = {}, onNextChapter = {}, onSpeed = {}, onRate = {}, onPitch = {},
         onChangeVoice = { actionLog += "voice" }, onSelectSource = {}, onAudioOnly = {}, onStartSleepTimer = {},
         onCancelSleepTimer = {}, onPrepareChapter = {}, onCancelChapterPreparation = {},
@@ -77,7 +87,11 @@ class ReaderAudioSheetGuideTest {
     private var ui by mutableStateOf(sheet())
 
     private fun show() = rule.setContent {
-        CompositionLocalProvider(LocalGuideEvents provides guide, LocalTipAnchors provides anchors) {
+        CompositionLocalProvider(
+            LocalGuideEvents provides guide,
+            LocalTipAnchors provides anchors,
+            LocalWindowWidthClass provides WindowWidthClass.Compact,
+        ) {
             ParrotTheme(EmberMode.Day) { ReaderAudioSheet(ui, false, false, actions) }
         }
     }
@@ -112,6 +126,65 @@ class ReaderAudioSheetGuideTest {
         ui = sheet(playing = true, sentence = 4); rule.waitForIdle()
         ui = sheet(playing = false, sentence = 4); rule.waitForIdle()
         assertEquals(listOf("play", "sentence", "pause"), guide.events)
+    }
+
+    @Test fun pause_stays_visible_and_works_while_a_compact_tip_and_changing_sentence_are_shown() {
+        guide.showInlineTip = true
+        ui = sheet(playing = true).copy(listeningPreview = ListeningPreview(voiceExcerpt = "A short sentence."))
+        show()
+        val pause = rule.onNode(hasContentDescription("Pause"))
+        val tip = rule.onNode(hasText("Change how fast Parrot reads."))
+        val pauseBefore = pause.getBoundsInRoot()
+        assertTrue(pauseBefore.bottom <= tip.getBoundsInRoot().top)
+        ui = ui.copy(listeningPreview = ListeningPreview(voiceExcerpt = "A much longer sentence ".repeat(20)))
+        rule.waitForIdle()
+        assertEquals(pauseBefore, pause.getBoundsInRoot())
+        pause.performTouchInput { click() }
+        assertEquals(listOf("play"), actionLog)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h690dp-port-xxhdpi")
+    fun stop_can_scroll_into_view_without_moving_pause_during_a_compact_tip() {
+        guide.showInlineTip = true
+        ui = sheet(playing = true).copy(listeningPreview = ListeningPreview(voiceExcerpt = "A reading preview."))
+        show()
+        val pause = rule.onNode(hasContentDescription("Pause"))
+        val before = pause.getBoundsInRoot()
+        val stop = rule.onNode(hasText("Stop listening"))
+        stop.performScrollTo().assertIsDisplayed()
+        assertEquals(before, pause.getBoundsInRoot())
+        rule.onNode(hasText("Change how fast Parrot reads.")).assertExists()
+        stop.performTouchInput { click() }
+        assertEquals(listOf("stop"), actionLog)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h900dp-land-xhdpi")
+    fun the_persistent_reader_toolbar_anchors_the_listen_tip_to_its_button() {
+        rule.setContent {
+            CompositionLocalProvider(LocalTipAnchors provides anchors) {
+                ParrotTheme(EmberMode.Day) {
+                    ReaderWideTopBar(
+                        bookTitle = "Frankenstein",
+                        chapterTitle = "Letter I",
+                        isBookmarked = false,
+                        onBack = {},
+                        onBookmark = {},
+                        onContents = {},
+                        onSearch = {},
+                        onListen = { actionLog += "listen" },
+                        onDisplay = {},
+                        onFullScreen = {},
+                        firstJourney = true,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        assertTrue("Listen carries its tip anchor", "listen" in anchors.ids)
+        rule.onNode(hasText("Listen")).performClick()
+        assertEquals(listOf("listen"), actionLog)
     }
 
     @Test fun back_voice_and_speed_taps_are_heard() {

@@ -34,26 +34,6 @@ sealed interface ReaderAnalyticsEvent : AnalyticsEvent {
         )
     }
 
-    data class ReaderSettingsSectionCollapsed(
-        val sectionName: String,
-    ) : ReaderAnalyticsEvent {
-        override val name: String = "reader_settings_section_collapsed"
-        override val parameters: Map<String, Any> = mapOf(
-            "screen" to "reader_settings",
-            "section_name" to sectionName,
-        )
-    }
-
-    data class ReaderSettingsFontsToggled(
-        val isExpanded: Boolean,
-    ) : ReaderAnalyticsEvent {
-        override val name: String = "reader_settings_fonts_toggled"
-        override val parameters: Map<String, Any> = mapOf(
-            "screen" to "reader_settings",
-            "is_enabled" to isExpanded,
-        )
-    }
-
     data object CustomFontImportCancelled : ReaderAnalyticsEvent {
         override val name: String = "reader_custom_font_import_cancelled"
         override val parameters: Map<String, Any> = mapOf(
@@ -259,20 +239,6 @@ sealed interface ReaderAnalyticsEvent : AnalyticsEvent {
     }
 
     /**
-     * Tracks when a settings section is expanded - helps understand which sections
-     * are most used so we can prioritize their position.
-     */
-    data class SettingsSectionExpanded(
-        val sectionName: String,
-    ) : ReaderAnalyticsEvent {
-        override val name: String = "settings_section_expanded"
-        override val parameters: Map<String, Any> = mapOf(
-            "screen" to "reader_settings",
-            "section_name" to sectionName,
-        )
-    }
-
-    /**
      * Tracks when a book fails to open - helps identify and fix publication issues.
      */
     data class BookOpenFailed(
@@ -296,15 +262,6 @@ sealed interface ReaderAnalyticsEvent : AnalyticsEvent {
         val bookUuid: String,
     ) : ReaderAnalyticsEvent {
         override val name: String = "readaloud_missing_media_overlays"
-        override val parameters: Map<String, Any> = mapOf(
-            "book_uuid" to bookUuid,
-        )
-    }
-
-    data class BookmarkRenamed(
-        val bookUuid: String,
-    ) : ReaderAnalyticsEvent {
-        override val name: String = "bookmark_renamed"
         override val parameters: Map<String, Any> = mapOf(
             "book_uuid" to bookUuid,
         )

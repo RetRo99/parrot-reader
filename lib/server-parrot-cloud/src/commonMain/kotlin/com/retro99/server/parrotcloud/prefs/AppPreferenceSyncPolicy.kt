@@ -63,6 +63,7 @@ object AppPreferenceSyncPolicy {
         Static("SelectionMenuShortcuts", PrefKind.Text, false),
         Static("SelectionMenuOpening", PrefKind.Text, false),
         Static("SelectionMenuPreview", PrefKind.Text, false),
+        Static("SelectionMenuXRay", PrefKind.Text, false),
         Static("WebTranslator", PrefKind.Text, false),
         Static("TranslateEnabled", PrefKind.Bool, false),
         Static("LanguageTarget", PrefKind.Text, false),
@@ -104,7 +105,7 @@ object AppPreferenceSyncPolicy {
         synced(
             "ThemeMode", "AudioSkipSilence", "AudioVolumeBoostDb", "AudioSmartRewind", "SleepTimerCustomMinutes",
             "SleepTimerFadeOut", "LookupChoice", "WebTranslator", "TranslateEnabled", "LanguageTarget",
-            "SelectionMenuShortcuts", "SelectionMenuOpening", "SelectionMenuPreview",
+            "SelectionMenuShortcuts", "SelectionMenuOpening", "SelectionMenuPreview", "SelectionMenuXRay",
             "QuoteCardStyle", "QuoteCardFormat", "HighlightExportFormat", "OpenLastBookOnLaunch",
             "ShowContinueReading", "StatisticsRange", "ReadLaterShelfId", "HardcoverEnabled", how = "app preference, same name",
         )
@@ -136,9 +137,9 @@ object AppPreferenceSyncPolicy {
         local("voice pack offer answered per device: the pack downloads per phone, so each phone offers it once", "VoiceOfferAnswered")
         local("per-device Dropbox link and its choices", "PreparedAudioDropboxSend", "PreparedAudioDropboxMobileData", "PreparedAudioDropboxSignIns", "PreparedAudioDropboxOfferDismissed")
         local("the stored list holds headers and ids of this phone: the servers' definitions (no secret) sync as src: rows by ServerSourceDefinitions", "RegisteredServers", "CatalogueSources")
-        local("device state of a source: access check, sign-in skip, issues, dismissed notices", "CatalogueAccessStatus", "CatalogueAccessGenerations", "SkippedLogin", "SyncDestinationIssues", "DeclinedSendEdits", "DismissedLinkedResume")
-        local("secret: its key never syncs; address, model and voice go as the row tts:endpoint (SpeechEndpointDefinitions)", "SpeechEndpoint")
-        local("secret: never synced in 1.0 (the Ask service's address and model sync as ask:service, without the key)", "OpdsCredentials", "ServerCredentials", "AskService", "CloudSession", "CloudSessionAccount", "CloudReauthenticationAccount", "PendingCloudAuthentication", "PendingCloudTermsAcceptance", "SyncCursor")
+        local("device state of a source: access check, sign-in skip, issues, dismissed notices", "CatalogueAccessStatus", "CatalogueAccessGenerations", "SkippedLogin", "SyncDestinationIssues", "SyncDailyTotals", "DeclinedSendEdits", "DismissedLinkedResume")
+        local("secret: its key never syncs; its address stays local too; the model and voice wait in the row tts:endpoint:<fingerprint of the address> (SpeechEndpointDefinitions)", "SpeechEndpoint")
+        local("secret: never synced in 1.0 (the Ask service's model waits in the row ask:service:<fingerprint of the address>, without the address and the key)", "OpdsCredentials", "ServerCredentials", "AskService", "CloudSession", "CloudSessionAccount", "CloudReauthenticationAccount", "PendingCloudAuthentication", "PendingCloudTermsAcceptance", "SyncCursor")
         local("recap consent is server-owned: a bare flag would claim consent without the server call", "CloudRecapsEnabled", "CloudStoredRecapsEnabled", "CloudRecapConsentAccount", "RecapAllowedAccount", "DismissedRecapBanners")
         local("starter add progress is device work state", "StarterLibraryProgress")
         local("profiles: display name and avatar travel with the cloud profile (item 26)", "UserProfiles", "ActiveProfileId", "ProfileMigrationVersion", "CloudProfileLinks")
@@ -194,13 +195,16 @@ object AppPreferenceSyncPolicy {
         isDefinitionName(name) || classOf(name)?.let { treatment[it] is PrefTreatment.Synced } == true
 
     /**
-     * A row of a definition kind (servers `src:`, the Ask service `ask:service`, speech server `tts:endpoint`, favorites `book:<id>:Favorite`): taken and given by
+     * A row of a definition kind (servers `src:<type>:<fingerprint>`, the Ask service `ask:service:<fingerprint>`, speech server `tts:endpoint:<fingerprint>`, favorites `book:<id>:Favorite`): taken and given by
      * a [com.retro99.server.api.SyncedDefinitions], not read from Preferences by key. Secrets are never part of one.
      */
     fun isDefinitionName(name: String): Boolean =
-        name.startsWith("src:") || name == ASK_NAME || name == ProfileDefinitions.NAME || name == "tts:endpoint" || name.startsWith("book:") && name.endsWith(FAVORITE)
+        name.startsWith("src:") || name.startsWith("$ASK_NAME:") || name == ProfileDefinitions.NAME ||
+            name.startsWith("$SPEECH_NAME:") || name.startsWith("book:") && name.endsWith(FAVORITE)
 
+    /** The older fixed `ask:service` and `tts:endpoint` are no row of this build: the server deletes them (QA-BUG-3401), nothing lists or takes them. */
     const val ASK_NAME = "ask:service"
+    private const val SPEECH_NAME = "tts:endpoint"
     private const val FAVORITE = ":Favorite"
 
     /** The books whose per-book [name] is synced: Parrot Cloud books, and for the Hardcover match also fingerprint-id device books. */
@@ -276,9 +280,9 @@ object AppPreferenceSyncPolicy {
             stored.startsWith("BookLanguageMode_") || stored.startsWith(PRON_KEY) || isDefinitionKey(stored) ||
             stored.startsWith("user_") && (CLOUD_COMIC_RTL in stored || statics.any { it.userScoped && stored.endsWith("_${it.name}") })
 
-    /** The stored lists a definition is built from (servers, catalogue sources, the Ask service): a change there is a candidate. */
+    /** The stored lists a definition is built from (servers, catalogue sources, the Ask service, the speech endpoint): a change there is a candidate. */
     private fun isDefinitionKey(stored: String) = stored.startsWith("user_") &&
-        (stored.endsWith("_RegisteredServers") || stored.endsWith("_CatalogueSources") || stored.endsWith("_AskService"))
+        (stored.endsWith("_RegisteredServers") || stored.endsWith("_CatalogueSources") || stored.endsWith("_AskService") || stored.endsWith("_SpeechEndpoint"))
 
     /**
      * The portable name -> value text of every synced preference this phone holds for [profileId]. A class synced only

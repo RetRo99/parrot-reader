@@ -7,6 +7,12 @@ import com.retro99.preferences.api.Preferences
 import com.retro99.preferences.api.PreferencesKey
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/**
+ * Firebase Analytics collects only where the usage switch is on and the device is no emulator, simulator or Test Lab robot
+ * ([isInternalDevice]), so Firebase stops counting those as users too (QA-BUG-3345). Crashlytics keeps the switch alone.
+ */
+internal fun firebaseAnalyticsOn(on: Boolean, internalDevice: Boolean): Boolean = on && !internalDevice
+
 /** Turns both Firebase SDKs on or off; turning off also drops reports kept from before. */
 fun applyFirebaseCollection(
     on: Boolean,

@@ -18,6 +18,7 @@ composeMultiplatform = "1.13.0-alpha01"
 junit = "4.13.2"
 kotlin = "2.4.20"
 kotlinx-coroutines = "1.11.0"
+okio = "3.16.2"
 ksoup = "0.2.6"
 material3 = "1.12.0-alpha03"
 jdk = "17"
@@ -108,6 +109,7 @@ kotlin-result-coroutines = { module = "com.michael-bull.kotlin-result:kotlin-res
 # Coroutines
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
 coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 mlkit-translate = { module = "com.google.mlkit:translate", version = "17.0.3" }
 coroutines-guava = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-guava", version.ref = "kotlinx-coroutines" }

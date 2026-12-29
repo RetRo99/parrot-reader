@@ -37,6 +37,30 @@ class GetReadingProgressWithConflictUseCaseTest {
         assertEquals(0.2, assertIs<ReadingProgressResult.Resolved>(progress).position?.totalProgression)
     }
 
+    @Test fun `a first open of a downloaded book with no place waits for the server place and opens there`() = runTest {
+        repository.remote["book"] = remote().copy(origin = PositionOrigin.Remote)
+        val progress = useCase.downloaded("server", "book").getOrElse { error("Unexpected failure: $it") }
+        assertEquals(0.8, assertIs<ReadingProgressResult.Resolved>(progress).position?.totalProgression)
+    }
+
+    @Test fun `a first open with a server that fails still opens with no place`() = runTest {
+        repository.remoteFails = true
+        val progress = useCase.downloaded("server", "book").getOrElse { error("Unexpected failure: $it") }
+        assertNull(assertIs<ReadingProgressResult.Resolved>(progress).position)
+    }
+
+    @Test fun `a first open with a server slower than the wait opens with no place`() = runTest {
+        repository.remote["book"] = remote()
+        repository.remoteDelayMs = 5_000L
+        val progress = useCase.downloaded("server", "book").getOrElse { error("Unexpected failure: $it") }
+        assertNull(assertIs<ReadingProgressResult.Resolved>(progress).position)
+    }
+
+    @Test fun `liveRemote returns the server place now`() = runTest {
+        repository.remote["book"] = remote()
+        assertEquals(0.8, useCase.liveRemote("server", "book")?.totalProgression)
+    }
+
     @Test fun `no position restores the beginning without a conflict`() = runTest {
         assertNull(assertIs<ReadingProgressResult.Resolved>(progress()).position)
     }

@@ -112,12 +112,26 @@ class IosNowPlayingProviderTest {
         val next = Commands()
         val first = NowPlayingInfo("local", "book-1", BookType.EBOOK, "First book", null)
         val second = first.copy(bookUuid = "book-2", bookTitle = "Second book")
-        web.claimWebReadAloud(old, first, stop = { error("old voice stopped") }, running = { false }, volume = {})
-        web.claimWebReadAloud(next, second, stop = { web.releaseWebReadAloud(next, null) }, running = { false }, volume = {})
+        web.claimWebReadAloud(
+            old, first,
+            stop = { error("old voice stopped") },
+            running = { false },
+            volume = {},
+            setRate = {},
+            setChapterTimer = {},
+        )
+        web.claimWebReadAloud(
+            next, second,
+            stop = { web.releaseWebReadAloud(next, null) },
+            running = { false },
+            volume = {},
+            setRate = {},
+            setChapterTimer = {},
+        )
 
         web.releaseWebReadAloud(old, null)
         web.updateWebReadAloud(old, true)
-        assertEquals(second, web.nowPlayingInfo.value)
+        assertEquals(second.copy(source = ListeningSource.ReadAloud), web.nowPlayingInfo.value)
         assertFalse(web.isSessionPlaying)
         web.togglePlayPause()
         assertEquals(1, next.plays)

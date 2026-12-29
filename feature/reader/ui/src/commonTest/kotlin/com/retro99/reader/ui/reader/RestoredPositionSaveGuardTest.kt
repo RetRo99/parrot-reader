@@ -15,6 +15,39 @@ class RestoredPositionSaveGuardTest {
     @Test fun `ordinary reading saves when no restoration is pending`() {
         assertTrue(guard.shouldSave(position, null))
     }
+    @Test fun `a first open with no place saves nothing until the person moves`() {
+        val cover = position.copy(href = "cover.xhtml", progression = 0.0, totalProgression = 0.0)
+        guard.restored(null)
+        repeat(3) { assertFalse(guard.shouldSave(cover, null)) }
+        assertTrue(guard.shouldSave(cover.copy(progression = 0.1), null))
+        assertTrue(guard.shouldSave(cover, null))
+    }
+    @Test fun `a restored place the reader cannot land on saves nothing where it opens`() {
+        guard.restored(position.copy(href = "", progression = null, totalProgression = 0.5))
+        assertFalse(guard.shouldSave(position.copy(href = "cover.xhtml", progression = 0.0, totalProgression = 0.0), null))
+        assertTrue(guard.shouldSave(position.copy(href = "cover.xhtml", progression = 0.1, totalProgression = 0.0), null))
+    }
+    @Test fun `a chapter only place is the same place as that chapters start and any page turn saves`() {
+        guard.restored(position.copy(progression = null, totalProgression = 0.5))
+        assertFalse(guard.shouldSave(position.copy(progression = 0.0, totalProgression = 0.456), null))
+        assertTrue(guard.shouldSave(position.copy(progression = 0.2, totalProgression = 0.47), null))
+    }
+    @Test fun `a chapter only place stays unsaved when the first page report names an element and no progression`() {
+        // Device log 2026-12-11: the first report was progression null, total 0.5, selector #ebm_caption19 p; the next progression 0.0, total 0.456.
+        guard.restored(position.copy(progression = null, totalProgression = 0.5, cssSelector = null))
+        assertFalse(guard.shouldSave(position.copy(progression = null, totalProgression = 0.5, cssSelector = "#ebm_caption19 p"), null))
+        assertFalse(guard.shouldSave(position.copy(progression = 0.0, totalProgression = 0.45625, cssSelector = "#ebm_caption19 p"), null))
+        assertTrue(guard.shouldSave(position.copy(progression = 0.3, totalProgression = 0.5, cssSelector = "#p9"), null))
+    }
+    @Test fun `a chapter only place saves a report with no progression at another book total`() {
+        guard.restored(position.copy(progression = null, totalProgression = 0.5, cssSelector = null))
+        assertTrue(guard.shouldSave(position.copy(progression = null, totalProgression = 0.52, cssSelector = "#p12"), null))
+    }
+    @Test fun `a first open with no place saves the first place read aloud reports`() {
+        guard.restored(null)
+        guard.readAloudReported()
+        assertTrue(guard.shouldSave(position, null))
+    }
     @Test fun `restored locator and repeat callbacks do not become new reading`() {
         guard.restored(position)
         repeat(3) { assertFalse(guard.shouldSave(position, null)) }

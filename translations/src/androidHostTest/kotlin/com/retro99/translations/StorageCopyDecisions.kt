@@ -59,7 +59,7 @@ internal val storageCopyDecisions: Map<String, StorageCopyDecision> = buildList 
         "reader_own_voice_delete_body", "reader_own_voice_sync_failed", "reader_own_voice_licence_text",
     ))
     addAll(group(
-        StorageCopyDecision.SyncOk("Your own speech server: says the key stays on this phone and only the address, model and voice follow the account; no book or audio is stored in Parrot Cloud"),
+        StorageCopyDecision.SyncOk("Your own speech server: says the address and key stay on this phone and only the model and voice follow the account (as a fingerprint of the address); no book or audio is stored in Parrot Cloud"),
         "endpoint_key_help", "endpoint_sync_note",
     ))
     addAll(group(
@@ -295,6 +295,7 @@ internal val storageCopyDecisions: Map<String, StorageCopyDecision> = buildList 
     addAll(group(
         StorageCopyDecision.SyncOk("device storage or iCloud backup exclusion, not Parrot Cloud"),
         "reader_tts_storage",
+        "reader_tts_stall_offer_low_storage",
         "reader_tts_prepared_audio_total_ios",
         "reader_voices_pack_wifi_note",
         "reader_voices_pack_icloud_note",

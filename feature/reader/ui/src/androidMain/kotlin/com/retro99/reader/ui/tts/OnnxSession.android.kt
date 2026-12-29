@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.util.Log
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.text.Normalizer
@@ -37,14 +39,17 @@ internal data class OrtThreads(val threads: Int, val source: String, val cores: 
  * every core has it, else [processors]. Never more than [processors] (the online CPUs).
  */
 internal fun ortThreads(cpuRoot: File, processors: Int): OrtThreads {
+    val (values, source) = coreCapacities(cpuRoot) ?: return OrtThreads(processors.coerceIn(2, 4), "processors", processors)
+    return OrtThreads(minOf(intraOpThreads(values), processors).coerceIn(2, 4), source, values.size)
+}
+
+/** Every core's capacity (cpu_capacity, else cpuinfo_max_freq) and which file it came from; null when a core lacks both. */
+private fun coreCapacities(cpuRoot: File): Pair<List<Int>, String>? {
     val cores = cpuRoot.listFiles { f -> f.isDirectory && f.name.matches(Regex("cpu\\d+")) }.orEmpty()
     fun all(file: String): List<Int>? = cores.map { core ->
         runCatching { File(core, file).readText().trim().toInt() }.getOrNull()?.takeIf { it > 0 } ?: return null
     }.takeIf { it.isNotEmpty() }
-    val (values, source) = all("cpu_capacity")?.let { it to "cpu_capacity" }
-        ?: all("cpufreq/cpuinfo_max_freq")?.let { it to "cpuinfo_max_freq" }
-        ?: return OrtThreads(processors.coerceIn(2, 4), "processors", processors)
-    return OrtThreads(minOf(intraOpThreads(values), processors).coerceIn(2, 4), source, values.size)
+    return all("cpu_capacity")?.let { it to "cpu_capacity" } ?: all("cpufreq/cpuinfo_max_freq")?.let { it to "cpuinfo_max_freq" }
 }
 
 /** [ortThreads] for this phone, read once off the main thread when the first session opens. */
@@ -54,14 +59,46 @@ val deviceIntraOpThreads: Int by lazy {
     chosen.threads
 }
 
+/**
+ * Voice workers spin-wait only with a spare fast core: with none, a spinning thread holds a core its sibling needs
+ * (Fold 3, 4 threads on 4 fast cores: 14 s against 7.4 s for one sentence, same PCM, QA-BUG-2970), while on the S24
+ * (6 fast cores) spinning off was 9 percent slower (QA-BUG-2972). Unknown layout: spin, as before.
+ */
+internal fun voiceWorkersSpin(capacities: List<Int>, threads: Int): Boolean {
+    val fastest = capacities.maxOrNull() ?: 0
+    if (fastest <= 0) return true
+    return capacities.count { it * 2 >= fastest } > threads
+}
+
+/** [voiceWorkersSpin] for the capacities [ortThreads] reads under [cpuRoot]; spin when they cannot be read. */
+internal fun ortVoiceSpins(cpuRoot: File, threads: Int): Boolean =
+    coreCapacities(cpuRoot)?.let { voiceWorkersSpin(it.first, threads) } ?: true
+
+/** [ortVoiceSpins] for this phone, read once. */
+val deviceVoiceSpins: (threads: Int) -> Boolean = { threads -> ortVoiceSpins(File("/sys/devices/system/cpu"), threads) }
+
+internal fun OrtSession.SessionOptions.configureVoiceThreads(numThreads: Int, spins: Boolean = true) {
+    setIntraOpNumThreads(numThreads)
+    if (!spins) addConfigEntry("session.intra_op.allow_spinning", "0")
+    // Keep spinning within inference so threads wake quickly for each operator.
+    addConfigEntry("session.force_spinning_stop", "1")
+}
+
 /** onnxruntime's Java API (onnxruntime-android in the app, the desktop jar in host tests). */
 private class OrtOnnxSession(modelPath: String, numThreads: Int) : OnnxSession {
     private val environment = OrtEnvironment.getEnvironment()
+    private val modelName = File(modelPath).name.substringBefore('.')
     private val session: OrtSession = OrtSession.SessionOptions().use { options ->
-        options.setIntraOpNumThreads(numThreads)
+        val spins = deviceVoiceSpins(numThreads)
+        // runCatching: host tests open this class with android.util.Log unmocked (QA-BUG-2971).
+        runCatching { Log.i("OnnxSession", "voice workers spin=$spins threads=$numThreads") }
+        options.configureVoiceThreads(numThreads, spins = spins)
         environment.createSession(modelPath, options)
     }
     private val inputNames = session.inputNames.toList()
+    private val inputBuffers = OrtInputBuffers(inputNames.size)
+    // The runtime reads the buffers in place until the result is closed.
+    private val inputLock = Any()
 
     override val metadata: Map<String, String> = session.metadata.customMetadata
 
@@ -70,20 +107,36 @@ private class OrtOnnxSession(modelPath: String, numThreads: Int) : OnnxSession {
 
     override fun terminate() = synchronized(runLock) { running?.setTerminate(true) ?: Unit }
 
-    override fun run(inputs: List<OnnxTensorData>): OnnxTensorData.Floats {
-        val tensors = inputs.map { input ->
-            when (input) {
-                is OnnxTensorData.Floats -> OnnxTensor.createTensor(environment, FloatBuffer.wrap(input.data), input.shape)
-                is OnnxTensorData.Longs -> OnnxTensor.createTensor(environment, LongBuffer.wrap(input.data), input.shape)
-            }
-        }
+    override fun run(inputs: List<OnnxTensorData>): OnnxTensorData.Floats = synchronized(inputLock) {
+        val tensors = ArrayList<OnnxTensor>(inputs.size)
         val options = OrtSession.RunOptions()
-        synchronized(runLock) { running = options }
+        val enteredAt = System.nanoTime()
+        var runStartedAt = enteredAt
         try {
+            inputs.forEachIndexed { index, input ->
+                tensors += when (input) {
+                    is OnnxTensorData.Floats -> OnnxTensor.createTensor(
+                        environment, inputBuffers.floats(index, input.data, input.stagingKey), input.shape,
+                    )
+                    is OnnxTensorData.Longs -> OnnxTensor.createTensor(environment, inputBuffers.longs(index, input.data), input.shape)
+                }
+            }
+            synchronized(runLock) { running = options }
+            runStartedAt = System.nanoTime()
             session.run(inputNames.zip(tensors).toMap(), options).use { result ->
                 val output = result.get(0) as OnnxTensor
-                val buffer = output.floatBuffer
-                return OnnxTensorData.Floats(FloatArray(buffer.remaining()).also(buffer::get), output.info.shape)
+                val runMs = (System.nanoTime() - runStartedAt) / 1_000_000
+                OnnxTensorData.Floats(output.floatBuffer.takeFloatArray(), output.info.shape).also {
+                    // Debug stage timing for the synthesis-wait measurements (synth-wait-r1): one line per model call.
+                    // runCatching: host tests run this class with android.util.Log unmocked.
+                    runCatching {
+                        Log.d(
+                            "OrtRun",
+                            "$modelName inMs=${(runStartedAt - enteredAt) / 1_000_000} runMs=$runMs " +
+                                "outMs=${(System.nanoTime() - runStartedAt) / 1_000_000 - runMs}",
+                        )
+                    }
+                }
             }
         } finally {
             synchronized(runLock) { running = null }
@@ -92,7 +145,71 @@ private class OrtOnnxSession(modelPath: String, numThreads: Int) : OnnxSession {
         }
     }
 
-    override fun close() = session.close()
+    override fun close() = synchronized(inputLock) {
+        try {
+            session.close()
+        } finally {
+            inputBuffers.clear()
+        }
+    }
+}
+
+/** ORT otherwise allocates a direct buffer for each heap input on every call. */
+internal class OrtInputBuffers(inputCount: Int) {
+    private val scratch = arrayOfNulls<ByteBuffer>(inputCount)
+    private val floatKeys = arrayOfNulls<Any>(inputCount)
+    private var freeBytes = MAX_BYTES
+
+    fun floats(index: Int, data: FloatArray, stagingKey: Any? = null): FloatBuffer =
+        buffer(index, data.size, Float.SIZE_BYTES)?.asFloatBuffer()?.apply {
+            if (stagingKey != null && floatKeys[index] === stagingKey) {
+                limit(data.size)
+            } else {
+                put(data)
+                flip()
+                floatKeys[index] = stagingKey
+            }
+        } ?: FloatBuffer.wrap(data)
+
+    fun longs(index: Int, data: LongArray): LongBuffer =
+        buffer(index, data.size, Long.SIZE_BYTES)?.asLongBuffer()?.apply {
+            floatKeys[index] = null
+            put(data)
+            flip()
+        } ?: LongBuffer.wrap(data)
+
+    fun clear() {
+        scratch.fill(null)
+        floatKeys.fill(null)
+        freeBytes = MAX_BYTES
+    }
+
+    private fun buffer(index: Int, count: Int, elementBytes: Int): ByteBuffer? {
+        if (index >= scratch.size) return null
+        val previous = scratch[index]
+        val heldBytes = previous?.capacity() ?: 0
+        val bytes = count.toLong() * elementBytes
+        if (previous != null && bytes <= heldBytes) return previous
+        if (bytes > freeBytes + heldBytes) return null
+        return ByteBuffer.allocateDirect(bytes.toInt()).order(ByteOrder.nativeOrder()).also {
+            scratch[index] = it
+            floatKeys[index] = null
+            freeBytes += heldBytes - it.capacity()
+        }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 512 * 1024
+    }
+}
+
+// ONNX Runtime owns the tensor, but getFloatBuffer() returns a private copy.
+internal fun FloatBuffer.takeFloatArray(): FloatArray {
+    if (hasArray() && arrayOffset() == 0 && position() == 0) {
+        val samples = array()
+        if (samples.size == remaining()) return samples
+    }
+    return FloatArray(remaining()).also(::get)
 }
 
 internal actual fun nfkd(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKD)

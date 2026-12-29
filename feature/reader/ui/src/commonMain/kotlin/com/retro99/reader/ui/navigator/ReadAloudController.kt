@@ -568,7 +568,7 @@ open class ReadAloudController(
                     sentencesChapterHref = null
                     val endPause = engine.chapterEndPause
                     // The hand-over's own page move: the session holds on to the next chapter (RA-57).
-                    if (!engine.isHandingOver) engine.stop()
+                    if (!engine.isHandingOver) engine.stop(keepPreparationOfferAnswer = true)
                     // The page "End of ch." moved on by a swipe keeps the next chapter's start; a jump lands elsewhere.
                     engine.chapterEndPause = endPause?.let { if (landing) it.copy(nextHref = locator.href) else it }
                     if (isSentencePlaybackEnabled) {
@@ -1308,7 +1308,11 @@ open class ReadAloudController(
         engine.resume()
     }
 
-    override fun stop() {
+    override fun stop() = stopPlayback(keepPreparationOfferAnswer = false)
+
+    override fun stopForChapterSkip() = stopPlayback(keepPreparationOfferAnswer = true)
+
+    private fun stopPlayback(keepPreparationOfferAnswer: Boolean) {
         pausedStart.clear() // a stop holds nothing: Play reads the page shown (QA-BUG-0724)
         _playWentBack.value = null // and the notice about that reading goes
         jumpLanding = false
@@ -1316,7 +1320,7 @@ open class ReadAloudController(
         retryChapterHref = null
         handOverTo = null
         attempts.cancelActive()
-        engine.stop()
+        engine.stop(keepPreparationOfferAnswer = keepPreparationOfferAnswer)
     }
 
     override fun followVoice() {
@@ -1447,6 +1451,11 @@ open class ReadAloudController(
     }
 
     override fun readerClosing(href: String?, progression: Double?) {
+        // A start that has not produced audio yet ends when the visible reader closes,
+        // rather than timing out seconds later on Home.
+        if (!engine.isPlayingBook(book.bookUuid) && !engine.isBetweenChapters) {
+            attempts.cancelActive()
+        }
         if (!platform.keepsManuallyPausedPageOnReopen || manualPageFrozenAtReaderClose) return
         // The outgoing navigator can repaginate as its controls disappear after Back has saved the page.
         manualPageFrozenAtReaderClose = true
@@ -1470,6 +1479,7 @@ open class ReadAloudController(
         // Read-aloud goes on after the reader closes, so its translations do too, until that reading ends.
         val keeping = closedReaderKeeping
         if (keptReading && keeping != null) keeping.invokeOnCompletion { endBilingual() } else endBilingual()
+        TtsTrace.log("reader.closed", "keptReading" to keptReading)
         controllerScope.cancel()
     }
 

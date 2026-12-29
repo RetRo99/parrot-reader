@@ -59,6 +59,7 @@ internal object IncomingBook : KoinComponent {
     private val importEpub: ImportEpubUseCase by inject()
     private val audiobookImport: AudiobookImportManager by inject()
     private val autoBackup: AutoBackupCoordinator by inject()
+    private val analytics: com.retro99.analytics.api.Analytics by inject()
     private val deepLinkHandler: DeepLinkHandler by inject()
     private val readAnything: ReadAnythingImporter by inject()
     private val linkFetcher: ArticleLinkFetcher by inject()
@@ -153,6 +154,7 @@ internal object IncomingBook : KoinComponent {
     }
 
     private suspend fun openImported(imported: com.retro99.books.domain.ImportedBookFile) {
+        analytics.logEvent(com.retro99.analytics.api.BookAnalyticsEvent.BookImported(bookUuid = imported.libraryBookId))
         autoBackup.onBookImported(imported.libraryBookId, imported.mediaType)
         deepLinkHandler.handleDeepLinkWhenObserved(
             DeepLinkUriBuilder.buildReaderUri(LOCAL_SERVER_ID, imported.libraryBookId, BookType.EBOOK.value),
@@ -164,6 +166,9 @@ internal object IncomingBook : KoinComponent {
         val outcomes = whileImporting(name) { audiobookImport.import(audiobookImport.planPickedFiles(files)) { } }
         outcomes.filterIsInstance<AudiobookImportOutcome.Failed>().forEach { failed ->
             appContext.toast(getString(if (failed.noSpace) StringRes.books_audio_import_no_space else StringRes.books_audio_import_failed))
+        }
+        outcomes.filterIsInstance<AudiobookImportOutcome.Added>().forEach { added ->
+            analytics.logEvent(com.retro99.analytics.api.BookAnalyticsEvent.BookImported(bookUuid = added.libraryBookId))
         }
         return outcomes.mapNotNull { outcome ->
             val id = (outcome as? AudiobookImportOutcome.Added)?.libraryBookId ?: (outcome as? AudiobookImportOutcome.AlreadyOnShelf)?.libraryBookId
@@ -182,6 +187,7 @@ internal object IncomingBook : KoinComponent {
             .onSuccess { imported ->
                 // A book that needs the upload-rights question stays on this device only:
                 // only the library screen can ask it.
+                analytics.logEvent(com.retro99.analytics.api.BookAnalyticsEvent.BookImported(bookUuid = imported.libraryBookId))
                 autoBackup.onBookImported(imported.libraryBookId, imported.mediaType)
                 result = imported.libraryBookId to BookType.EBOOK.value
             }

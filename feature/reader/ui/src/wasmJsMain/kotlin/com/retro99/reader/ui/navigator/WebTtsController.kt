@@ -8,6 +8,9 @@ import com.retro99.reader.ui.di.ReaderScope
 import com.retro99.reader.ui.di.ReaderScopeLease
 import com.retro99.reader.ui.publication.EpubPublication
 import com.retro99.reader.ui.model.LocatorState
+import com.retro99.reader.ui.tts.FastVoices
+import com.retro99.reader.ui.tts.FirstSoundHold
+import com.retro99.reader.ui.tts.HeldStarts
 import com.retro99.reader.ui.tts.NeuralVoicePackage
 import com.retro99.reader.ui.tts.ResolvedWord
 import com.retro99.reader.ui.tts.SpeakWordCoordinator
@@ -34,6 +37,9 @@ import com.retro99.reader.ui.tts.WebSupertonicVoice
 import com.retro99.reader.ui.tts.voiceForBook
 import com.retro99.reader.ui.tts.SUPERTONIC_VOICES
 import com.retro99.reader.ui.tts.neuralVoicePackage
+import com.retro99.reader.ui.tts.PacingPiece
+import com.retro99.reader.ui.tts.ProductionMeter
+import com.retro99.reader.ui.tts.ReadAloudPacing
 import com.retro99.reader.ui.tts.SupertonicTermsStore
 import com.retro99.reader.ui.tts.naturalVoiceToPreload
 import com.retro99.reader.ui.tts.requiresTerms
@@ -73,6 +79,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -122,7 +130,8 @@ private fun jsStopOnce() { js("globalThis.parrotSpeech && globalThis.parrotSpeec
 private fun jsMark(text: String) { js("globalThis.parrotSpeech && globalThis.parrotSpeech.mark(text)") }
 private fun jsVoices(callback: (String) -> Unit) { js("globalThis.parrotSpeech.voices(callback)") }
 private fun jsNeural(on: Boolean, speed: Double): Int = js("globalThis.parrotSpeech.setNeural(on, speed)")
-private fun jsProvide(round: Int, index: Int, url: String?) { js("globalThis.parrotSpeech.provide(round, index, url)") }
+private fun jsProvide(round: Int, index: Int, url: String?, parts: String?) { js("globalThis.parrotSpeech.provide(round, index, url, parts)") }
+private fun jsProvidePart(round: Int, index: Int, part: Int, url: String?) { js("globalThis.parrotSpeech.providePart(round, index, part, url)") }
 private fun jsForget(round: Int, index: Int) { js("globalThis.parrotSpeech.forget(round, index)") }
 private fun jsPlayOnce(url: String, callback: (String) -> Unit) { js("globalThis.parrotSpeech.playOnce(url, callback)") }
 
@@ -486,6 +495,9 @@ class WebTtsController(
         when (event) {
             "sentence" -> {
                 index = at
+                // A sentence that follows the one that just finished goes on by itself; any other start (Play, a jump) may hold for a slow voice.
+                releaseHeld(heldStarts.started(at, lastFinished)) // a skip lets a held piece go to the page, which may ask for it again
+                lastFinished = HeldStarts.NO_SENTENCE
                 if (neural != null) neuralWants(at)
                 if (listenOn) listenWants(at)
                 val current = sentences.getOrNull(at)
@@ -537,8 +549,8 @@ class WebTtsController(
             }
             "need" -> neuralWants(at)
             // A sentence waited too long for the model's audio and the browser voice read it.
-            "late" -> tellFellBack(TtsVoiceFallback.TOO_SLOW)
-            "finished" -> sentences.getOrNull(at)?.let { finished.tryEmit(FinishedTtsSentence(narratedHref, it)) }
+            "late" -> { partsAbandoned += at; tellFellBack(TtsVoiceFallback.TOO_SLOW) }
+            "finished" -> { lastFinished = at; sentences.getOrNull(at)?.let { finished.tryEmit(FinishedTtsSentence(narratedHref, it)) } }
             "paused" -> {
                 playing.value = false
                 placeSaver.flush()
@@ -564,6 +576,8 @@ class WebTtsController(
         returningToVoice?.cancel()
         markJob?.cancel() // a mark still on its way must not turn a page after a stop
         index = -1
+        neuralJob?.cancel()
+        dropHeld()
         isSessionRunning = false
         resumeAfterPreview = false
         playing.value = false
@@ -679,8 +693,56 @@ class WebTtsController(
     private var neuralJob: Job? = null
     private var neuralLoadJob: Job? = null
     private val neuralMade = mutableSetOf<Int>()
-    private val neuralUrls = mutableMapOf<Int, String>()
+    private val neuralUrls = mutableMapOf<Int, MutableList<String>>()
+    // QA-BUG-3014: a long sentence a slow voice makes in parts: the parts of each sentence made, and the speech each part took.
+    private val neuralParts = mutableMapOf<Int, List<String>>()
+    private val neuralPartMs = mutableMapOf<Pair<Int, Int>, Long>()
+    /** Voices seen fast this session: the meter starts afresh at every Play, a fast voice must not pay a first cut each time. */
+    private val fastVoices = FastVoices()
+    /** Sentences the browser voice took over (a part came too late): their remaining parts can never play and are not made. */
+    private val partsAbandoned = mutableSetOf<Int>()
     private var neuralFrom = 0
+
+    // QA-BUG-3003: how fast the voice makes speech, from the sentences it made; a slow one holds the first sound and looks ahead further.
+    private val production = ProductionMeter()
+    private val neuralSpeechMs = mutableMapOf<Int, Long>()
+    /** A start (not a sentence going on by itself) is held back for a slow voice: what is wanted and held is [heldStarts]'s bookkeeping. */
+    private val heldStarts = HeldStarts()
+    private var lastFinished = HeldStarts.NO_SENTENCE
+    private var holdJob: Job? = null
+    private var holdPlan = FirstSoundHold()
+    private var heldAt = -1
+    private var heldFirstSec = 0.0
+    private val heldUrls = mutableMapOf<Int, String>()
+
+    /** Hands the held audio to the page now: the time is up, Pause, or a skip. The page gets every piece it asks for. */
+    private fun releaseHeld(sentences: List<Int>) {
+        for (held in sentences) heldUrls.remove(held)?.let { provideSentence(neuralRound, held, it) }
+        if (sentences.isNotEmpty()) jsMark("pacing.release ${sentences.joinToString()}")
+    }
+
+    /** A Stop or a new round: the page forgets its pieces itself, so nothing is handed over. */
+    private fun dropHeld(keepWanted: Boolean = false) {
+        holdJob?.cancel()
+        holdJob = null
+        heldStarts.clear(keepWanted)
+        heldUrls.clear()
+    }
+
+    /** The sentence's first audio to the page, with the texts of its parts when it is made in parts. */
+    private fun provideSentence(round: Int, i: Int, url: String?) =
+        jsProvide(round, i, url, neuralParts[i]?.takeIf { it.size > 1 }?.let { parts -> buildJsonArray { parts.forEach { add(JsonPrimitive(it)) } }.toString() })
+
+    private fun playerSpeed(): Double = TtsSpeechRate.playerSpeed(voiceId, rate).toDouble()
+
+    /** The one job that ends the hold at its time, which [holdPlan] moves each time a piece is finished. */
+    private fun startHoldJob(round: Int) {
+        holdJob?.cancel()
+        holdJob = scope.launch {
+            while (isActive && round == neuralRound && holdPlan.deadlineMs - nowMillis() > 0L) delay(minOf(holdPlan.deadlineMs - nowMillis(), HOLD_SLICE_MS))
+            if (isActive && round == neuralRound) releaseHeld(heldStarts.release())
+        }
+    }
     /** Per sentence of the engine's chapter: whether a phone prepared its audio (a downloaded voice never makes those). */
     private var preparedAt: List<Boolean> = emptyList()
 
@@ -725,7 +787,7 @@ class WebTtsController(
         kept?.result?.cancel() // a replaced lookup is not left running
         preparedLookup = PreparedLookup(
             href, chapter, nowMillis(),
-            scope.async { preparedAudio.lookup(bookUuid, serverId, href, chapter.map { SpokenTexts.spoken(bookUuid, it.text) }) },
+            scope.async { preparedAudio.lookup(bookUuid, serverId, href, SpokenTexts.forChapter(bookUuid, chapter)) },
         )
     }
 
@@ -763,21 +825,28 @@ class WebTtsController(
             val loaded = wanted.load()
             if (round != neuralRound) return@launch
             if (!loaded) return@launch tellFellBack()
-            startNeural(wanted)
+            startNeural(wanted, keepStart = true)
             if (index >= 0) neuralWants(index + 1)
         }
     }
 
     /** Once per reader and reason: the downloaded voice could not load or make a sentence, or stalled, and the browser voice reads instead. */
     private fun tellFellBack(reason: TtsVoiceFallback = TtsVoiceFallback.COULD_NOT_START) {
+        fastVoices.fellBack(voiceId) // what was seen of this voice's speed does not hold on the backend it fell back to
         if (toldFellBack.add(reason)) fellBack.tryEmit(reason)
     }
 
     /** A new round in the engine (after its sentences are set): what the voice made before is dropped. */
-    private fun startNeural(voice: WebNeuralVoice?) {
+    private fun startNeural(voice: WebNeuralVoice?, keepStart: Boolean = false) {
         neuralJob?.cancel()
         neuralJob = null
-        neuralUrls.values.forEach(::revokeWebAudioUrl)
+        dropHeld(keepStart) // keepStart: the model loaded after Play, the start still waits for its first audio (QA-BUG-3013)
+        production.reset()
+        neuralSpeechMs.clear()
+        neuralParts.clear()
+        neuralPartMs.clear()
+        partsAbandoned.clear()
+        neuralUrls.values.flatten().forEach(::revokeWebAudioUrl)
         neuralUrls.clear()
         neuralMade.clear()
         neural = voice
@@ -785,14 +854,54 @@ class WebTtsController(
         if (voice != null) jsMark("${voice.name} on")
     }
 
+    private fun msPerCharNow() = (production.msPerChar ?: (ReadAloudPacing.DEFAULT_MS_PER_CHAR / rate.coerceAtLeast(0.1f))) / playerSpeed()
+
+    /** The pieces after [at] that the voice looks at: from the measured speech, else the text. */
+    private fun pacingView(at: Int): List<PacingPiece> = ReadAloudPacing.view(
+        at + 1, sentences.size, ReadAloudPacing.MAX_LOOKAHEAD, msPerCharNow(),
+        chars = { sentences[it].text.count { c -> !c.isWhitespace() } }, speechMs = { neuralSpeechMs[it]?.let { ms -> (ms / playerSpeed()).toLong() } },
+        ready = { isPrepared(it) || it in neuralMade },
+        estimateMs = { chars -> production.estimateSpeechMs(chars)?.let { (it / playerSpeed()).toLong() } },
+    )
+
+    /** The parts sentence [j] is (or will be) made in: as made, else as the rule cuts it now. */
+    private fun partsOf(j: Int, voice: String? = voiceId): List<String> = neuralParts[j]
+        ?: ReadAloudPacing.cutsFor(SpokenTexts.spoken(bookUuid, sentences[j].text), production.fast || voice in fastVoices, production.workSlope, production.settled)
+
+    /** What the hold weighs, piece by piece as they will really be made: the rest of sentence [at]'s parts, then the parts of the next [count] sentences. */
+    private fun holdPieces(at: Int, count: Int): List<PacingPiece> {
+        val pieces = (1 until partsOf(at).size).map { at to it } +
+            (at + 1..minOf(at + count, sentences.lastIndex)).flatMap { j -> partsOf(j).indices.map { j to it } }
+        return ReadAloudPacing.view(
+            0, pieces.size, pieces.size, msPerCharNow(),
+            chars = { partsOf(pieces[it].first)[pieces[it].second].count { c -> !c.isWhitespace() } },
+            speechMs = { neuralPartMs[pieces[it]]?.let { ms -> (ms / playerSpeed()).toLong() } },
+            ready = { isPrepared(pieces[it].first) || pieces[it] in neuralPartMs },
+            estimateMs = { chars -> production.estimateSpeechMs(chars)?.let { (it / playerSpeed()).toLong() } },
+        )
+    }
+
+    /** QA-BUG-3011: what a hold decision used, per piece ahead (speech taken in ms, r when already made). Stays in the code. */
+    private fun pacingDetail(at: Int, count: Int): String = holdPieces(at, count).joinToString(" ") { "${(it.speechSec * 1000).toLong()}ms${if (it.ready) "r" else ""}" }
+
+    /** The held first sound's wait, decided again now that a piece is finished (the estimate gets better with every piece). */
+    private fun redecideHold() {
+        if (!heldStarts.isHolding) return
+        holdPlan.decide(nowMillis(), heldFirstSec, holdPieces(heldAt, aheadFor(heldAt)), production.workSlope, playerSpeed(), production.settled)
+        jsMark("pacing.hold $heldAt re-decided rate=${production.rate} settled=${production.settled} holdMs=${holdPlan.deadlineMs - nowMillis()} pieces=${pacingDetail(heldAt, aheadFor(heldAt))}")
+    }
+
+    /** How many sentences past [at] to make: the old two, more when a long one waits just past them and the voice is slow. */
+    private fun aheadFor(at: Int): Int =
+        ReadAloudPacing.lookaheadCount(pacingView(at), production.rate, KOKORO_AHEAD, ReadAloudPacing.MAX_LOOKAHEAD, playerSpeed())
+
     private fun neuralWants(at: Int) {
+        if (index < 0) return
         val reader = neural ?: return
         neuralFrom = at
         // A long chapter's audio is let go a few sentences behind; a skip back makes it again.
         for (behind in kokoroSentencesToDrop(at, KOKORO_BEHIND, neuralMade)) {
-            neuralMade -= behind
-            neuralUrls.remove(behind)?.let(::revokeWebAudioUrl)
-            jsForget(neuralRound, behind)
+            forgetMade(behind)
         }
         if (neuralJob?.isActive == true) return
         val round = neuralRound
@@ -800,19 +909,91 @@ class WebTtsController(
         val voice = voiceId
         val atRate = rate
         neuralJob = scope.launch {
-            while (round == neuralRound) {
-                val i = nextKokoroSentence(neuralFrom, KOKORO_AHEAD, texts.lastIndex, neuralMade, ::isPrepared) ?: break
-                neuralMade += i
+            while (isActive && round == neuralRound) {
+                val i = nextKokoroSentence(neuralFrom, aheadFor(neuralFrom), texts.lastIndex, neuralMade, ::isPrepared) ?: break
+                // A slow voice makes a long sentence in parts (QA-BUG-3014): the first sounds while the rest is made.
+                val parts = partsOf(i, voice)
+                neuralParts[i] = parts
+                if (parts.size > 1) jsMark("pacing.parts $i n=${parts.size} chars=${parts.joinToString("/") { it.length.toString() }} why=${if (production.rate == null) "unknown" else "slow"}")
                 val started = nowMillis()
-                val url = reader.synthesize(SpokenTexts.spoken(bookUuid, texts[i].text), voice, atRate, epubPublication.language)
-                if (round != neuralRound) { url?.let(::revokeWebAudioUrl); break }
+                val url = reader.synthesize(parts[0], voice, atRate, epubPublication.language)
+                if (!isActive || round != neuralRound) { url?.let(::revokeWebAudioUrl); break }
                 // Let go while it was being made (the reader moved on): it is made again on a skip back.
-                if (i !in neuralMade) { url?.let(::revokeWebAudioUrl); continue }
-                if (url != null) neuralUrls[i] = url else tellFellBack()
+                if (i < neuralFrom - KOKORO_BEHIND) { url?.let(::revokeWebAudioUrl); neuralParts.remove(i); continue }
+                neuralMade += i
+                if (url != null) neuralUrls.getOrPut(i) { mutableListOf() } += url else tellFellBack()
                 jsMark("${reader.name} ${if (url != null) "made" else "failed"} $i in ${nowMillis() - started} ms")
-                jsProvide(round, i, url)
+                val speechMs = reader.lastSpeechMs
+                if (url != null && speechMs != null) {
+                    neuralSpeechMs[i] = speechMs
+                    neuralPartMs[i to 0] = speechMs
+                    recordMade(parts[0], speechMs, started)
+                    jsMark("pacing.rate $i speechMs=$speechMs workMs=${nowMillis() - started} rate=${production.rate}")
+                }
+                // A start waits for this sentence: a slow voice makes the ones ahead first, so no long one leaves silence mid-speech.
+                // The wait is decided now and again as each piece is finished (send-back 1).
+                var holdsIt = false
+                if (url != null && speechMs != null) {
+                    val wantedSentence = heldStarts.wantedSentence
+                    if (heldStarts.wantsHold(i)) {
+                        if (wantedSentence != i) jsMark("pacing.moved wanted=$wantedSentence first=$i") // the start's own sentence got no audio (QA-BUG-3013)
+                        heldFirstSec = speechMs / playerSpeed() / 1000.0
+                        holdPlan = FirstSoundHold()
+                        holdPlan.decide(nowMillis(), heldFirstSec, holdPieces(i, aheadFor(i)), production.workSlope, playerSpeed(), production.settled)
+                        val holdMs = holdPlan.deadlineMs - nowMillis()
+                        jsMark("pacing.hold $i rate=${production.rate} settled=${production.settled} holdMs=$holdMs ahead=${aheadFor(i)} first=${parts[0].count { !it.isWhitespace() }}c/${(heldFirstSec * 1000).toLong()}ms pieces=${pacingDetail(i, aheadFor(i))}")
+                        if (holdMs > 0L) {
+                            heldAt = i
+                            heldStarts.hold(i)
+                            heldUrls[i] = url
+                            startHoldJob(round)
+                            holdsIt = true
+                        }
+                    } else redecideHold()
+                }
+                if (!holdsIt) provideSentence(round, i, url)
+                // The rest of the sentence's parts, one after the other: each handed over as it is made, null when it could not be.
+                if (url != null && parts.size > 1) makeParts(reader, round, i, parts, voice, atRate)
             }
         }
+    }
+
+    /** Parts 1.. of sentence [i], made in turn and given to the page as each is done; the first one that fails ends it (the browser voice says the rest). */
+    private suspend fun CoroutineScope.makeParts(reader: WebNeuralVoice, round: Int, i: Int, parts: List<String>, voice: String?, atRate: Float) {
+        for (k in 1 until parts.size) {
+            if (i in partsAbandoned) return
+            val started = nowMillis()
+            val url = reader.synthesize(parts[k], voice, atRate, epubPublication.language)
+            if (round != neuralRound || !isActive || i in partsAbandoned) { url?.let(::revokeWebAudioUrl); return }
+            // The reader went past the sentence (a skip): the rest of it is not made, and it is made whole again if the reader comes back.
+            if (index > i || i < neuralFrom - KOKORO_BEHIND) { url?.let(::revokeWebAudioUrl); return forgetMade(i) }
+            if (url != null) neuralUrls.getOrPut(i) { mutableListOf() } += url else tellFellBack()
+            val speechMs = reader.lastSpeechMs
+            jsMark("pacing.part $i/$k ${if (url != null) "made" else "failed"} chars=${parts[k].length} in ${nowMillis() - started} ms speechMs=$speechMs")
+            if (url != null && speechMs != null) {
+                neuralPartMs[i to k] = speechMs
+                neuralSpeechMs[i] = (neuralSpeechMs[i] ?: 0L) + speechMs
+                recordMade(parts[k], speechMs, started)
+            }
+            jsProvidePart(round, i, k, url)
+            if (url == null) return
+            redecideHold()
+        }
+    }
+
+    /** Sentence [j]'s audio is let go (far behind the reader, or its parts no longer wanted): every part's address is revoked, a skip back makes it again. */
+    private fun forgetMade(j: Int) {
+        neuralMade -= j
+        neuralUrls.remove(j)?.forEach(::revokeWebAudioUrl)
+        neuralParts.remove(j)
+        partsAbandoned -= j // let go: a return to it makes it again, parts and all
+        neuralPartMs.keys.removeAll { it.first == j }
+        jsForget(neuralRound, j)
+    }
+
+    private fun recordMade(text: String, speechMs: Long, startedAt: Long) {
+        production.record(text.count { !it.isWhitespace() }, speechMs, nowMillis() - startedAt)
+        fastVoices.update(voiceId, production)
     }
 
     /** How the sleep timer sees and pauses this session. */
@@ -1336,6 +1517,7 @@ class WebTtsController(
         if (!isSessionRunning) return
         isSessionRunning = false
         if (listening === this) jsPause()
+        releaseHeld(heldStarts.release()) // a Pause ends the hold: the page stores the audio, Play plays it
     }
 
     override fun resume() {
@@ -1437,7 +1619,7 @@ class WebTtsController(
                 if (ahead != null && early != null && mayReusePreparedLookup(true, nowMillis() - ahead.startedAt, PREFETCH_FRESH_MS, early.first, preparedAudio.accountState())) {
                     early.second
                 } else {
-                    preparedAudio.lookup(bookUuid, serverId, href, chapter.map { SpokenTexts.spoken(bookUuid, it.text) }).second
+                    preparedAudio.lookup(bookUuid, serverId, href, SpokenTexts.forChapter(bookUuid, chapter)).second
                 }
             }
         }
@@ -1699,7 +1881,7 @@ class WebTtsController(
         placeSaver.flush()
         wordCoordinator.close()
         neuralJob?.cancel()
-        neuralUrls.values.forEach(::revokeWebAudioUrl)
+        neuralUrls.values.flatten().forEach(::revokeWebAudioUrl)
         // The browser has one voice for the whole page: leave it alone if a newer reader has it.
         if (listening === this) {
             listening = null
@@ -1738,6 +1920,7 @@ class WebTtsController(
         private const val CHAPTER_READY_TIMEOUT_MS = 5_000L
         private const val CHAPTER_ASK_AGAIN_MS = 1_000L
         private const val MAX_WORD_RATE = 1f
+        private const val HOLD_SLICE_MS = 100L
         /** Sentences the voice makes past the one playing, so the next is ready when it ends. */
         private const val KOKORO_AHEAD = 2
         /** Sentences behind the one playing whose voice audio is kept, for a skip back (about 1 MB each). */

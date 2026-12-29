@@ -72,13 +72,12 @@ class MainActivity : FragmentActivity() {
         }
     }
     private val mainHandler = Handler(Looper.getMainLooper())
+    // Fires 500 ms after the user is back from the browser with no redirect: the sign-in failed visibly now
+    // instead of timing out minutes later (QA-BUG-3900).
     private val cancelOAuthRunnable = Runnable {
-        if (wasBackgrounded) {
-            CloudOAuthCallbackBridge.cancelPending("Google sign-in was cancelled")
-            wasBackgrounded = false
-        }
+        Log.d("CloudOAuth", "return without redirect: cancelling pending Google sign-in")
+        CloudOAuthCallbackBridge.cancelPending("Google sign-in was cancelled")
     }
-    private var wasBackgrounded = false
     private var hasStarted = false
     private var isNetworkAvailable = false
     private var isConnectivityCallbackRegistered = false
@@ -167,7 +166,7 @@ class MainActivity : FragmentActivity() {
     override fun onPause() {
         super.onPause()
         backPress.reset()
-        wasBackgrounded = true
+        CloudOAuthCallbackBridge.onAppPaused()
     }
 
     override fun onStart() {
@@ -210,7 +209,8 @@ class MainActivity : FragmentActivity() {
             SyncTriggerBridge.shared.onStartup()
             RecapTriggerBridge.onForeground()
         }
-        if (wasBackgrounded) {
+        if (CloudOAuthCallbackBridge.consumeReturnFromBrowser()) {
+            Log.d("CloudOAuth", "onResume: back from browser, cancel in ${OAUTH_RETURN_CANCEL_DELAY_MS}ms unless redirect arrives")
             mainHandler.removeCallbacks(cancelOAuthRunnable)
             mainHandler.postDelayed(cancelOAuthRunnable, OAUTH_RETURN_CANCEL_DELAY_MS)
         }
@@ -233,7 +233,7 @@ class MainActivity : FragmentActivity() {
             val handledByStorytellerOAuth = StorytellerOAuthCallbackRegistry.handleRedirect(uri)
             val handledByCloudOAuth = CloudOAuthCallbackBridge.handleRedirect(uri)
             if (handledByCloudOAuth) {
-                wasBackgrounded = false
+                Log.d("CloudOAuth", "redirect received")
                 mainHandler.removeCallbacks(cancelOAuthRunnable)
             }
             if (!handledByStorytellerOAuth && !handledByCloudOAuth) {

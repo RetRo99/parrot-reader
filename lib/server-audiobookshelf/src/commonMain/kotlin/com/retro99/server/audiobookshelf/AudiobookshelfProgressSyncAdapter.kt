@@ -34,6 +34,9 @@ import kotlinx.serialization.Serializable
 import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Single
 
+/** The destination's name in the sync issues (a map by label). */
+const val AUDIOBOOKSHELF_SYNC_LABEL = "Audiobookshelf"
+
 @Single(binds = [SyncDestination::class])
 class AudiobookshelfProgressSyncAdapter(
     @Provided private val syncOutboxPreflight: SyncOutboxPreflight,
@@ -47,6 +50,12 @@ class AudiobookshelfProgressSyncAdapter(
     @Provided private val positionDatabase: PositionDatabase,
     @Provided private val ebookReadingOrderSource: EbookReadingOrderSource,
 ) : SyncDestination {
+    // An extra source, not the library's sync (QA-BUG-3908): its trouble shows on its own row and never turns Parrot Cloud's card Failed.
+    // No issue was ever stored for it (it was not isolated), so a new stable id loses no saved state.
+    override val id = "audiobookshelf"
+    override val label = AUDIOBOOKSHELF_SYNC_LABEL
+    override val isolatesFailures = true
+
     private val json = SyncJson
 
     suspend fun execute(request: SyncRequest): SyncResult? = execute(request) { _, _, _ -> }

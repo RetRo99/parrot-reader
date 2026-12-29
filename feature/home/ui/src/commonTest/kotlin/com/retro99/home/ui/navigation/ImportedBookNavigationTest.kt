@@ -62,4 +62,18 @@ class ImportedBookNavigationTest {
         val book = libraryBook(MediaResource("audiobook"), MediaResource("ebook", localPath = "/books/a.epub"))
         assertEquals(BookType.EBOOK, libraryBookTypeToOpen(book))
     }
+
+    @Test
+    fun `a narrated epub opened from another app opens as the read-along it was stored as`() {
+        val book = libraryBook(MediaResource("readaloud", localPath = "/library/b_readaloud.epub"))
+        assertEquals(BookType.READALOUD, deepLinkTypeToOpen(LOCAL_SERVER_ID, BookType.EBOOK, book))
+    }
+
+    @Test
+    fun `an open request keeps its own type for a book not found here or on a server`() {
+        assertEquals(BookType.AUDIOBOOK, deepLinkTypeToOpen(LOCAL_SERVER_ID, BookType.AUDIOBOOK, null))
+        assertEquals(BookType.READALOUD, deepLinkTypeToOpen("abs-1", BookType.READALOUD, libraryBook(MediaResource("ebook", localPath = "/a.epub"))))
+        assertEquals(BookType.EBOOK, deepLinkTypeToOpen(LOCAL_SERVER_ID, BookType.EBOOK, libraryBook(MediaResource("readaloud"))))
+    }
 }
+

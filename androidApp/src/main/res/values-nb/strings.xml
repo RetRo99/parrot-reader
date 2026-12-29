@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cast_channel_name">Rollebesetning</string>
+    <string name="cast_notification_title">Finner ut hvem som snakker</string>
+</resources>

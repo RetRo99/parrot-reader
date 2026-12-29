@@ -1,6 +1,11 @@
 package com.retro99.reader.ui.tts
 
+import com.retro99.base.file.systemFileSystem
+import okio.ForwardingFileSystem
+import okio.IOException
 import okio.Path
+import okio.Sink
+import okio.Source
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -98,6 +103,60 @@ class WavSilenceTrimmerTest {
         // Then
         assertSame(file, trimmed)
         assertContentEquals(original, trimmed.readBytes())
+        assertNoTemporaryFiles()
+    }
+
+    @Test
+    fun `word preview reads the cache once and writes only the final trimmed audio`() {
+        val original = wavBytes(data = silence(SAMPLE_RATE) + tone(SAMPLE_RATE) + silence(SAMPLE_RATE))
+        val cache = writeBytes("cached.wav", original)
+        val reference = trimWavSilence(writeBytes("reference.wav", original)).readBytes()
+        val reads = mutableListOf<Path>()
+        val writes = mutableListOf<Path>()
+        val recording = object : ForwardingFileSystem(systemFileSystem) {
+            override fun source(file: Path): Source = super.source(file).also { reads += file }
+            override fun sink(file: Path, mustCreate: Boolean): Sink =
+                super.sink(file, mustCreate).also { writes += file }
+        }
+
+        val clip = prepareWordClipFile(cache, recording)
+
+        assertEquals(directory / "cached-word.wav", clip)
+        assertEquals(listOf(cache), reads)
+        assertEquals(1, writes.size)
+        assertTrue(writes.single() != clip, "the published preview must be replaced atomically")
+        assertContentEquals(reference, clip.readBytes())
+        assertContentEquals(original, cache.readBytes())
+        assertNoTemporaryFiles()
+    }
+
+    @Test
+    fun `word preview keeps untrimmed WAV bytes when the clip has no silence`() {
+        val original = wavBytes(data = tone(SAMPLE_RATE))
+        val cache = writeBytes("loud.wav", original)
+
+        val clip = prepareWordClipFile(cache)
+
+        assertEquals(directory / "loud-word.wav", clip)
+        assertContentEquals(original, clip.readBytes())
+        assertNoTemporaryFiles()
+    }
+
+    @Test
+    fun `word preview falls back to the original audio when publishing fails`() {
+        val original = wavBytes(data = silence(SAMPLE_RATE) + tone(SAMPLE_RATE))
+        val cache = writeBytes("cached.wav", original)
+        val previousClip = prepareWordClipFile(cache)
+        val previousBytes = previousClip.readBytes()
+        val failing = object : ForwardingFileSystem(systemFileSystem) {
+            override fun atomicMove(source: Path, target: Path) {
+                throw IOException("cannot publish preview")
+            }
+        }
+
+        assertEquals(cache, prepareWordClipFile(cache, failing))
+        assertContentEquals(original, cache.readBytes())
+        assertContentEquals(previousBytes, previousClip.readBytes())
         assertNoTemporaryFiles()
     }
 

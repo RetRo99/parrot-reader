@@ -60,7 +60,7 @@ internal fun BookDetailFacts(state: BookDetailViewState) {
         if (file.pagesEstimated) Res.plurals.book_detail_pages_about else Res.plurals.book_detail_pages, count, count) }
     val extent = pages ?: state.progressInfo?.totalChapters?.takeIf { count -> count > 0 }
         ?.let { count -> pluralStringResource(Res.plurals.book_detail_chapters, count, count) }
-    val duration = (state.progressInfo?.totalDurationMs ?: book.audioDurationMs ?: file?.audioDurationMs)
+    val duration = bookPageDurationMs(state.progressInfo?.totalDurationMs, book.audioDurationMs, file?.audioDurationMs)
         ?.takeIf { millis -> millis > 0 }?.let { millis -> durationText(millis) }
     val length = when {
         extent != null && duration != null ->

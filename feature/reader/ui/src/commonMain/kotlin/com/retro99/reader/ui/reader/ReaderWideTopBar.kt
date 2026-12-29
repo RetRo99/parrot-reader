@@ -46,6 +46,7 @@ import com.retro99.base.ui.compose.emberFocusRing
 import com.retro99.base.ui.compose.EmberButton
 import com.retro99.base.ui.compose.EmberButtonStyle
 import com.retro99.base.ui.compose.EmberTooltip
+import com.retro99.base.ui.compose.tipAnchor
 import com.retro99.translations.StringRes
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.StringResource
@@ -175,7 +176,15 @@ internal fun ReaderWideTopBar(
                         EmberButton(text = stringResource(StringRes.reader_overlay_display), onClick = onDisplay, style = EmberButtonStyle.Outline)
                         displayPopover?.invoke()
                     }
-                    if (firstJourney) Pill(stringResource(StringRes.reader_overlay_listen), Icons.Default.Headphones, labels, onListen)
+                    if (firstJourney) {
+                        Pill(
+                            stringResource(StringRes.reader_overlay_listen),
+                            Icons.Default.Headphones,
+                            labels,
+                            onListen,
+                            Modifier.tipAnchor("listen"),
+                        )
+                    }
                 }
                 if (onPen != null) {
                     val pen = stringResource(StringRes.reader_pen_open)
@@ -211,10 +220,16 @@ internal fun ReaderWideTopBar(
 private val PILL_LABELS_FROM = 960.dp
 
 @Composable
-private fun Pill(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, label: Boolean, onClick: () -> Unit) {
-    if (label) EmberButton(text = text, onClick = onClick, style = EmberButtonStyle.Outline, icon = icon)
+private fun Pill(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (label) EmberButton(text = text, onClick = onClick, modifier = modifier, style = EmberButtonStyle.Outline, icon = icon)
     else EmberTooltip(text) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp).emberFocusRing(CircleShape)) {
+        IconButton(onClick = onClick, modifier = modifier.size(48.dp).emberFocusRing(CircleShape)) {
             Icon(icon, contentDescription = text, tint = Ember.colors.ink2)
         }
     }

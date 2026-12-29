@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.LocalFontFamilyResolver
@@ -24,6 +25,8 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.map.Mapper
 import com.github.michaelbull.result.getOrElse
+import com.retro99.analytics.api.Analytics
+import com.retro99.analytics.api.DiagnosticContext
 import com.retro99.base.AppInitializer
 import com.retro99.base.ui.compose.ProvideWindowWidthClass
 import com.retro99.books.domain.FileImportManager
@@ -157,6 +160,7 @@ private fun jsShowTurn(css: String, text: String, one: String, button: String, w
         press.textContent = button;
         press.onclick = () => { words.textContent = waiting; press.remove(); head.focus(); resolve(null); };
         press.focus();
+        dispatchEvent(new Event("parrot-first-frame"));
     })""",
 )
 private fun jsClearRoot() { js("document.getElementById('root').replaceChildren()") }
@@ -180,7 +184,7 @@ private suspend fun takeTurn(): Boolean {
     return true
 }
 private fun jsShowMessage(css: String, text: String) {
-    js("(document.getElementById('root').innerHTML = '<style></style><div class=\"tab\"><main><img src=\"icons/icon-192.png\" alt=\"\"><h1></h1></main></div>', document.querySelector('#root style').textContent = css, document.querySelector('#root h1').textContent = text)")
+    js("(document.getElementById('root').innerHTML = '<style></style><div class=\"tab\"><main><img src=\"icons/icon-192.png\" alt=\"\"><h1></h1></main></div>', document.querySelector('#root style').textContent = css, document.querySelector('#root h1').textContent = text, dispatchEvent(new Event('parrot-first-frame')))")
 }
 // Spike aid: `?reset` starts clean. The saved databases are removed by initBrowserDatabase.
 private fun jsResetAsked(): Boolean = js("new URLSearchParams(globalThis.location.search).has('reset')")
@@ -338,6 +342,23 @@ private fun PasswordRecoveryGate(reset: CloudPasswordResetRepository, content: @
     }
 }
 
+// The loader (first-load.js) waits for these: "parrot-first-frame" ends it, "parrot-start-failed" shows its error with Retry.
+private fun jsSignalLoader(type: String): Unit = js("{ dispatchEvent(new Event(type)); }")
+// The step the start has reached, left for the next visit when this one never draws (first-load.js clears it on the first frame).
+private fun jsStartStep(step: String): Unit = js("{ try { localStorage.setItem('parrot-start-step', step); } catch (e) {} }")
+private fun jsForgetStartStep(): Unit = js("{ try { localStorage.removeItem('parrot-start-step'); } catch (e) {} }")
+// The step the last visit stopped at without drawing, read by first-load.js; null when it drew.
+private fun jsUndrawnStart(): String? = js("globalThis.parrotUndrawnStart ?? null")
+
+/** A start that never drew its first frame (QA-BUG-3961); its stage says the step it last reached. */
+private class WebStartNeverDrew : Exception()
+
+private fun Analytics.reportUndrawnStart() {
+    val step = jsUndrawnStart() ?: return
+    println("PARROTWEB last visit never drew, stopped at $step")
+    logException(WebStartNeverDrew(), DiagnosticContext(operation = "web_start", stage = step, outcome = "never_drew"))
+}
+
 private fun Throwable.causes(): String =
     generateSequence(this) { it.cause }.joinToString(" <- ") { "${it::class.simpleName}: ${it.message?.take(200)}" }
 
@@ -349,6 +370,8 @@ fun main() {
         return
     }
     MainScope().launch {
+        var step = "tab_turn"
+        var analytics: Analytics? = null
         try {
             if (!takeTurn()) {
                 jsShowMessage(TAB_PAGE_CSS, "Parrot is already open in another tab. Close that tab, then reload this one.")
@@ -356,6 +379,7 @@ fun main() {
             }
             jsStepBackWhenAsked()
             val reset = jsResetAsked()
+            step = "settings"; jsStartStep(step)
             jsSettingsReady().await<JsAny?>()
             if (reset) jsClearBooksAndSettings().await<JsAny?>()
             installParrotReader()
@@ -364,8 +388,11 @@ fun main() {
             installTraceCheck()
             jsBooksReady().await<JsAny?>()
             EpubReaderBridgeRegistry.register(WebEpubReaderBridge())
+            step = "database"; jsStartStep(step)
             initBrowserDatabase(reset)
+            step = "koin"; jsStartStep(step)
             val koin = initKoin(additionalModules = readwiseMockModules() + hardcoverMockModules()).koin
+            analytics = koin.get<Analytics>().also { it.reportUndrawnStart() }
             val dropboxReturn = koin.get<com.retro99.server.dropbox.DropboxConfiguration>().redirectUri
             jsListenForDropboxReturn { com.retro99.server.dropbox.DropboxOAuthCallbackRegistry.shared.handleWebRedirect(it, dropboxReturn) }
             val manifests = koin.get<com.retro99.epub.api.EpubWebManifestReader>()
@@ -386,6 +413,7 @@ fun main() {
             val fallbackFonts = loadFallbackFonts()
             val siteFrame = SiteFrame(koin.get(), koin.get(), koin.get(), koin.get())
             stopFontDownloads()
+            step = "compose_viewport"; jsStartStep(step)
             ComposeViewport(viewportContainerId = "root", configure = { isA11YEnabled = true }) {
                 // The app is drawn only once the fallback fonts are in, so no text asks Google first.
                 val fonts = LocalFontFamilyResolver.current
@@ -402,6 +430,10 @@ fun main() {
                 // ResourceReads.kt: a word, font or icon that cannot be read is left out; the app goes on.
                 val composeReader = LocalResourceReader.current
                 val resourceReads = remember(composeReader) { ResourceReads(composeReader) }
+                if (fontsReady) LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    jsSignalLoader("parrot-first-frame")
+                }
                 if (fontsReady) CompositionLocalProvider(
                     LocalResourceReader provides resourceReads,
                     LocalSaveableStateRegistry provides keptState,
@@ -417,6 +449,7 @@ fun main() {
                     BrowserBackButton()
                 }
             }
+            step = "app_triggers"
             startAppTriggers(koin.get(), koin.get())
             startScreenReaderAnnouncements(koin.get(), koin.get()) // ScreenReader.kt, SyncAnnouncements.kt
             keepClosingPushReady(koin.get(), koin.get(), koin.get(), koin.get())
@@ -466,7 +499,13 @@ fun main() {
             }
         } catch (e: Throwable) {
             // One short line instead of a page of stack trace.
-            println("PARROTWEB start failed: " + e.causes())
+            println("PARROTWEB start failed at $step: " + e.causes())
+            jsSignalLoader("parrot-start-failed")
+            // Reported now when analytics is up; otherwise the stored step reports it on the next visit.
+            analytics?.let {
+                it.logException(e, DiagnosticContext(operation = "web_start", stage = step, outcome = "failed"))
+                jsForgetStartStep()
+            }
         }
     }
 }

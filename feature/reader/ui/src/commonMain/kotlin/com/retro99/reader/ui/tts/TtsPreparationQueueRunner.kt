@@ -18,7 +18,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -110,6 +113,8 @@ internal class TtsPreparationQueueRunner(
      */
     private val onManualAsked: (TtsPreparationRequest) -> Unit = {},
 ) {
+    private val storageBlocked = MutableStateFlow<TtsPreparationJob?>(null)
+
     /** One pump at a time, so two requests cannot both decide they are the next chapter. */
     private val pumping = Mutex()
     // QA-BUG-1203: one admission at a time, so a gone-book removal never meets another request's new row.
@@ -165,6 +170,18 @@ internal class TtsPreparationQueueRunner(
     val queue: Flow<List<TtsPreparationJob>> = flow {
         emitAll(jobs.observeQueue().map { rows -> preparationQueueOrder(rows.map { row -> row.toJob() }) })
     }
+
+    val storageBlockedJob: Flow<TtsPreparationJob?> = combine(queue, storageBlocked) { jobs, blocked ->
+        blocked?.takeIf { refused -> jobs.any { it.jobId == refused.jobId } }
+    }.distinctUntilChanged()
+
+    suspend fun retryStorageBlockedJob(jobId: String, identity: TtsPreparationJobIdentity): Boolean =
+        admitting.withLock {
+            val blocked = storageBlocked.value ?: return@withLock false
+            if (blocked.jobId != jobId || blocked.identity != identity || jobs.get(jobId) == null) return@withLock false
+            start()
+            true
+        }
 
     /**
      * Called when the app starts, and again when a reader opens. Releases the claims of the
@@ -422,7 +439,6 @@ internal class TtsPreparationQueueRunner(
                 }
                 activeRun = ActiveRun(job.jobId, job.chapterId())
                 jobs.setStatus(job.jobId, TtsPreparationJobStatus.RUNNING.storedValue)
-                jobs.countAttempt(job.jobId)
                 // Published before the row check, so a removal either finds it to cancel or has already deleted the row.
                 val cloudJob = scope.async(start = CoroutineStart.LAZY) { prepareFromCloud(job, sentences) }
                 activeCloudPreparation = cloudJob
@@ -490,9 +506,12 @@ internal class TtsPreparationQueueRunner(
                 if (started != TtsChapterPreparationRequest.STARTED) {
                     // Something else owns the one preparation, or the request was refused.
                     // The job stays queued and is tried again next time round.
+                    if (started == TtsChapterPreparationRequest.NOT_ENOUGH_SPACE) storageBlocked.value = job
                     jobs.setStatus(job.jobId, TtsPreparationJobStatus.QUEUED.storedValue)
                     return
                 }
+                jobs.countAttempt(job.jobId)
+                if (storageBlocked.value?.jobId == job.jobId) storageBlocked.value = null
                 // The row check after the start (activeJobId was set before it): a removal that deleted the
                 // row and cancelled while the executor was idle left a no-op, and this cancel stops that run.
                 if (jobs.get(job.jobId) == null) executor.cancel(job.chapterId())

@@ -19,3 +19,30 @@ fun pickerExtensions(kinds: Set<BookKind>): List<String> = kinds.flatMap { kind 
         BookKind.COMIC -> listOf("cbz")
     }
 }
+
+/** Types with an import converter. The suggested extension lets the document converter identify formats without magic bytes. */
+private val convertibleEbookTypes = mapOf(
+    "mobi" to listOf("application/x-mobipocket-ebook", "application/x-mobi"),
+    "azw3" to listOf("application/vnd.amazon.ebook", "application/x-azw3"),
+    "azw" to listOf("application/x-azw"),
+    "prc" to listOf("application/x-palm-database", "application/vnd.palm"),
+    "fb2" to listOf("application/x-fictionbook+xml", "application/fb2+xml"),
+    "fbz" to listOf("application/x-fb2+zip", "application/fb2+zip"),
+    "zip" to listOf("application/zip", "application/x-zip-compressed"),
+    "txt" to listOf("text/plain"),
+    "html" to listOf("text/html"),
+    "xhtml" to listOf("application/xhtml+xml"),
+    "docx" to listOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+)
+
+val convertibleEbookMediaTypes: Set<String> = convertibleEbookTypes.values.flatten().toSet()
+
+fun ebookConversionExtension(mediaType: String): String? =
+    convertibleEbookTypes.entries.firstOrNull { mediaType in it.value }?.key
+
+fun ebookImportMediaType(extension: String, kinds: Set<BookKind>): String? {
+    kinds.firstOrNull { it.value == extension }?.let { return it.mimeTypes.first() }
+    if (BookKind.EPUB !in kinds) return null
+    val format = if (extension == "htm") "html" else extension
+    return convertibleEbookTypes[format]?.first()
+}

@@ -8,12 +8,36 @@ import kotlin.math.abs
 
 /** Writes mono float samples as a 16-bit PCM WAV, as sherpa-onnx's `GeneratedAudio.save` did. */
 internal fun writePcm16Wav(file: Path, samples: FloatArray, sampleRate: Int, fs: FileSystem = systemFileSystem) {
-    val dataBytes = samples.size * 2
-    val buffer = pcm16WavHeader(sampleRate, dataBytes.toLong())
-    for (sample in samples) {
-        buffer.writeShortLe((sample * 32767f).toInt().coerceIn(-32768, 32767))
+    val wav = pcm16Wav(samples, sampleRate)
+    fs.write(file) { writeAll(wav) }
+}
+
+internal fun pcm16Wav(samples: FloatArray, sampleRate: Int): Buffer {
+    val wav = pcm16WavHeader(sampleRate, samples.size * 2L)
+    val samplesPerChunk = 4096
+    val bytes = ByteArray(minOf(samples.size, samplesPerChunk) * 2)
+    for (start in samples.indices step samplesPerChunk) {
+        val count = minOf(samples.size - start, samplesPerChunk)
+        for (i in 0 until count) {
+            val pcm = (samples[start + i] * 32767f).toInt().coerceIn(-32768, 32767)
+            bytes[i * 2] = pcm.toByte()
+            bytes[i * 2 + 1] = (pcm shr 8).toByte()
+        }
+        wav.write(bytes, 0, count * 2)
     }
-    fs.write(file) { writeAll(buffer) }
+    return wav
+}
+
+internal fun joinPcm(parts: List<FloatArray>, gapSamples: Int = 0): FloatArray {
+    parts.singleOrNull()?.let { return it }
+    val gapCount = (parts.size - 1).coerceAtLeast(0)
+    val audio = FloatArray(parts.sumOf { it.size } + gapCount * gapSamples)
+    var offset = 0
+    for (part in parts) {
+        part.copyInto(audio, offset)
+        offset += part.size + gapSamples
+    }
+    return audio
 }
 
 internal fun pcm16WavHeader(sampleRate: Int, dataBytes: Long): Buffer = Buffer()
@@ -80,8 +104,11 @@ internal fun scaleSilence(samples: FloatArray, sampleRate: Int, scale: Float = 0
     if (last != -1 && samples.size - last > threshold) intervals += last until samples.size
     if (intervals.isEmpty()) return samples
 
-    // Only shortening is needed (scale < 1), so the output never outgrows the input.
-    val out = FloatArray(samples.size)
+    val removed = intervals.sumOf { interval ->
+        val length = interval.last - interval.first + 1
+        length - (length * scale).toInt()
+    }
+    val out = FloatArray(samples.size - removed)
     var n = 0
     var i = 0
     for (interval in intervals) {
@@ -91,8 +118,7 @@ internal fun scaleSilence(samples: FloatArray, sampleRate: Int, scale: Float = 0
         i = interval.last + 1
     }
     samples.copyInto(out, n, i, samples.size)
-    n += samples.size - i
-    return out.copyOf(n)
+    return out
 }
 
 /** How long a sentence with nothing to say (">", only punctuation or an emoji) stays silent. */

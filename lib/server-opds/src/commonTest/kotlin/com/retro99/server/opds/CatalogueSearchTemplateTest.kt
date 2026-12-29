@@ -20,6 +20,8 @@ import kotlin.test.*
 
 class CatalogueSearchTemplateTest {
     private val root = "https://www.gutenberg.org/ebooks.opds/"
+    // A catalogue that is not Project Gutenberg but advertises its description.
+    private val otherRoot = "https://catalogue.example/ebooks.opds/"
     private val feed = """<feed xmlns="http://www.w3.org/2005/Atom"><id>urn:feed</id><title>Project Gutenberg</title><link rel="search" type="application/opensearchdescription+xml" href="https://www.gutenberg.org/catalog/osd-books.xml"/></feed>"""
 
     private fun TestScope.repository(
@@ -57,7 +59,7 @@ class CatalogueSearchTemplateTest {
 
     @Test fun anHttpsCatalogueSearchesOverHttpsWhenItAdvertisesOnlyHttp() = runTest {
         val urls = mutableListOf<String>()
-        val repository = repository(ServerConfig("gutenberg", "Gutenberg", ServerType.Opds, root, 0), urls)
+        val repository = repository(ServerConfig("other", "Other", ServerType.Opds, otherRoot, 0), urls)
         val document = assertIs<CatalogueFeedDocument>(repository.getRoot().get())
         // Gutenberg advertises only http templates (QA-BUG-0186): the same address over https is used.
         val search = assertNotNull(repository.discoverSearch(document).get())
@@ -80,6 +82,18 @@ class CatalogueSearchTemplateTest {
         repository.dispose()
     }
 
+    // QA-BUG-3143: Gutenberg's advertised description answers 404 now; a hand-typed address has no saved search address.
+    @Test fun aTypedProjectGutenbergAddressSearchesWithTheKnownSearchAddressNotTheDeadDescription() = runTest {
+        val urls = mutableListOf<String>()
+        val repository = repository(ServerConfig("typed", "Project Gutenberg", ServerType.Opds, root, 0), urls)
+        val document = assertIs<CatalogueFeedDocument>(repository.getRoot().get())
+        val search = assertNotNull(repository.discoverSearch(document).get())
+        repository.search(search, CatalogueQuery("alice"))
+        assertEquals("https://www.gutenberg.org/ebooks/search.opds/?query=alice", urls.last())
+        assertTrue(urls.none { it.endsWith("osd-books.xml") })
+        repository.dispose()
+    }
+
     @Test fun anHttpCatalogueKeepsItsHttpSearch() = runTest {
         val urls = mutableListOf<String>()
         val config = ServerConfig("local", "Local", ServerType.Opds, "http://www.gutenberg.org/ebooks.opds/", 0)
@@ -91,7 +105,7 @@ class CatalogueSearchTemplateTest {
 
     @Test fun anHttpsCatalogueThatCannotBeSearchedOverHttpsShowsTheErrorAndNeverUsesHttp() = runTest {
         val urls = mutableListOf<String>()
-        val repository = repository(ServerConfig("gutenberg", "Gutenberg", ServerType.Opds, root, 0), urls, httpsSearchFails = Exception("refused"))
+        val repository = repository(ServerConfig("other", "Other", ServerType.Opds, otherRoot, 0), urls, httpsSearchFails = Exception("refused"))
         val document = assertIs<CatalogueFeedDocument>(repository.getRoot().get())
         val search = assertNotNull(repository.discoverSearch(document).get())
         assertNull(repository.search(search, CatalogueQuery("alice")).get())

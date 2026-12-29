@@ -1,5 +1,8 @@
 package com.retro99.catalogue.data
 
+import com.github.michaelbull.result.Ok
+import com.retro99.base.result.AppResult
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.catalogue.domain.AcquisitionState
 import com.retro99.catalogue.domain.CatalogueAcquisition
 import com.retro99.catalogue.domain.CatalogueAcquisitionManager
@@ -479,6 +482,13 @@ internal class QueueHarness(private val scope: CoroutineScope, val world: TestWo
     val source = FakeFileSource(world)
     val checker = FakeChecker(world)
     val adder = FakeAdder(world, files)
+    var prepareDownload: suspend (String, String, String) -> AppResult<String> = { path, _, _ -> Ok(path) }
+    private val preparer = lazy {
+        object : DownloadedBookPreparer {
+            override suspend fun prepareDownloadedBook(path: String, epubPath: String, fileName: String) =
+                prepareDownload(path, epubPath, fileName)
+        }
+    }
     val profileWork = ProfileWorkRegistryImpl()
 
     /** The registered address of each catalogue. A removed catalogue has none. */
@@ -493,7 +503,7 @@ internal class QueueHarness(private val scope: CoroutineScope, val world: TestWo
         sources = sources,
         activeProfileId = { world.activeProfile },
         profileWork = profileWork,
-        worker = AcquisitionWorker(source, files, checker, maxBookBytes),
+        worker = AcquisitionWorker(source, files, checker, preparer, maxBookBytes),
         files = files,
         adder = adder,
         sourceAddress = { _, sourceId -> sourceAddresses[sourceId] },

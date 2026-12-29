@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -32,14 +34,20 @@ class CastPlanThreadTest {
     @AfterTest fun tearDown() { created?.close(); Dispatchers.resetMain() }
 
     @Test fun `the cast plan is built off the main dispatcher`() = runTest {
+        // Repeated: QA-BUG-3414 was a rare race, so a regression shows up here.
+        repeat(100) { builtOffMain(); created?.close(); created = null }
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.builtOffMain() {
         val engine = TtsReadAloudEngine(
             synthesizer = FakeTtsSynthesizer(), audioGenerator = source, mediaSession = FakeReadAloudMediaSession(),
             playerProvider = FakeTtsEnginePlayerProvider(FakeTtsEnginePlayer()), mainContext = Dispatchers.Main,
         ).also { created = it }
         val builtOn = CompletableDeferred<kotlin.coroutines.CoroutineContext.Element?>()
-        engine.castSource = { _, texts, _ ->
+        engine.castSource = { _, _, _ ->
             builtOn.complete(currentCoroutineContext()[ContinuationInterceptor])
-            texts.map<String, List<SpokenPiece>?> { null }
+            // Park here: the engine resuming on this Default thread would mutate the fakes while the test thread closes it (QA-BUG-3414).
+            awaitCancellation()
         }
         engine.setPlaybackInfo(info)
         engine.setSentences(listOf(TtsSentence(0, "p0", "Narration one."), TtsSentence(1, "p1", "“Hello,” said Anne.")))
@@ -48,6 +56,6 @@ class CastPlanThreadTest {
         val dispatcher = withContext(Dispatchers.Default) { withTimeout(10_000) { builtOn.await() } }
 
         assertFalse(dispatcher is MainCoroutineDispatcher, "the plan was built on the main dispatcher: $dispatcher")
-        job.cancel()
+        job.cancelAndJoin()
     }
 }

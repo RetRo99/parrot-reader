@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -61,13 +62,38 @@ class SupertonicOnnxTest {
         val expected = seeded().generate(long, speakerId = 1, speed = 1.25f, steps = 3)!!
         val callsBefore = vectorEstimator.calls.size
         var asked = 0
-        val audio = seeded().generateAsync(long, speakerId = 1, speed = 1.25f, steps = 3) { session, inputs ->
+        val audio = seeded().generateAsync(long, speakerId = 1, speed = 1.25f, steps = 3, render = { _, _ -> null }) { session, inputs ->
             asked++
             session.run(inputs)
         }
         assertContentEquals(expected, audio)
         assertEquals(callsBefore * 2, vectorEstimator.calls.size, "the same model runs")
         assertTrue(asked > vectorEstimator.calls.size - callsBefore, "the other three models go through it too")
+    }
+
+    @Test
+    fun generateAsyncCanDenoiseAndVocodeInOneRuntime() = runTest {
+        val called = mutableListOf<OnnxSession>()
+        val audio = seeded().generateAsync(
+            "Hi",
+            speakerId = 1,
+            speed = 1.25f,
+            steps = 8,
+            render = { initial, steps ->
+                assertEquals(8, steps)
+                assertEquals(7, initial.size)
+                assertContentEquals(longArrayOf(1, 6, 14), initial[0].shape)
+                assertContentEquals(floatArrayOf(11f, 11f, 11f), initial[2].data)
+                assertEquals(0f, initial[5].data.single())
+                assertEquals(8f, initial[6].data.single())
+                OnnxTensorData.Floats(FloatArray(800) { 0.25f }, longArrayOf(1, 800))
+            },
+        ) { session, inputs ->
+            called += session
+            session.run(inputs)
+        }
+        assertEquals(listOf<OnnxSession>(durationPredictor, textEncoder), called)
+        assertContentEquals(FloatArray(400) { 0.25f }, audio)
     }
 
     @Test
@@ -109,9 +135,31 @@ class SupertonicOnnxTest {
         assertContentEquals(floatArrayOf(11f, 11f, 11f), (textEncoder.calls.single()[1] as OnnxTensorData.Floats).data)
         assertEquals(listOf(0f, 1f, 2f, 3f), vectorEstimator.calls.map { (it[5] as OnnxTensorData.Floats).data.single() })
         assertTrue(vectorEstimator.calls.all { (it[6] as OnnxTensorData.Floats).data.single() == 4f })
+        val firstStep = vectorEstimator.calls.first()
+        for (index in listOf(1, 2, 3, 4, 6)) {
+            val key = (firstStep[index] as OnnxTensorData.Floats).stagingKey
+            assertTrue(key != null)
+            assertTrue(vectorEstimator.calls.all { (it[index] as OnnxTensorData.Floats).stagingKey === key })
+        }
+        assertTrue(vectorEstimator.calls.all { (it[0] as OnnxTensorData.Floats).stagingKey == null })
+        assertTrue(vectorEstimator.calls.all { (it[5] as OnnxTensorData.Floats).stagingKey == null })
         // 0.5 s at 1000 Hz = 500 samples, 30 per latent frame -> 17 frames of 6 channels.
         assertContentEquals(longArrayOf(1, 6, 17), (vocoder.calls.single()[0] as OnnxTensorData.Floats).shape)
         assertEquals(500, audio?.size)
+    }
+
+    @Test
+    fun `sentences using the same speaker share their immutable style rows`() {
+        val voice = supertonic()
+        voice.generate("Hello.", speakerId = 1, speed = 1f, steps = 2)
+        voice.generate("Good morning.", speakerId = 0, speed = 1f, steps = 2)
+        voice.generate("Good night.", speakerId = 1, speed = 1f, steps = 2)
+
+        assertSame(durationPredictor.calls[0][1], durationPredictor.calls[2][1])
+        assertSame(textEncoder.calls[0][1], textEncoder.calls[2][1])
+        assertSame(textEncoder.calls[1][1], vectorEstimator.calls[2][2])
+        assertContentEquals(floatArrayOf(10f, 10f, 10f), (textEncoder.calls[1][1] as OnnxTensorData.Floats).data)
+        assertContentEquals(floatArrayOf(11f, 11f, 11f), (textEncoder.calls[2][1] as OnnxTensorData.Floats).data)
     }
 
     @Test

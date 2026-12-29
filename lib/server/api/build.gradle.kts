@@ -27,6 +27,8 @@ kotlin {
             api(projects.lib.network.api)
             implementation(libs.serialization)
             implementation(libs.coroutines)
+            implementation(projects.lib.preferences.api)
+            implementation(libs.okio)
             api(libs.ktor.client.core)
         }
 

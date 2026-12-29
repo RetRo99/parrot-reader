@@ -6,12 +6,14 @@ import com.retro99.reader.ui.navigator.ReadAloudPlatform
 import com.retro99.reader.ui.navigator.TtsPreviewState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import okio.FileSystem
 import okio.Path
@@ -106,28 +108,20 @@ class IosWordAudioSource(
 ) : WordAudioSource {
 
     override suspend fun synthesize(text: String, voiceId: String, rate: Float): WordAudioClip? {
-        audioGenerator.findCached(text = text, voiceId = voiceId, rate = rate, pitch = WORD_PITCH)
-            ?.let { cached -> return FileWordClip(wordClip(cached)) }
+        withContext(Dispatchers.IO) {
+            audioGenerator.findCached(text = text, voiceId = voiceId, rate = rate, pitch = WORD_PITCH)
+                ?.let { prepareWordClipFile(it, fileSystem) }
+        }?.let { return FileWordClip(it) }
         engine.holdPrefetchForWord()
         try {
             val result = audioGenerator.synthesize(text = text, voiceId = voiceId, rate = rate, pitch = WORD_PITCH, language = null)
-            val file = result.file
-            if (result.status != TtsSynthesisStatus.SUCCESS || file == null || !fileSystem.exists(file)) return null
-            return FileWordClip(wordClip(file))
+            val file = result.file ?: return null
+            if (result.status != TtsSynthesisStatus.SUCCESS) return null
+            return withContext(Dispatchers.IO) {
+                if (fileSystem.exists(file)) FileWordClip(prepareWordClipFile(file, fileSystem)) else null
+            }
         } finally {
             engine.resumePrefetchAfterWord()
-        }
-    }
-
-    /** A trimmed copy: the cached file may be the sentence read aloud is playing (TTS-F21). */
-    private fun wordClip(cacheFile: Path): Path {
-        val copy = cacheFile.parent!! / "${cacheFile.name.substringBeforeLast('.')}-word.wav"
-        return try {
-            fileSystem.copy(cacheFile, copy)
-            trimWavSilence(copy)
-        } catch (_: Exception) {
-            fileSystem.delete(copy, mustExist = false)
-            cacheFile
         }
     }
 

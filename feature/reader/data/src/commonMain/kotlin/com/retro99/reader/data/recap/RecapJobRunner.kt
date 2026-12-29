@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 /** Why the runner was woken; for diagnostics only. */
 enum class RecapTrigger {
@@ -74,6 +75,7 @@ class RecapJobRunner(
     private var blockedUntil = 0L
     private var authBlockedUntil = 0L
     private var authFailures = 0
+    private var quotaReportedUntil = 0L
 
     /**
      * Starts the loop and listens for sign-in. [startupWork] and retention
@@ -290,6 +292,7 @@ class RecapJobRunner(
             }
         }
         diagnostics.breadcrumb(stage = "result", outcome = result.outcomeName(), reasonCode = result.code()?.name)
+        reportQuotaOnce(result, now)
         if (!stored) {
             // The row changed under us (e.g. deleted); stop rather than guess.
             diagnostics.breadcrumb(stage = "result", outcome = "not_stored", reasonCode = null)
@@ -320,6 +323,18 @@ class RecapJobRunner(
         }
     }
 
+    /**
+     * The service's quota 429s (daily recap quota, storage, deletions) carry `Retry-After: 3600`; a short
+     * rate limit is not the quota. Sent once per block window.
+     */
+    private fun reportQuotaOnce(result: RecapResult, now: Long) {
+        val retry = (result as? RecapResult.Retryable)?.takeIf { it.code == RecapErrorCode.RATE_LIMITED }
+            ?.retryAfter ?: return
+        if (retry < QUOTA_BLOCK || now < quotaReportedUntil) return
+        quotaReportedUntil = now + retry.inWholeMilliseconds
+        diagnostics.limitReached()
+    }
+
     private fun blockEnd(): Long = maxOf(blockedUntil, authBlockedUntil)
 
     private fun RecapResult.outcomeName(): String = when (this) {
@@ -340,5 +355,6 @@ class RecapJobRunner(
     private companion object {
         /** Bounds one pass even if a claim keeps losing a race. */
         const val MAX_ROWS_PER_PASS = 20
+        val QUOTA_BLOCK = 1.hours
     }
 }

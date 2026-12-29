@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.settings
 
+import com.retro99.base.ui.compose.CentredPage
 import com.retro99.base.ui.replay.noSessionReplay
 import com.retro99.base.ui.compose.timeAgoText
 import com.retro99.base.timeAgo
@@ -124,102 +125,104 @@ fun CatalogueSettingsContent(
 ) {
     val source = state.source
     val webdav = source?.config?.type == com.retro99.server.api.ServerType.Webdav
-    Column(Modifier.fillMaxSize().background(Ember.colors.bg).statusBarsPadding()) {
-        EmberTopBar(source?.config?.name.orEmpty(), onBack = onBack)
-        if (source == null) {
-            if (state.failed) Text(stringResource(StringRes.settings_server_list_load_failed), color = Ember.colors.error, modifier = Modifier.padding(24.dp))
-            return@Column
-        }
-        val status = if (source.config.enabled) source.status else source.status.copy(access = ServerAccessState.TurnedOff)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).readingColumn().padding(bottom = 28.dp)) {
-            Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CatalogueTile(source.config.name)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    CatalogueStatusLine(catalogueLibraryStatus(status, now), now, accountInStatus = false)
-                    val checked = catalogueSettingsCheckedAt(status)
-                    val header = if (checked == null) stringResource(if (webdav) StringRes.webdav_type_name else StringRes.catalogue_type_name_with_protocol)
-                        else stringResource(if (webdav) StringRes.webdav_settings_header_time else StringRes.catalogue_settings_header_time, timeAgoText(timeAgo(checked, now)))
-                    Text(header, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
-                }
+    CentredPage {
+        Column(Modifier.fillMaxSize().background(Ember.colors.bg).statusBarsPadding()) {
+            EmberTopBar(source?.config?.name.orEmpty(), onBack = onBack)
+            if (source == null) {
+                if (state.failed) Text(stringResource(StringRes.settings_server_list_load_failed), color = Ember.colors.error, modifier = Modifier.padding(24.dp))
+                return@Column
             }
-            if (state.canBrowse) {
-                val browseA11y = stringResource(StringRes.catalogue_a11y_browse, source.config.name)
-                EmberButton(stringResource(StringRes.catalogue_browse), onBrowse, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).semantics { contentDescription = browseA11y },
-                    enabled = !state.busy)
-            }
-            if (!source.config.enabled || status.access == ServerAccessState.TurnedOff) {
-                EmberCard(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), contentPadding = 16.dp) {
-                    Text(stringResource(StringRes.catalogue_turned_off_note), style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp), color = Ember.colors.ink)
-                    Spacer(Modifier.height(12.dp))
-                    EmberButton(stringResource(StringRes.catalogue_turn_on), { onEnabled(true) }, enabled = !state.busy)
-                }
-            } else if (status.access == ServerAccessState.SignInUnsupported) {
-                EmberMessageBox(stringResource(StringRes.catalogue_unsupported_note_body), Modifier.padding(horizontal = 20.dp, vertical = 4.dp), title = stringResource(StringRes.catalogue_unsupported_note_title), isError = true)
-            }
-            if (state.failed) Text(stringResource(StringRes.settings_server_operation_failed), style = Ember.type.meta, color = Ember.colors.error, modifier = Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite })
-            EmberSectionHeader(stringResource(StringRes.catalogue_settings_group_connection))
-            CatalogueGroupCard {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(stringResource(StringRes.catalogue_address_label), style = Ember.type.meta.copy(fontSize = 14.sp), color = Ember.colors.ink2)
-                    Spacer(Modifier.height(4.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // A zero-width break opportunity at every boundary, including long keys and ports.
-                        Text(state.displayAddress.toCharArray().joinToString("\u200b"), style = Ember.type.label.copy(fontSize = 16.sp, lineHeight = 21.sp, lineBreak = LineBreak.Simple), color = Ember.colors.ink,
-                            modifier = Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(state.displayAddress) })
-                        if (state.hasKey) {
-                            Spacer(Modifier.width(10.dp))
-                            val addressA11y = stringResource(if (state.showAddress) StringRes.catalogue_a11y_address_hide else StringRes.catalogue_a11y_address_show)
-                            EmberButton(stringResource(if (state.showAddress) StringRes.catalogue_address_hide else StringRes.catalogue_address_show), onShowAddress,
-                                Modifier.semantics { contentDescription = addressA11y }, style = EmberButtonStyle.Outline, compact = true)
-                        }
+            val status = if (source.config.enabled) source.status else source.status.copy(access = ServerAccessState.TurnedOff)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).readingColumn().padding(bottom = 28.dp)) {
+                Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CatalogueTile(source.config.name)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        CatalogueStatusLine(catalogueLibraryStatus(status, now), now, accountInStatus = false)
+                        val checked = catalogueSettingsCheckedAt(status)
+                        val header = if (checked == null) stringResource(if (webdav) StringRes.webdav_type_name else StringRes.catalogue_type_name_with_protocol)
+                            else stringResource(if (webdav) StringRes.webdav_settings_header_time else StringRes.catalogue_settings_header_time, timeAgoText(timeAgo(checked, now)))
+                        Text(header, style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 19.sp), color = Ember.colors.ink2)
                     }
                 }
-                EmberRowDivider()
-                CatalogueSettingAction(stringResource(StringRes.catalogue_edit_address), onEditAddress, enabled = !state.busy, modifier = editAddressFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
-                if (ServerHeaders.supports(source.config.type)) EmberRowDivider()
-                ServerAccessRows(
-                    type = source.config.type,
-                    mainAddress = source.config.baseUrl,
-                    headers = source.config.headers,
-                    localAddress = source.config.localAddress,
-                    enabled = !state.busy,
-                    onSaveHeaders = { onSaveAccess(it, source.config.localAddress) },
-                    onSaveLocalAddress = { onSaveAccess(source.config.headers, it) },
-                    homeWifi = true,
-                )
-            }
-            EmberSectionHeader(stringResource(StringRes.catalogue_settings_group_account))
-            CatalogueGroupCard {
-                if (status.access != ServerAccessState.SignInUnsupported) {
-                    EmberSettingRow(
-                        title = source.accountName?.let { stringResource(StringRes.catalogue_status_saved_account, it) } ?: stringResource(StringRes.catalogue_account_none_title),
-                        subtitle = if (source.accountName != null) stringResource(StringRes.catalogue_account_saved_on_device, deviceName)
-                            else when (status.access) {
-                                ServerAccessState.Public -> stringResource(StringRes.catalogue_account_none_body)
-                                ServerAccessState.SignInNeeded -> stringResource(StringRes.catalogue_account_asked_body)
-                                else -> null
-                            },
+                if (state.canBrowse) {
+                    val browseA11y = stringResource(StringRes.catalogue_a11y_browse, source.config.name)
+                    EmberButton(stringResource(StringRes.catalogue_browse), onBrowse, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).semantics { contentDescription = browseA11y },
+                        enabled = !state.busy)
+                }
+                if (!source.config.enabled || status.access == ServerAccessState.TurnedOff) {
+                    EmberCard(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), contentPadding = 16.dp) {
+                        Text(stringResource(StringRes.catalogue_turned_off_note), style = Ember.type.meta.copy(fontSize = 15.sp, lineHeight = 21.sp), color = Ember.colors.ink)
+                        Spacer(Modifier.height(12.dp))
+                        EmberButton(stringResource(StringRes.catalogue_turn_on), { onEnabled(true) }, enabled = !state.busy)
+                    }
+                } else if (status.access == ServerAccessState.SignInUnsupported) {
+                    EmberMessageBox(stringResource(StringRes.catalogue_unsupported_note_body), Modifier.padding(horizontal = 20.dp, vertical = 4.dp), title = stringResource(StringRes.catalogue_unsupported_note_title), isError = true)
+                }
+                if (state.failed) Text(stringResource(StringRes.settings_server_operation_failed), style = Ember.type.meta, color = Ember.colors.error, modifier = Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                EmberSectionHeader(stringResource(StringRes.catalogue_settings_group_connection))
+                CatalogueGroupCard {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(stringResource(StringRes.catalogue_address_label), style = Ember.type.meta.copy(fontSize = 14.sp), color = Ember.colors.ink2)
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // A zero-width break opportunity at every boundary, including long keys and ports.
+                            Text(state.displayAddress.toCharArray().joinToString("\u200b"), style = Ember.type.label.copy(fontSize = 16.sp, lineHeight = 21.sp, lineBreak = LineBreak.Simple), color = Ember.colors.ink,
+                                modifier = Modifier.weight(1f).clearAndSetSemantics { text = AnnotatedString(state.displayAddress) })
+                            if (state.hasKey) {
+                                Spacer(Modifier.width(10.dp))
+                                val addressA11y = stringResource(if (state.showAddress) StringRes.catalogue_a11y_address_hide else StringRes.catalogue_a11y_address_show)
+                                EmberButton(stringResource(if (state.showAddress) StringRes.catalogue_address_hide else StringRes.catalogue_address_show), onShowAddress,
+                                    Modifier.semantics { contentDescription = addressA11y }, style = EmberButtonStyle.Outline, compact = true)
+                            }
+                        }
+                    }
+                    EmberRowDivider()
+                    CatalogueSettingAction(stringResource(StringRes.catalogue_edit_address), onEditAddress, enabled = !state.busy, modifier = editAddressFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
+                    if (ServerHeaders.supports(source.config.type)) EmberRowDivider()
+                    ServerAccessRows(
+                        type = source.config.type,
+                        mainAddress = source.config.baseUrl,
+                        headers = source.config.headers,
+                        localAddress = source.config.localAddress,
+                        enabled = !state.busy,
+                        onSaveHeaders = { onSaveAccess(it, source.config.localAddress) },
+                        onSaveLocalAddress = { onSaveAccess(source.config.headers, it) },
+                        homeWifi = true,
+                    )
+                }
+                EmberSectionHeader(stringResource(StringRes.catalogue_settings_group_account))
+                CatalogueGroupCard {
+                    if (status.access != ServerAccessState.SignInUnsupported) {
+                        EmberSettingRow(
+                            title = source.accountName?.let { stringResource(StringRes.catalogue_status_saved_account, it) } ?: stringResource(StringRes.catalogue_account_none_title),
+                            subtitle = if (source.accountName != null) stringResource(StringRes.catalogue_account_saved_on_device, deviceName)
+                                else when (status.access) {
+                                    ServerAccessState.Public -> stringResource(StringRes.catalogue_account_none_body)
+                                    ServerAccessState.SignInNeeded -> stringResource(StringRes.catalogue_account_asked_body)
+                                    else -> null
+                                },
+                        )
+                        EmberRowDivider()
+                        CatalogueSettingAction(stringResource(if (source.accountName == null) StringRes.catalogue_add_account_details else StringRes.catalogue_edit_account_details), onEditAccount, enabled = !state.busy)
+                        if (source.accountName != null) EmberRowDivider()
+                    }
+                    if (source.accountName != null || status.access == ServerAccessState.SignInUnsupported) {
+                        CatalogueSettingAction(stringResource(StringRes.catalogue_remove_account_details_ask), onRemoveAccount, enabled = !state.busy)
+                    }
+                }
+                EmberSectionHeader(stringResource(if (webdav) StringRes.webdav_settings_group_server else StringRes.catalogue_settings_group_catalogue))
+                CatalogueGroupCard {
+                    EmberSwitchRow(
+                        title = stringResource(if (webdav) StringRes.webdav_use_this_server else StringRes.catalogue_use_this_catalogue),
+                        subtitle = stringResource(if (source.config.enabled) StringRes.catalogue_use_this_catalogue_on else StringRes.catalogue_use_this_catalogue_off),
+                        enabled = !state.busy,
+                        checked = source.config.enabled,
+                        onCheckedChange = onEnabled,
                     )
                     EmberRowDivider()
-                    CatalogueSettingAction(stringResource(if (source.accountName == null) StringRes.catalogue_add_account_details else StringRes.catalogue_edit_account_details), onEditAccount, enabled = !state.busy)
-                    if (source.accountName != null) EmberRowDivider()
+                    CatalogueSettingAction(stringResource(if (webdav) StringRes.webdav_remove_server_row else StringRes.catalogue_remove_catalogue_row), onRemoveCatalogue, destructive = true, enabled = !state.busy)
                 }
-                if (source.accountName != null || status.access == ServerAccessState.SignInUnsupported) {
-                    CatalogueSettingAction(stringResource(StringRes.catalogue_remove_account_details_ask), onRemoveAccount, enabled = !state.busy)
-                }
-            }
-            EmberSectionHeader(stringResource(if (webdav) StringRes.webdav_settings_group_server else StringRes.catalogue_settings_group_catalogue))
-            CatalogueGroupCard {
-                EmberSwitchRow(
-                    title = stringResource(if (webdav) StringRes.webdav_use_this_server else StringRes.catalogue_use_this_catalogue),
-                    subtitle = stringResource(if (source.config.enabled) StringRes.catalogue_use_this_catalogue_on else StringRes.catalogue_use_this_catalogue_off),
-                    enabled = !state.busy,
-                    checked = source.config.enabled,
-                    onCheckedChange = onEnabled,
-                )
-                EmberRowDivider()
-                CatalogueSettingAction(stringResource(if (webdav) StringRes.webdav_remove_server_row else StringRes.catalogue_remove_catalogue_row), onRemoveCatalogue, destructive = true, enabled = !state.busy)
             }
         }
     }

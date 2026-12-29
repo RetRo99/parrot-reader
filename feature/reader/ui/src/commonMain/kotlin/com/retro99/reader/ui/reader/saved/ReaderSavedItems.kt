@@ -1,5 +1,6 @@
 package com.retro99.reader.ui.reader.saved
 
+import co.touchlab.kermit.Logger
 import com.retro99.base.text.indexOfChapterHref
 import com.retro99.books.domain.model.links.LinkedCopy
 import com.retro99.base.text.sameChapterHref
@@ -26,6 +27,8 @@ import com.retro99.reader.ui.reader.ReaderSearchResult
 import com.retro99.reader.ui.reader.comic.ComicBookController
 import com.retro99.saved.domain.HighlightMerger
 import com.retro99.saved.domain.PendingSavedJump
+import com.retro99.saved.ui.savedPagePercentages
+import com.retro99.saved.ui.pageMeasurementKey
 import com.retro99.saved.ui.HighlightExportFile
 import com.retro99.saved.ui.exportHighlights
 import com.retro99.saved.ui.selection.SelectionMenuConfig
@@ -77,6 +80,7 @@ internal data class ReaderSavedContext(
     val bookAuthor: String?,
     val isListening: Boolean,
     val bookLanguage: String? = null,
+    val isClosing: Boolean = false,
     /** The table-of-contents title at a place in a resource (several chapters can share one file). */
     val chapterTitleFor: (href: String, progression: Double?) -> String?,
 )
@@ -450,7 +454,11 @@ internal class ReaderSavedItems(
                         } else false
                         if (saved) {
                             noteDrafts.remove(draft.selection.noteKey())
-                            if (state().selectionNoteDraft?.item?.id == draft.item.id) finishSelectionAction()
+                            // Saving makes the highlight, as a colour press does: the menu does not come back over the text (QA-BUG-3214).
+                            if (state().selectionNoteDraft?.item?.id == draft.item.id) {
+                                update { it.copy(dictionaryEntry = null, dictionarySelection = null) }
+                                clearSelection()
+                            }
                         }
                     }
                 } else {
@@ -482,6 +490,8 @@ internal class ReaderSavedItems(
         }
     }
 
+    private var lastReportedPage: PositionUiModel? = null
+
     /** Called on every page change: the ribbon, migrated bookmarks and the e-ink bar. */
     fun onPageChanged(position: PositionUiModel) {
         val key = position.pageKey()
@@ -492,8 +502,13 @@ internal class ReaderSavedItems(
             barPageKey = null
         }
         val selected = state().selection
+        // The same page reported again (a web reader area that moves by a pixel re-reports it; QA-BUG-3140) is not a page turn:
+        // forgetting the selection then removed a mouse selection at mouse-up, before its toolbar could show.
+        val samePage = position.isSamePageAs(lastReportedPage)
+        Logger.d(tag = "SelectionKeep") { "page reported $key position=${position.position} same=$samePage selected=${selected != null} pending=${pendingSelection != null} editing=$editingMenu" }
+        lastReportedPage = position
         // The editor covers the page, so relayout can move the page start under a retained selection.
-        if (pendingSelection != null || selected != null && (!editingMenu || !sameChapterHref(selected.href, position.href))) {
+        if (!samePage && (pendingSelection != null || selected != null && (!editingMenu || !sameChapterHref(selected.href, position.href)))) {
             forgetSelection()
         }
         // E-ink keeps the failure line still until the next discrete event; a page turn is one.
@@ -504,6 +519,16 @@ internal class ReaderSavedItems(
         pageJob = scope.launch {
             delay(PAGE_SETTLE_MS)
             applySelectionStyle()
+            refreshPage()
+        }
+    }
+
+    fun onLayoutChanged() {
+        val href = context().position?.href ?: return
+        if (state().items.none { it.type == SavedItemType.Word && sameChapterHref(it.location.href, href) }) return
+        pageJob?.cancel()
+        pageJob = scope.launch {
+            delay(PAGE_SETTLE_MS)
             refreshPage()
         }
     }
@@ -593,6 +618,7 @@ internal class ReaderSavedItems(
 
     /** Native callbacks and the cross-platform poll observe the same range, often several times. */
     private fun receiveSelection(selected: ReaderTextSelection?) {
+        Logger.d(tag = "SelectionKeep") { "selection received: ${selected?.text?.quote} retain=$retainOnNativeLoss" }
         val saved = state()
         if (selected == null) {
             if (editingMenu || saved.dictionaryEntry != null || saved.lookUp != null || saved.selectionNoteDraft != null ||
@@ -767,6 +793,7 @@ internal class ReaderSavedItems(
      */
     private fun resolveXRay(selection: String?) {
         xrayJob?.cancel()
+        if (!state().menuConfig.xray) return // the menu hides "Who is this?"
         val request = xrayRequest(bookFilePath(), tts() == null, state().selection, context().position, context().bookLanguage)
         val path = bookFilePath()
         if (selection == null || request == null || path == null) return
@@ -778,7 +805,8 @@ internal class ReaderSavedItems(
             catch (error: Throwable) { onError(error, "ReaderSavedItems: x-ray failed"); null }
             update { saved ->
                 if (!selected.sameRange(saved.selection)) saved
-                else saved.copy(xray = card?.let { XRayState(it, context().chapterTitleFor(it.first.href, it.first.progression)) })
+                else saved.copy(xray = card?.let { XRayState(it, context().chapterTitleFor(it.first.href, it.first.progression),
+                        it.quotes.map { quote -> context().chapterTitleFor(quote.place.href, quote.place.progression) }) })
             }
         }
     }
@@ -908,6 +936,7 @@ internal class ReaderSavedItems(
     }
 
     private fun forgetSelection() {
+        Logger.d(tag = "SelectionKeep") { "selection forgotten: ${state().selection?.text?.quote}" }
         ++selectionRead
         ++resultGeneration
         selectionJob?.cancel()
@@ -1190,7 +1219,9 @@ internal class ReaderSavedItems(
     }
 
     private suspend fun refreshPage() {
-        val position = context().position ?: return
+        val current = context()
+        if (current.isClosing) return
+        val position = current.position ?: return
         if (position.isFixedPage()) {
             // A bookmark is on this page when it saved this page, or any page of a comic spread.
             val shown = (bookController() as? ComicBookController)?.shownPages()?.map { page -> page + 1 }
@@ -1204,6 +1235,26 @@ internal class ReaderSavedItems(
             return
         }
         val inChapter = state().items.filter { item -> sameChapterHref(item.location.href, position.href) }
+        val generation = savedPagePercentages.generation
+        val progression = position.totalProgression
+        val words = inChapter.filter { it.type == SavedItemType.Word && it.anchor != null }
+        if (progression != null && words.isNotEmpty()) {
+            bookController().awaitPageLayout()
+            val latest = context()
+            if (latest.isClosing || latest.position != position) return
+            savedPagePercentages.settled(generation)
+            for (item in words) {
+                val anchor = item.anchor ?: continue
+                val relation = SavedPageScript.parseRelation(bookController().runPageScript(
+                    SavedPageScript.placeRelation(PageAnchor(quote = anchor.quote, before = anchor.before, after = anchor.after, progression = item.location.progression)),
+                ))
+                Logger.d(tag = "SavedPagePercent") { "relation=$relation samePage=${context().position == position} sameItem=${state().items.any { it == item }} generation=$generation" }
+                val latest = context()
+                if (relation == "on" && !latest.isClosing && latest.position == position && state().items.any { it == item }) {
+                    savedPagePercentages.record(item.id, item.pageMeasurementKey(), progression, generation)
+                }
+            }
+        }
         resolveSnippets(inChapter.filter { item -> item.snippetPending && item.anchor == null })
         // A different chapter (or a reflow) needs the marks drawn again. Nothing is drawn
         // until the theme has said what colour they are: drawing earlier would paint them
@@ -1397,6 +1448,14 @@ private fun PageText.toPageAnchor() = PageAnchor(quote = quote, before = before,
 private fun String.oneLine(): String = replace(Regex("\\s+"), " ").trim()
 
 private fun PositionUiModel.pageKey(): String = "$href@${progression ?: 0.0}"
+
+/** Readium's position number is one per kilobyte or so of a file: a page turn changes it, a relayout by a pixel does not. */
+internal fun PositionUiModel.isSamePageAs(before: PositionUiModel?): Boolean =
+    before != null && href == before.href && position != null && position == before.position &&
+        kotlin.math.abs((progression ?: 0.0) - (before.progression ?: 0.0)) < SAME_PAGE_PROGRESSION
+
+/** A pixel of reader height moved a chapter's progression by 0.0055 on the web (QA-BUG-3140); a page is a good deal more. */
+private const val SAME_PAGE_PROGRESSION = 0.01
 
 /**
  * Whether a bookmark saved at [href] and 1-based [page] is on screen at [position]: a PDF's

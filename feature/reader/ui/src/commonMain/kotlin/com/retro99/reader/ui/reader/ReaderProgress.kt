@@ -45,17 +45,27 @@ internal fun readerProgress(
     chapterInfo: ChapterInfo?,
     time: ChapterReadingTimeInfo?,
     length: BookLength? = null,
+    /** Progress through a Contents chapter that runs over several files ([contentsChapterProgress]); null: the file's own. */
+    contentsChapter: Double? = null,
 ) = ReaderProgress(
     chapterPage = chapterInfo?.currentPage,
     chapterPages = chapterInfo?.totalPages,
     // A PDF is one resource: its chapter is the book, so it has no chapter percent (its progression is the scroll within a page).
-    chapterPercent = position?.takeIf { it.href != PdfPosition.HREF }?.progression?.let { progressPercentOf(it) },
+    chapterPercent = position?.takeIf { it.href != PdfPosition.HREF }?.let { contentsChapter ?: it.progression }?.let { progressPercentOf(it) },
     chapterMinutesLeft = time?.remainingMinutes?.coerceAtLeast(0),
     bookPercent = position?.totalProgression?.let { bookPercent(it, length) },
 )
 
-internal val ReaderViewState.progress get() = readerProgress(currentPosition, chapterInfo, chapterReadingTimeInfo, bookLength)
-    .copy(bookMinutesLeft = bookMinutesLeft(bookWords, currentPosition?.href, chapterReadingTimeInfo))
+internal val ReaderViewState.progress get() = readerProgress(
+    currentPosition, chapterInfo, chapterReadingTimeInfo, bookLength, contentsChapterSpanProgress(),
+).copy(bookMinutesLeft = bookMinutesLeft(bookWords, currentPosition?.href, chapterReadingTimeInfo))
+
+/** Progress through the Contents chapter when it runs over several files: a picture in its own file (QA-BUG-NEW-user-email-4). */
+internal fun ReaderViewState.contentsChapterSpanProgress(): Double? {
+    val position = currentPosition ?: return null
+    val files = contentsChapterFiles(tableOfContents, position.href, position.progression, bookSearchReadingOrder, tocAnchorStarts)
+    return contentsChapterProgress(position.totalProgression, files, bookSearchReadingOrder, chapterStartProgressions)
+}
 
 /** "Page 5 of 12 in chapter". */
 @Composable

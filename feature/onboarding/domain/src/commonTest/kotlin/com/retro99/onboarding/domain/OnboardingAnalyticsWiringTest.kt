@@ -51,7 +51,7 @@ class OnboardingAnalyticsWiringTest {
         assertEquals(mapOf("voice" to "theo", "reason" to "network"), named("voice_download_failed").single().parameters)
         assertEquals(mapOf("plan" to "plus"), named("plan").single().parameters)
         assertEquals(mapOf("from" to "welcome"), named("skip").single().parameters)
-        assertEquals(emptyMap(), named("finish").single().parameters)
+        assertEquals(mapOf("exit" to "completed"), named("finish").single().parameters)
     }
 
     @Test

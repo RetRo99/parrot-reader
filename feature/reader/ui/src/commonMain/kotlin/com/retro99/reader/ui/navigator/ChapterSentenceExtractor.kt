@@ -386,6 +386,7 @@ object ChapterSentenceExtractor : KoinComponent {
     private const val TEXT_ANCHOR_JS = """
         (function() {
             try {
+                window.parrotVisibleTextPoint = null;
                 const body = document.body;
                 if (!body) return JSON.stringify({ status: 'error', message: 'no body' });
                 const nodes = [];
@@ -455,6 +456,7 @@ object ChapterSentenceExtractor : KoinComponent {
                 if (index < 0) {
                     return JSON.stringify({ status: 'error', message: 'nothing visible' });
                 }
+                window.parrotVisibleTextPoint = { node: nodes[index], offset: offset };
 
                 let before = nodes[index].nodeValue.slice(0, offset);
                 for (let i = index - 1; i >= 0 && before.length < 400; i--) {

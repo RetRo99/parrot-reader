@@ -47,9 +47,10 @@ internal class FakeCloud(var signedIn: String? = A) : OwnVoiceCloudStore {
 
     private fun current(account: String) = rows[account]?.let { OwnVoiceRemoteState(it.revision, it.sha, it.deleted) }
 
-    override fun accountId() = signedIn
+    override suspend fun accountId() = signedIn
+    override fun knownAccountId() = signedIn
 
-    private fun requireSession(account: String) = check(signedIn == account) { "The session is not $account any more" }
+    private suspend fun requireSession(account: String) = check(signedIn == account) { "The session is not $account any more" }
 
     override suspend fun readState(account: String): OwnVoiceRemoteState? {
         step("read")

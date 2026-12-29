@@ -41,13 +41,15 @@ class ParrotCloudOwnVoiceStore(
     @Serializable
     private data class SetResponse(val status: String, val revision: Long, val sha256: String = "", val deleted: Boolean = false)
 
-    override fun accountId(): String? {
+    override suspend fun accountId(): String? {
         if (!clientProvider.isConfigured) return null
         val session = clientProvider.currentSessionState()
         return session.accountId.takeIf { session.status !is SessionStatus.NotAuthenticated }
     }
 
-    private fun requireSession(account: String) = check(accountId() == account) { "The Parrot Cloud session is not the account this sync started with" }
+    override fun knownAccountId(): String? = clientProvider.storedAccountId()
+
+    private suspend fun requireSession(account: String) = check(accountId() == account) { "The Parrot Cloud session is not the account this sync started with" }
 
     private fun bucket() = clientProvider.client.storage[BUCKET]
 

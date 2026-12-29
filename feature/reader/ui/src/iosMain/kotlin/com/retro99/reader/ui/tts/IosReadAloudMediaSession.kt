@@ -218,6 +218,9 @@ class IosReadAloudMediaSession(
             sentenceIndex = sentenceIndex,
             sentencePositionMs = current?.currentPositionMs ?: 0L,
             sentenceDurationMs = current?.durationMs ?: 0L,
+            partStartMs = current?.currentPartStartMs,
+            speed = current?.speed ?: 1f,
+            itemSentenceIndex = ttsItemSentenceIndex(current?.currentMediaId),
         )
         // The timeline is already in heard time: the player's own speed would run the clock again (F20b).
         val rate = if (current?.isPlaying == true) 1.0 else 0.0

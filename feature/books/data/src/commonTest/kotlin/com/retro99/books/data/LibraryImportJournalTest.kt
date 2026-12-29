@@ -182,6 +182,15 @@ class LibraryImportJournalTest {
         assertNull(source.findBookWithDeviceFile(CONTENT_HASH_ALGORITHM, "hash-unknown"))
     }
 
+    @Test
+    fun `a converted book is found by its source hash while its ebook is on the device`() = runTest {
+        val source = newProcess()
+        val added = assertNotNull(source.addStagedFile(stage("converted", hash = "epub-hash").copy(sourceContentHash = "mobi-hash")).get())
+        assertEquals(added.libraryBookId, source.findBookWithDeviceFile(CONTENT_HASH_ALGORITHM, "mobi-hash"))
+        disk.files.remove(libraryPath(added.libraryBookId))
+        assertNull(source.findBookWithDeviceFile(CONTENT_HASH_ALGORITHM, "mobi-hash"))
+    }
+
     private fun libraryPath(libraryBookId: String) = "/library/${libraryBookId}_ebook.epub"
 
     private fun stage(name: String, hash: String = "hash-$name"): ImportedFileCandidate {

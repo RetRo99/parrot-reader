@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 interface CloudAccountRepository {
     fun observeAuthState(): Flow<CloudAuthState>
 
-    fun currentAuthState(): CloudAuthState
+    suspend fun currentAuthState(): CloudAuthState
 
     suspend fun <T> withProfileSession(localProfileId: String, operation: suspend () -> T): T
 

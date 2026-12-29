@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.retro99.base.ui.BaseScreen
 import com.retro99.base.ui.IntentDispatcher
+import com.retro99.base.ui.compose.verticalScrollOnPage
 import com.retro99.base.ui.compose.maskedSecret
 import com.retro99.base.ui.compose.EmberTopBar
 import com.retro99.base.ui.compose.LocalCloudBookStorageEnabled
@@ -188,7 +189,7 @@ internal fun CloudAccountScreenContent(
             modifier = Modifier.then(row),
         )
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(padding).imePadding().verticalScroll(rememberScrollState())
+            Modifier.weight(1f).fillMaxWidth().padding(padding).imePadding().verticalScrollOnPage()
                 .then(row)
                 // 20, as Settings' other cards (EmberGroupCard), so the edges line up with theirs.
                 .padding(horizontal = 20.dp, vertical = 12.dp),

@@ -1,6 +1,8 @@
 package com.retro99.reader.ui.tts
 
+import com.retro99.base.file.systemFileSystem
 import okio.Path
+import okio.use
 
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -168,6 +170,32 @@ class TtsAudioCacheStoreTest {
     }
 
     @Test
+    fun `releasing a recent WAV leaves eviction to the scheduled trim`() {
+        val old = fullSizeOldFile()
+        val played = fileAged(name = "played.wav", sizeBytes = 100, ageMs = 0)
+        store.pin(played)
+        store.unpin(played)
+        assertTrue(old.exists(), "releasing a recent WAV should skip the directory scan")
+
+        repeat(TtsAudioCacheStore.STORES_PER_TRIM) { store.onStored(played) }
+        assertFalse(old.exists(), "the scheduled trim still enforces the cache limit")
+        assertTrue(played.exists())
+    }
+
+    @Test
+    fun `releasing an old WAV lets an overfull cache recover immediately`() {
+        val old = fullSizeOldFile()
+        val recent = fileAged(name = "recent.wav", sizeBytes = 100, ageMs = 0)
+        store.pin(old)
+        store.trim()
+        assertTrue(old.exists())
+
+        store.unpin(old)
+        assertFalse(old.exists())
+        assertTrue(recent.exists())
+    }
+
+    @Test
     fun `durationMs reads the duration from a PCM WAV header`() {
         // Given a 44.1 kHz 16-bit mono WAV with one second of audio
         val file = store.fileFor("duration").apply { writeBytes(wavBytes(dataBytes = 88_200)) }
@@ -199,6 +227,14 @@ class TtsAudioCacheStoreTest {
             writeBytes(ByteArray(sizeBytes))
             setLastModified(nowMs - ageMs)
         }
+
+    private fun fullSizeOldFile(): Path = store.fileFor("old").apply {
+        // Write the last byte so the test filesystem can keep the file sparse.
+        systemFileSystem.openReadWrite(this).use { file ->
+            file.write(TtsAudioCacheStore.MAX_CACHE_BYTES - 1, byteArrayOf(1), arrayOffset = 0, byteCount = 1)
+        }
+        setLastModified(nowMs - DAY_MS)
+    }
 
     private companion object {
         const val DAY_MS = 24 * 60 * 60 * 1000L

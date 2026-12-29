@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The audiobook player has an Audio options button next to the sleep timer. Skip silence and Volume boost (off, +3 dB, +6 dB) work on Android; Smart rewind (picks up 5 seconds earlier after a pause of half a minute, 15 seconds after ten minutes) works on Android and the web. All are off until you turn them on.
 
 ### Changed
+- Read-along narration and read aloud can now be slowed to 0.5×, in the reader's speed menu and in the mini player; the slowest choice used to be 0.8×.
 - Adding a catalogue in Get books now opens it straight away, instead of returning to the list; Back leads to Get books, where it is listed under Your catalogues.
 - Replaced TTS voice pack preparation (archive download + on-device bzip2 extraction) with resumable, checksum-verified per-file downloads driven by a model manifest. Voice pack download sizes in the UI now come from the manifest instead of hardcoded constants.
 

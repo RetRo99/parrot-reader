@@ -34,5 +34,10 @@
             android:name="com.retro99.parrot.android.qa.OnboardingDevReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- Debug-only synthesis timing probe (synth-wait-r1, SynthProbeReceiver). -->
+        <receiver
+            android:name="com.retro99.parrot.android.qa.SynthProbeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

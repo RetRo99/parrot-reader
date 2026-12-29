@@ -533,6 +533,8 @@ class BookDetailViewModel(
             }
             val pendingBookType = viewState.value.pendingOpenBookType
             val bookTitle = viewState.value.book?.title ?: ""
+            // The dialog showed the cached server place; "server" means the server's place now.
+            val live = if (useLocal) null else getReadingProgressWithConflictUseCase.liveRemote(serverId, bookUuid)
             analytics.trackUsageOperation(
                 UsageOperation.Conflict, if (useLocal) UsageAction.Local else UsageAction.Remote, "book_detail",
                 outcome = { if (it.isOk) {
@@ -540,7 +542,7 @@ class BookDetailViewModel(
                 } else ProductOutcome.Failed },
             ) {
                 if (useLocal) resolvePositionConflictUseCase.useLocal(conflict)
-                else resolvePositionConflictUseCase.useRemote(conflict)
+                else resolvePositionConflictUseCase.useRemote(conflict, live)
             }
                 .onSuccess {
                     updateState { it.copy(positionConflict = null) }
@@ -747,6 +749,7 @@ class BookDetailViewModel(
                         val uiModel = bookWithProgress.book.toUiModel()
                         observeBookFileTransfers(uiModel)
                         readFileLength(uiModel)
+                        co.touchlab.kermit.Logger.d(tag = "BookLength") { "saved place for $bookUuid: totalDurationMs=${bookWithProgress.progressInfo?.totalDurationMs} bookAudioMs=${uiModel.audioDurationMs} chapter=${bookWithProgress.progressInfo?.chapterIndex}" }
                         updateState {
                             it.copy(
                                 book = uiModel,
@@ -786,7 +789,10 @@ class BookDetailViewModel(
         // A newer set of files wins: the older read must not finish last and overwrite it.
         lengthJob?.cancel()
         lengthJob = readBookFileLength.observe(bookUuid, files)
-            .onEach { length -> updateState { it.copy(fileLength = length) } }
+            .onEach { length ->
+                co.touchlab.kermit.Logger.d(tag = "BookLength") { "file length for $bookUuid: pages=${length?.pages} narrationMs=${length?.audioDurationMs}" }
+                updateState { it.copy(fileLength = length) }
+            }
             .launchIn(viewModelScope)
     }
 

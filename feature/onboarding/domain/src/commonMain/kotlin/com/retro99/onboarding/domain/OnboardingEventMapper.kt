@@ -19,7 +19,7 @@ object OnboardingEventMapper {
         is OnboardingEvent.Skip -> e("skip", "from" to event.from.id)
         is OnboardingEvent.PlanChosen -> e("plan", "plan" to (event.plan.takeIf { it in PaywallPlans.KNOWN_IDS } ?: "other"))
         is OnboardingEvent.ModeChanged -> e("mode", "theme" to event.theme.id, "reason" to event.reason.id)
-        OnboardingEvent.Finish -> e("finish")
+        is OnboardingEvent.Finish -> e("finish", "exit" to event.exit)
     }
 
     private fun e(name: String, vararg params: Pair<String, Any>) =

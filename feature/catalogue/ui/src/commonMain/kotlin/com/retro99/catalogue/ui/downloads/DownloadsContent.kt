@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.downloads
 
+import com.retro99.base.ui.compose.CentredPage
 import androidx.compose.foundation.*
 import com.retro99.catalogue.ui.browse.CatalogueMessage
 import androidx.compose.foundation.layout.*
@@ -48,18 +49,24 @@ fun ConnectorStoreLink(row: CatalogueAcquisition, modifier: Modifier = Modifier)
         modifier, style = EmberButtonStyle.Text, compact = true)
 }
 
-/** Exact §3 copy, shared with the book page and announcements. */
+/** Failure wording shared by Downloads and the book page. */
 @Composable
-fun downloadFailureText(row: CatalogueAcquisition, deviceName: String = catalogueDeviceName(), limit: Long? = null): String {
+fun downloadFailureText(
+    row: CatalogueAcquisition,
+    deviceName: String = catalogueDeviceName(),
+    limit: Long? = null,
+    catalogueName: String = row.catalogueName,
+): String {
     val unknown = stringResource(StringRes.catalogue_file_size_unknown)
     return when (row.state.failureReason) {
         AcquisitionFailureReason.Connection -> stringResource(connectionFailureText())
         AcquisitionFailureReason.TooLarge -> stringResource(StringRes.catalogue_failure_too_large, row.expectedSizeBytes?.let(::formatByteSize) ?: unknown, formatByteSize(limit ?: CatalogueAcquisitionLimits.maxFileBytesFor(row.representationKey)))
+        AcquisitionFailureReason.ConversionTooLarge -> stringResource(StringRes.catalogue_failure_conversion_too_large)
         AcquisitionFailureReason.Storage -> stringResource(StringRes.catalogue_failure_storage, deviceName, row.neededBytes?.let(::formatByteSize) ?: unknown)
         AcquisitionFailureReason.Invalid -> stringResource(StringRes.catalogue_failure_invalid)
         AcquisitionFailureReason.Protected -> stringResource(StringRes.catalogue_failure_protected)
-        AcquisitionFailureReason.Refused -> stringResource(StringRes.catalogue_failure_refused, row.catalogueName)
-        AcquisitionFailureReason.SignIn -> stringResource(StringRes.catalogue_failure_sign_in, row.catalogueName)
+        AcquisitionFailureReason.Refused -> stringResource(StringRes.catalogue_failure_refused, catalogueName)
+        AcquisitionFailureReason.SignIn -> stringResource(StringRes.catalogue_failure_sign_in, catalogueName)
         null -> stringResource(StringRes.catalogue_failure_interrupted)
     }
 }
@@ -68,23 +75,25 @@ fun downloadFailureText(row: CatalogueAcquisition, deviceName: String = catalogu
 @Composable
 fun CatalogueDownloadsContent(rows: List<DownloadRow>, onBack: () -> Unit = {}, onAction: (String) -> Unit = {}, modifier: Modifier = Modifier, onDismiss: (String) -> Unit = {},
     deviceName: String = catalogueDeviceName(), limit: Long? = null) {
-    Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
-        EmberTopBar(title = stringResource(StringRes.catalogue_downloads_title), onBack = onBack)
-        if (rows.isEmpty()) {
-            CatalogueMessage(Icons.Outlined.Download, stringResource(StringRes.catalogue_downloads_empty_title), stringResource(StringRes.catalogue_downloads_empty_body), Modifier.padding(top = 44.dp))
-        } else {
-            val groups = rows.groupBy { downloadGroup(it.acquisition.state) }
-            // The section headers carry their own 20 dp edge, so the cards and the footer take it here.
-            LazyColumn(Modifier.readingColumn(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DownloadGroup.entries.forEach { group ->
-                    val inGroup = groups[group] ?: return@forEach
-                    item(key = "group-$group") { EmberSectionHeader(stringResource(downloadGroupTitle(group)), topPadding = 8.dp) }
-                    items(inGroup, key = { it.acquisition.requestId }) { row ->
-                        Box(Modifier.padding(horizontal = 20.dp)) { DownloadCard(row, { onAction(row.acquisition.requestId) }, { onDismiss(row.acquisition.requestId) }, deviceName, limit) }
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
+            EmberTopBar(title = stringResource(StringRes.catalogue_downloads_title), onBack = onBack)
+            if (rows.isEmpty()) {
+                CatalogueMessage(Icons.Outlined.Download, stringResource(StringRes.catalogue_downloads_empty_title), stringResource(StringRes.catalogue_downloads_empty_body), Modifier.padding(top = 44.dp))
+            } else {
+                val groups = rows.groupBy { downloadGroup(it.acquisition.state) }
+                // The section headers carry their own 20 dp edge, so the cards and the footer take it here.
+                LazyColumn(Modifier.readingColumn(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DownloadGroup.entries.forEach { group ->
+                        val inGroup = groups[group] ?: return@forEach
+                        item(key = "group-$group") { EmberSectionHeader(stringResource(downloadGroupTitle(group)), topPadding = 8.dp) }
+                        items(inGroup, key = { it.acquisition.requestId }) { row ->
+                            Box(Modifier.padding(horizontal = 20.dp)) { DownloadCard(row, { onAction(row.acquisition.requestId) }, { onDismiss(row.acquisition.requestId) }, deviceName, limit) }
+                        }
                     }
+                    item { Text(stringResource(StringRes.catalogue_downloads_footer_device, deviceName), style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                        color = Ember.colors.ink2, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 4.dp)) }
                 }
-                item { Text(stringResource(StringRes.catalogue_downloads_footer_device, deviceName), style = Ember.type.meta.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                    color = Ember.colors.ink2, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 4.dp)) }
             }
         }
     }

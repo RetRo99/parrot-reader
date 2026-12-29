@@ -9,7 +9,6 @@ import com.retro99.reader.domain.model.NavigationAction
 import com.retro99.reader.domain.model.ProgressBarPosition
 import com.retro99.reader.domain.model.ProgressIndicatorMode
 import com.retro99.reader.domain.model.ReaderSettingsDomainModel
-import com.retro99.reader.domain.model.showsPrepareAutoOnNotice
 import com.retro99.reader.domain.model.ReaderSettingsDomainModel.Companion.DEFAULT_DOUBLE_TAP_TIMEOUT_MS
 import com.retro99.reader.domain.model.ReaderSettingsDomainModel.Companion.DEFAULT_HIGHLIGHT_COLOR
 import com.retro99.reader.domain.model.ReaderSettingsDomainModel.Companion.DEFAULT_READING_SPEED_WPM
@@ -42,7 +41,6 @@ data class ReaderSettingsUiModel(
     val ttsEnabled: Boolean = false,
     val saveAudioWhileListening: Boolean = true,
     /** Read only: the Listening sheet's one-time line; saved through the domain model, not this one. */
-    val showsPrepareAutoOnNotice: Boolean = false,
     // Highlight color for ReadAloud text highlighting (ARGB Int value)
     val highlightColor: Int = DEFAULT_HIGHLIGHT_COLOR,
     // Underline color for ReadAloud text highlighting (ARGB Int value)
@@ -148,7 +146,6 @@ fun ReaderSettingsDomainModel.toUiModel(): ReaderSettingsUiModel = ReaderSetting
     ttsPitch = ttsPitch,
     ttsEnabled = ttsEnabled,
     saveAudioWhileListening = saveAudioWhileListening,
-    showsPrepareAutoOnNotice = showsPrepareAutoOnNotice,
     highlightColor = highlightColor,
     underlineColor = underlineColor,
     highlightStyle = highlightStyle.toUiHighlightStyle(),

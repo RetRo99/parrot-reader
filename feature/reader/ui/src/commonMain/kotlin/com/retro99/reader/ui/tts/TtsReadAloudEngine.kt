@@ -7,6 +7,7 @@ import com.retro99.books.domain.model.BookType
 import com.retro99.database.api.tts.ListeningActivityRecorder
 import com.retro99.database.api.tts.TtsDeviceVoiceChapterHistoryDatabase
 import com.retro99.database.api.tts.TtsDeviceVoiceSentenceCompletion
+import com.retro99.reader.domain.pronunciation.ScopedPronunciationRule
 import com.retro99.reader.ui.navigator.TtsPlaybackFailureReason
 import com.retro99.reader.ui.playback.ListeningSession
 import com.retro99.reader.ui.playback.ListeningSource
@@ -14,16 +15,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.ensureActive
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.MainCoroutineDispatcher
-import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,7 @@ import okio.ByteString.Companion.encodeUtf8
 import okio.FileNotFoundException
 import okio.FileSystem
 import okio.Path
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -130,16 +132,18 @@ class TtsReadAloudEngine(
 
     private val scope = CoroutineScope(SupervisorJob() + mainContext)
 
-    // C2: hashing a chapter's sentences is too heavy for the main thread; a host test's own
-    // dispatcher is kept so its scheduler still sees the work.
+    // Keep chapter-wide work off the main thread and on a host test's scheduler.
     private val keyContext: CoroutineContext =
         if (mainContext[ContinuationInterceptor] is MainCoroutineDispatcher) Dispatchers.Default else kotlin.coroutines.EmptyCoroutineContext
 
-    /**
-     * The chapter's prepared keys for one set of voice settings, computed once per chapter
-     * (its sentences' fingerprint) and kept across play, seek, pause and resume.
-     */
-    private var liveKeys: Pair<Triple<String, PreparedVoiceSettings, String?>, Deferred<List<String>?>>? = null
+    private data class LiveSaveKeyIdentity(
+        val fingerprint: String,
+        val settings: PreparedVoiceSettings,
+        val language: String?,
+        val rules: List<ScopedPronunciationRule>,
+    )
+
+    private var liveKeys: Pair<LiveSaveKeyIdentity, Lazy<List<String>?>>? = null
     private var player: TtsEnginePlayer? = null
     private var volume = 1f
     private var ownsPlayer = false
@@ -172,7 +176,7 @@ class TtsReadAloudEngine(
         if (currentIndex < 0 || sentences.isEmpty()) return
         val at = currentIndex
         generation++
-        readyFiles.clear(); ownEndpointFailures.clear(); releaseJoinedPins(); readyDurationsMs.clear(); readyPrimingUs.clear(); readyLiveAudio.clear()
+        dropParts(all = true); readyFiles.clear(); ownEndpointFailures.clear(); releaseJoinedPins(); readyDurationsMs.clear(); readyPrimingUs.clear(); readyLiveAudio.clear()
         cancelPrefetch(); cancelActiveSynthesis()
         player?.stop()
         playFrom(at, voiceId, rate, pitch, completeChapterOnEnd)
@@ -284,6 +288,20 @@ class TtsReadAloudEngine(
     private val readyPrimingUs = mutableMapOf<Int, Long>()
     private val readyLiveAudio = mutableMapOf<Int, TtsPreparedLiveAudioSave>()
     private val queuedSentenceIndices = linkedSetOf<Int>()
+
+    /** long-sentence-parts-phones: a long live sentence made in parts: its texts, the parts made so far and the job making the rest. */
+    private class MadeParts(val texts: List<String>) {
+        val files = mutableListOf<Path>()
+        val speechMs = mutableListOf<Long>()
+        var job: Job? = null
+        val complete: Boolean get() = files.size == texts.size
+        fun startMs(k: Int): Long = speechMs.take(k).sum()
+    }
+    private val madeParts = mutableMapOf<Int, MadeParts>()
+
+    /** How many parts of each queued part-made sentence the player has been given. */
+    private val queuedParts = mutableMapOf<Int, Int>()
+    private val fastVoices = FastVoices()
     private val prefetchJobs = mutableMapOf<Int, Job>()
     private var activeSynthesisJob: Job? = null
 
@@ -395,6 +413,16 @@ class TtsReadAloudEngine(
     /** Audio has already been audible in this session, so a wait is a gap, not a start. */
     private var hasPlayedInSession = false
 
+    /** QA-BUG-3003: how fast this voice makes speech, measured on live pieces; see [ReadAloudPacing]. */
+    private val production = ProductionMeter()
+
+    /** True while a start waits for a slow voice to get ahead: the pieces made meanwhile are queued by the start, not appended. */
+    private var holdingFirstSound = false
+
+    /** Milliseconds on a clock that only moves forward; a host test points it at its virtual time (QA-BUG-3003). */
+    private val clockStart = TimeSource.Monotonic.markNow()
+    internal var clockMs: () -> Long = { clockStart.elapsedNow().inWholeMilliseconds }
+
     /** Player intent survives buffering, but not a pause from any control surface. */
     private var playerPlayWhenReady = false
 
@@ -504,16 +532,15 @@ class TtsReadAloudEngine(
     private var nextChapterAhead: Job? = null
     private var nextChapterAheadFrom: String? = null
 
-    /** The opening's texts once known, and the audio made for them so far. */
+    /** The opening's texts once known, and a result each sentence can wait for independently. */
     private var nextChapterAheadTexts: List<String>? = null
-    private val nextChapterAheadMade = mutableMapOf<String, TtsSynthesisResult>()
+    private val nextChapterAheadAudio = mutableMapOf<String, CompletableDeferred<TtsSynthesisResult?>>()
 
     /** Sentences whose audio played to the end; not skipped or stopped ones. */
     private val _finishedSentences = MutableSharedFlow<TtsSentence>(extraBufferCapacity = 16)
     val finishedSentences: SharedFlow<TtsSentence> = _finishedSentences.asSharedFlow()
 
-    private val _finishedLiveAudio = MutableSharedFlow<TtsPreparedLiveAudioSave>(extraBufferCapacity = 8)
-    internal val finishedLiveAudio: SharedFlow<TtsPreparedLiveAudioSave> = _finishedLiveAudio.asSharedFlow()
+    @Volatile internal var onLiveAudioFinished: ((TtsPreparedLiveAudioSave) -> Unit)? = null
 
     private val playerListener = object : TtsEnginePlayerListener {
         override fun onItemTransition(mediaId: String?, isAutoAdvance: Boolean) {
@@ -530,6 +557,8 @@ class TtsReadAloudEngine(
 
             val index = mediaId?.let(::sentenceIndexForMediaId) ?: return
             heard.onTransition(index, isAutoAdvance)?.let(::emitFinished)
+            // The next part of a sentence made in parts: the same sentence goes on (one started, one finished).
+            if (isAutoAdvance && index == currentIndex && madeParts.containsKey(index)) return
             // The old playlist moving on mustn't steal the pending target.
             if (isAutoAdvance && pendingStartToken != null) return
             onSentenceStarted(index)
@@ -578,18 +607,20 @@ class TtsReadAloudEngine(
             if (currentIndex < 0 || !acceptsPlayerCallbacks) return
             playerPlayWhenReady = playWhenReady
             // Play after a pause, from the notification, lock screen or a headset (RA-3).
-            if (playWhenReady && isPauseRequested) underruns.resetFallingBehind()
+            if (playWhenReady && isPauseRequested) underruns.resetFallingBehind(keepChapterOffer = true)
             isPauseRequested = !playWhenReady
             if (!playWhenReady) _isPlaying.value = false
             updateSessionRunning()
             // Play from the lock screen after the player ran out of audio, with nothing on
             // its way: the held sentence must start again, or the session waits for ever (D2).
-            if (playWhenReady && playerReachedEndOfQueue && !isStartingSentence && !translationPending) {
+            if (playWhenReady && playerReachedEndOfQueue && !isStartingSentence && !translationPending && !partsOutstanding(currentIndex)) {
                 launchEngineStart { startSentence(currentIndex) }
             }
         }
 
         override fun onEnded() {
+            // The queue was emptied by a skip: that is no sentence running out (QA-BUG-3037).
+            if (droppingOldItem) return
             playerReachedEndOfQueue = true
             onSentenceCompleted()
         }
@@ -714,8 +745,10 @@ class TtsReadAloudEngine(
         val activeBookUuid = playbackInfo?.bookUuid ?: return
         if (activeBookUuid != bookUuid) chapterEndPause = null
         // Between its chapters too: another book's reader takes nothing of it (round 3).
-        if (activeBookUuid != bookUuid && (currentIndex >= 0 || isBetweenChapters)) {
-            stopInternal(keepSharedPlayer = currentIndex < 0)
+        if (activeBookUuid != bookUuid && (currentIndex >= 0 || isBetweenChapters || isHandingOver)) {
+            val holdsOldBook = player?.currentMediaId?.startsWith("$TTS_MEDIA_ID_PREFIX$activeBookUuid:") == true
+            if (!ownsPlayer && !holdsOldBook) releaseCurrentPlayer(stopSharedPlayer = false)
+            stopInternal()
         }
     }
 
@@ -743,10 +776,11 @@ class TtsReadAloudEngine(
     }
 
     fun setPlaybackInfo(info: TtsPlaybackInfo) {
-        if (playbackInfo?.let { old ->
-                old.serverId != info.serverId || old.bookUuid != info.bookUuid || old.chapterHref != info.chapterHref
-            } == true
-        ) {
+        val previous = playbackInfo
+        val bookChanged = previous != null && (previous.serverId != info.serverId || previous.bookUuid != info.bookUuid)
+        if (bookChanged) { underruns.reset(); production.reset() }
+        if (previous != null && (bookChanged || previous.chapterHref != info.chapterHref)) {
+            if (!bookChanged) underruns.startNextChapter()
             preparedChapterSourceSettings = null
             _playingPreparedVoiceId.value = null
         }
@@ -757,6 +791,7 @@ class TtsReadAloudEngine(
     internal fun refreshPreparedChapterSource() {
         val wasPaused = isPauseRequested
         preparedChapterSourceSettings = null
+        dropParts(all = true)
         readyFiles.clear(); ownEndpointFailures.clear(); releaseJoinedPins()
         readyDurationsMs.clear()
         readyPrimingUs.clear()
@@ -808,7 +843,6 @@ class TtsReadAloudEngine(
         sentencesFingerprint = sentenceFingerprint(list)
         castPieces = null
         castPiecesFor = null
-        liveKeys?.second?.cancel()
         liveKeys = null
         _sentenceCount.value = list.size
         currentIndex = -1
@@ -820,6 +854,7 @@ class TtsReadAloudEngine(
         _playingPreparedVoiceId.value = null
         _preparedReadLive.value = null
         pendingSentenceProgress = null
+        dropParts(all = true)
         readyFiles.clear(); ownEndpointFailures.clear(); releaseJoinedPins()
         readyDurationsMs.clear()
         readyPrimingUs.clear()
@@ -905,6 +940,8 @@ class TtsReadAloudEngine(
             generation++
             // RA-3 review: the waits so far were for another voice or rate.
             underruns.resetFallingBehind()
+            production.reset()
+            dropParts(all = true)
             readyFiles.clear(); ownEndpointFailures.clear(); releaseJoinedPins()
             readyDurationsMs.clear()
             readyPrimingUs.clear()
@@ -958,7 +995,7 @@ class TtsReadAloudEngine(
                     bookId = info.bookUuid,
                     serverId = info.serverId,
                     chapterHref = href,
-                    texts = sentences.map { sentence -> SpokenTexts.spoken(info.bookUuid, sentence.text) },
+                    texts = SpokenTexts.forChapter(info.bookUuid, sentences),
                     language = info.bookLanguage,
                 )
             } catch (cancelled: CancellationException) {
@@ -1123,7 +1160,7 @@ class TtsReadAloudEngine(
             return
         }
         // RA-3 review: Play starts the falling-behind line afresh.
-        underruns.resetFallingBehind()
+        underruns.resetFallingBehind(keepChapterOffer = true)
         isPauseRequested = false
         updateSessionRunning()
         // A sentence already on its way plays itself now the pause is lifted.
@@ -1135,6 +1172,8 @@ class TtsReadAloudEngine(
             return
         }
         val playbackPlayer = player
+        // Waiting for the next part of this sentence: it plays itself when the part is made (starting again would say the parts twice).
+        if (playbackPlayer != null && playerReachedEndOfQueue && partsOutstanding(currentIndex)) return
         if (playbackPlayer == null || playerReachedEndOfQueue) {
             // The player ran out of audio and will not move for a play call; the
             // sentence is started again, from the clip that was already made.
@@ -1147,7 +1186,7 @@ class TtsReadAloudEngine(
         playbackPlayer.play()
     }
 
-    fun stop() {
+    fun stop(keepPreparationOfferAnswer: Boolean = false) {
         // With nothing loaded there is no session to end, so this stop must not take the
         // media service down: it is the locator move a completed chapter causes, which
         // reaches the controller before the next chapter starts, and a service stopped
@@ -1163,7 +1202,9 @@ class TtsReadAloudEngine(
         dropNextChapterAhead()
         // A stop in the hand-over is the user's or an orphaned gap's: the service goes too (F13b 1).
         // The next chapter's start may already be on its way: stopInternal bumps the token it holds (QA-BUG-1111).
-        stopInternal(keepSharedPlayer = currentIndex < 0 && handOver.value == HandOver.NONE)
+        val keepsPlayer = currentIndex < 0 && handOver.value == HandOver.NONE
+        stopInternal(keepSharedPlayer = keepsPlayer, keepPreparationOfferAnswer = keepPreparationOfferAnswer)
+        if (keepsPlayer) underruns.reset(keepOfferAnswer = keepPreparationOfferAnswer)
         endedChapter = ended
         chapterGapOpen = false
         skipOnStart = heldNext
@@ -1176,6 +1217,7 @@ class TtsReadAloudEngine(
     fun markBookEnded() {
         if (currentIndex >= 0) return
         bookEnded = true
+        underruns.reset()
         skipOnStart = false
         chapterGapOpen = false
         handOverGeneration++
@@ -1250,6 +1292,28 @@ class TtsReadAloudEngine(
         )
     }
 
+    /** True while [dropOldItem] empties the player's queue: its end-of-queue callback is not a sentence ending. */
+    private var droppingOldItem = false
+
+    /**
+     * A start the listener asked for (Next, Previous, a seek, a tap): what plays now stops at once, and the old queue is gone, so
+     * nothing of the old sentence is heard and no part of the new one is appended behind it while it is made (QA-BUG-3037).
+     */
+    private fun dropOldItem() {
+        val current = player?.takeIf { it.itemCount > 0 } ?: return
+        TtsTrace.log("skip.drop", "old" to current.currentMediaId, "new" to currentIndex)
+        heard.reset()
+        droppingOldItem = true
+        try {
+            current.clearItems()
+        } finally {
+            droppingOldItem = false
+        }
+        playerReachedEndOfQueue = false
+        queuedSentenceIndices.clear()
+        queuedParts.clear()
+    }
+
     private suspend fun startSentence(
         index: Int,
         sentenceProgress: Double = 0.0,
@@ -1273,6 +1337,7 @@ class TtsReadAloudEngine(
         cancelActiveSynthesis()
         cancelPrefetch(exceptIndex = index)
         currentIndex = index
+        if (!continuous) dropOldItem()
         tracedAudioIndex = -1
         // Only a start with nothing audible yet is "preparing". A gap inside a running
         // session is not: the UI disables the play/pause button while this is true, which
@@ -1294,7 +1359,7 @@ class TtsReadAloudEngine(
             activeSynthesisJob = synthesisJob
         }
         val file = try {
-            getOrSynthesize(index, continuous)
+            getOrSynthesize(index, continuous)?.also { if (!(continuous && hasPlayedInSession)) holdForSlowVoice(index, token) }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1325,12 +1390,14 @@ class TtsReadAloudEngine(
 
         val (speed, playerPitch) = playbackParametersFor(index)
         playbackPlayer.setPlaybackParameters(speed = speed, pitch = playerPitch)
-        pendingSentenceProgress = sentenceProgress.coerceIn(0.0, 1.0)
-        val playlist = buildPlaylist(index)
+        // A sentence made in parts starts again from its first part: a place inside it is in the sentence's time, not a part's.
+        val startProgress = if (madeParts.containsKey(index)) 0.0 else sentenceProgress
+        pendingSentenceProgress = startProgress.coerceIn(0.0, 1.0)
         queuedSentenceIndices.clear()
-        queuedSentenceIndices.addAll(index until index + playlist.size)
+        queuedParts.clear()
+        val playlist = buildPlaylist(index)
         if (pendingStartToken == token) pendingStartToken = null
-        heard.onPlaylistStarted(index, sentenceProgress)
+        heard.onPlaylistStarted(index, startProgress)
         playbackPlayer.setItems(playlist)
         playerReachedEndOfQueue = false
         playbackPlayer.prepare()
@@ -1345,6 +1412,56 @@ class TtsReadAloudEngine(
         }
         prefetch(index + 1)
     }
+
+    /**
+     * QA-BUG-3003: the first piece is ready; on a voice that makes speech slower than the pieces ahead play, wait here, where the
+     * app already shows it is preparing, so a long piece ahead is made before the speech reaches it. Ends at once on Stop (the
+     * job is cancelled or the token moves) and on Pause; never longer than [ReadAloudPacing.HOLD_CAP_SEC].
+     */
+    private suspend fun holdForSlowVoice(index: Int, token: Int) {
+        if (translationAudio != null || isPauseRequested || production.rate == null) return
+        holdingFirstSound = true
+        try {
+            prefetch(index + 1)
+            val made = madeParts[index]
+            val firstSec = (made?.speechMs?.firstOrNull()?.let { playbackDurationMs(index, it) } ?: readyDurationsMs[index] ?: 0L) / 1000.0
+            val plan = FirstSoundHold()
+            var seen = -1
+            var readySeen = -1
+            // Decided now and again each time a piece is finished: the estimate improves, so the wait may shrink or grow (send-back 1).
+            while (token == generation && !isPauseRequested) {
+                // Also when a piece became ready without being measured (answered from the cache): the wait for a reading may end.
+                val readyNow = readyFiles.size + (made?.files?.size ?: 0)
+                if (seen != production.made || readySeen != readyNow) {
+                    seen = production.made
+                    readySeen = readyNow
+                    // The parts of the held sentence not made yet, then the sentences ahead (their parts when they will be cut).
+                    val ahead = made?.let { m -> m.texts.drop(m.files.size).map(::partPiece) }.orEmpty() +
+                        lookaheadAt(index + 1).flatMapIndexed { n, piece ->
+                            val ahead = if (piece.ready || translationAudio != null) null else partsOf(index + 1 + n, SpokenTexts.spoken(playbackInfo?.bookUuid, sentences[index + 1 + n].text)).takeIf { it.size > 1 }
+                            ahead?.map(::partPiece) ?: listOf(piece)
+                        }
+                    plan.decide(clockMs(), firstSec, ahead, production.workSlope, playerSpeed(), production.settled)
+                    TtsTrace.log("pacing.hold", "idx" to index, "rate" to production.rate, "settled" to production.settled, "firstMs" to (firstSec * 1000).toLong(), "ahead" to ahead.size, "made" to seen, "holdMs" to plan.deadlineMs - clockMs())
+                }
+                val left = plan.deadlineMs - clockMs()
+                if (left <= 0L) break
+                delay(minOf(left, HOLD_SLICE_MS))
+            }
+        } finally {
+            holdingFirstSound = false
+        }
+    }
+
+    /** One part to be made, as the hold sees it: its estimated speech in heard time. */
+    private fun partPiece(text: String): PacingPiece {
+        val chars = text.count { !it.isWhitespace() }
+        val ms = production.estimateSpeechMs(chars) ?: (chars * (production.msPerChar ?: ReadAloudPacing.DEFAULT_MS_PER_CHAR)).toLong()
+        return PacingPiece(ms / playerSpeed() / 1000.0)
+    }
+
+    /** How much faster than made the player plays a clip (above 1 only when the voice's own rate is capped). */
+    private fun playerSpeed(): Double = TtsSpeechRate.playerSpeed(voiceId, rate).toDouble()
 
     private suspend fun ensurePlayer(): TtsEnginePlayer? {
         return if (showPlaybackNotification) {
@@ -1413,7 +1530,7 @@ class TtsReadAloudEngine(
         ownsPlayer = false
     }
 
-    private fun createPlayerItem(file: Path, index: Int): TtsEnginePlayerItem {
+    private fun createPlayerItem(file: Path, index: Int, partStartMs: Long? = null): TtsEnginePlayerItem {
         val info = playbackInfo
         // RA-38: each sentence names its own chapter, so the title moves on where the reader's header does.
         val (title, artist) = info?.mediaLinesAt(index) ?: (DEFAULT_BOOK_TITLE to DEFAULT_APP_NAME)
@@ -1424,7 +1541,9 @@ class TtsReadAloudEngine(
             artist = artist,
             displayTitle = title,
             artworkData = info?.coverArtwork,
-            clipStartUs = readyPrimingUs[index] ?: 0L,
+            // A later part starts after the voice's own head quiet: 59 to 67 ms in 8 Kokoro part files (long-sentence-parts-phones), so a cut adds no leading silence of its own.
+            clipStartUs = maxOf(readyPrimingUs[index] ?: 0L, if (partStartMs != null && partStartMs > 0L) PART_HEAD_SKIP_US else 0L),
+            partStartMs = partStartMs,
         )
     }
 
@@ -1472,25 +1591,24 @@ class TtsReadAloudEngine(
             .also { TtsTrace.log("synth.done", "ch" to playbackInfo?.chapterHref, "idx" to index, "ms" to waitStarted.elapsedNow().inWholeMilliseconds, "ok" to (it != null)) }
     }
 
-    private suspend fun liveKeysFor(settings: PreparedVoiceSettings, language: String?): List<String>? {
-        // The fixes in force are part of the identity: a new one makes the keys of the sentences it touches again.
-        val identity = Triple(sentencesFingerprint + SpokenTexts.stamp(playbackInfo?.bookUuid), settings, language)
-        val cached = liveKeys?.takeIf { (cachedIdentity, _) -> cachedIdentity == identity }
-            ?: run {
-                // Other settings for the same chapter: the superseded hashing stops.
-                liveKeys?.second?.cancel()
-                val bookId = playbackInfo?.bookUuid
-                val texts = sentences.map { item -> SpokenTexts.spoken(bookId, item.text) }
-                identity to scope.async(keyContext) {
-                    texts.map { text ->
-                        // A chapter change cancels this; stop at the next sentence, not the last.
-                        ensureActive()
-                        audioGenerator.preparedKeyOrNull(text, settings.voiceId, settings.rate, settings.pitch, language)
-                            ?: return@async null
-                    }
-                }
-            }.also { created -> liveKeys = created }
-        return cached.second.await()
+    private fun liveKeysFor(
+        settings: PreparedVoiceSettings,
+        language: String?,
+        rules: List<ScopedPronunciationRule>,
+    ): Lazy<List<String>?> {
+        val identity = LiveSaveKeyIdentity(sentencesFingerprint, settings, language, rules)
+        liveKeys?.takeIf { it.first == identity }?.let { return it.second }
+        val chapter = sentences
+        val keys = lazy {
+            chapter.map { sentence ->
+                audioGenerator.preparedKeyForPlayback(
+                    SpokenTexts.spoken(sentence.text, rules), settings.voiceId, settings.modelVersion,
+                    settings.rate, settings.pitch, language,
+                ) ?: return@lazy null
+            }
+        }
+        liveKeys = identity to keys
+        return keys
     }
 
     private suspend fun synthesizeIfMissing(index: Int, failOnError: Boolean = false): Path? = try {
@@ -1548,7 +1666,8 @@ class TtsReadAloudEngine(
             }
             preparedAudioIndices.remove(index)
         }
-        val liveSettings = if (chapterHref == null) null else runCatching {
+        val pronunciation = SpokenTexts.snapshot(playback?.bookUuid)
+        val liveSettings = if (chapterHref == null || preparedOther != null) null else runCatching {
             PreparedVoiceSettings(
                 voiceId = voiceId,
                 modelVersion = synthesizer.activeModelVersion(voiceId),
@@ -1556,14 +1675,19 @@ class TtsReadAloudEngine(
                 pitch = pitch,
             ).forBook(playback?.bookLanguage)
         }.getOrNull()
-        val liveKeys = liveSettings?.let { settings -> liveKeysFor(settings, playback?.bookLanguage) }
+        val liveKeys = liveSettings?.let { settings -> liveKeysFor(settings, playback?.bookLanguage, pronunciation) }
         val synthesisPitch = if (voiceId.neuralVoicePackage() != null) {
             DEFAULT_PLAYBACK_PITCH
         } else {
             pitch
         }
-        val result = madeAhead(sentence.text) ?: audioGenerator.synthesizeForPlayback(
-            text = SpokenTexts.spoken(playback?.bookUuid, sentence.text),
+        val workStartedMs = clockMs()
+        val madeEarlier = madeAhead(sentence.text)
+        val spoken = SpokenTexts.spoken(sentence.text, pronunciation)
+        // QA-BUG-3014: a long sentence of a slow (or unknown) live neural voice is made in parts; the first part plays while the rest is made.
+        val parts = if (madeEarlier == null && preparedOther == null && !audioGenerator.isCached(spoken, voiceId, rate, synthesisPitch, playback?.bookLanguage, pitch)) partsOf(index, spoken) else listOf(spoken)
+        val result = madeEarlier ?: audioGenerator.synthesizeForPlayback(
+            text = parts[0],
             voiceId = voiceId,
             rate = rate,
             synthesisPitch = synthesisPitch,
@@ -1577,22 +1701,37 @@ class TtsReadAloudEngine(
             readyFiles[index] = file
             // An exact prepared chapter's files come this way too (RA-25).
             result.primingUs?.let { priming -> readyPrimingUs[index] = priming } ?: readyPrimingUs.remove(index)
-            if (preparedOther == null && file.name.substringAfterLast('.', "").equals("wav", ignoreCase = true) &&
+            if (parts.size == 1 && preparedOther == null && file.name.substringAfterLast('.', "").equals("wav", ignoreCase = true) &&
                 playback != null && chapterHref != null && liveSettings != null && liveKeys != null
             ) {
                 readyLiveAudio[index] = TtsPreparedLiveAudioSave(
                     id = PreparedChapterId(playback.bookUuid, playback.serverId, chapterHref),
                     settings = liveSettings,
                     keys = liveKeys,
-                    key = liveKeys[index],
+                    sentenceIndex = index,
                     wav = file,
                 )
             } else {
                 readyLiveAudio.remove(index)
             }
+            if (parts.size > 1) {
+                val made = MadeParts(parts).also { it.files += file; it.speechMs += partSpeechMs(result.durationMs, parts[0]) }
+                madeParts[index] = made
+                TtsTrace.log("pacing.parts", "i" to index, "n" to parts.size, "chars" to parts.joinToString("/") { it.length.toString() }, "why" to if (production.rate == null) "unknown" else "slow")
+                if (!result.cached && result.durationMs != null) production.record(parts[0].count { !it.isWhitespace() }, made.speechMs[0], clockMs() - workStartedMs)
+                fastVoices.update(voiceId, production)
+                setPartsDuration(index, made)
+                made.job = scope.launch { makeRemainingParts(index, made) }
+                return file
+            }
             result.durationMs?.let { durationMs ->
                 readyDurationsMs[index] = playbackDurationMs(index, durationMs)
                 updateSentenceDuration(index, readyDurationsMs.getValue(index))
+                if (madeEarlier == null && !result.cached) {
+                    production.record(sentence.text.count { !it.isWhitespace() }, durationMs, clockMs() - workStartedMs)
+                    fastVoices.update(voiceId, production)
+                    TtsTrace.log("pacing.rate", "idx" to index, "speechMs" to durationMs, "workMs" to clockMs() - workStartedMs, "rate" to production.rate)
+                }
             }
             return file
         }
@@ -1609,6 +1748,109 @@ class TtsReadAloudEngine(
             )
         }
         return null
+    }
+
+    /** The parts [spoken] is made in: one unless it is a live neural sentence of a voice not known fast (never prepared, cast, translated or system voice). */
+    private fun partsOf(index: Int, spoken: String): List<String> =
+        if (translationAudio != null || castPieces?.getOrNull(index) != null || voiceId.neuralVoicePackage() == null) listOf(spoken)
+        else ReadAloudPacing.cutsFor(spoken, production.fast || voiceId in fastVoices, production.workSlope, production.settled)
+
+    private fun partsOutstanding(index: Int): Boolean = madeParts[index]?.let { (queuedParts[index] ?: 0) < it.texts.size } == true
+
+    /** The sentence's length: what is made plus an estimate of the parts not made yet, the true sum once every part is made. */
+    private fun setPartsDuration(index: Int, made: MadeParts) {
+        val rest = made.texts.drop(made.files.size).sumOf { estimatedSpeechMs(it) }
+        readyDurationsMs[index] = playbackDurationMs(index, made.speechMs.sum() + rest)
+        updateSentenceDuration(index, readyDurationsMs.getValue(index))
+    }
+
+    private fun estimatedSpeechMs(text: String): Long {
+        val chars = text.count { !it.isWhitespace() }
+        return production.estimateSpeechMs(chars) ?: (chars * (production.msPerChar ?: ReadAloudPacing.DEFAULT_MS_PER_CHAR)).toLong()
+    }
+
+    /** A made part's speech length; a part whose file gave no duration counts at its estimate, never 0 ms (QA-BUG-3029). */
+    private fun partSpeechMs(durationMs: Long?, text: String): Long = durationMs ?: estimatedSpeechMs(text)
+
+    /** Makes part [k] of [made]; false when it got no audio. */
+    private suspend fun makePart(index: Int, made: MadeParts, k: Int): Boolean {
+        val started = clockMs()
+        val playback = playbackInfo
+        val result = audioGenerator.synthesizeForPlayback(
+            text = made.texts[k], voiceId = voiceId, rate = rate, synthesisPitch = DEFAULT_PLAYBACK_PITCH, preparedPitch = pitch,
+            language = playback?.bookLanguage, offlineOnly = playback?.offlineVoicesOnly == true,
+        )
+        if (result.status == TtsSynthesisStatus.CANCELLED) throw CancellationException("TTS synthesis cancelled")
+        val file = result.file?.takeIf { result.status == TtsSynthesisStatus.SUCCESS && systemFileSystem.exists(it) } ?: return false
+        // The sentence was let go while this part was made: nothing is kept.
+        if (madeParts[index] !== made) return true
+        made.files += file
+        made.speechMs += partSpeechMs(result.durationMs, made.texts[k])
+        if (!result.cached && result.durationMs != null) production.record(made.texts[k].count { !it.isWhitespace() }, result.durationMs, clockMs() - started)
+        fastVoices.update(voiceId, production)
+        TtsTrace.log("pacing.part", "i" to index, "k" to k)
+        setPartsDuration(index, made)
+        return true
+    }
+
+    private suspend fun makeRemainingParts(index: Int, made: MadeParts) {
+        while (madeParts[index] === made && !made.complete) {
+            // A part with no audio, cancelled or thrown ends the job; a queue already waiting for it reports it as a sentence with no audio is, otherwise the wait at the end of the queue retries.
+            val made1 = try {
+                makePart(index, made, made.files.size)
+            } catch (cancelled: CancellationException) {
+                if (currentCoroutineContext()[Job]?.isActive != true) throw cancelled
+                false
+            } catch (error: Exception) {
+                false
+            }
+            if (!made1) {
+                if (madeParts[index] === made && index == currentIndex && playerReachedEndOfQueue) {
+                    launchEngineStart { throw TtsPlaybackStartException(synthesisFailureReason(voiceId, null)) }
+                }
+                return
+            }
+            if (madeParts[index] === made) partArrived(index, made)
+        }
+    }
+
+    /** A part was made: the player is given it, appended to the queue, or (the queue had run out waiting for it) as a fresh playlist. */
+    private fun partArrived(index: Int, made: MadeParts) {
+        val playbackPlayer = player ?: return
+        val queued = queuedParts[index] ?: 0
+        if (index == currentIndex && playerReachedEndOfQueue && queued in 1 until made.files.size && !holdingFirstSound) {
+            // An ended player ignores an appended item: the parts not played yet go in a new playlist.
+            val items = (queued until made.files.size).map { createPlayerItem(made.files[it], index, made.startMs(it)) }
+            queuedParts[index] = made.files.size
+            playbackPlayer.setItems(items)
+            playerReachedEndOfQueue = false
+            isStartingSentence = false
+            playbackPlayer.prepare()
+            if (!isPauseRequested) playbackPlayer.play()
+        }
+        appendReadyFilesToPlaylist()
+    }
+
+    /** Parts made and queued, the player's queue ran out: nothing new to play, and the job is gone: make the missing part here, as a sentence with no audio is. */
+    private fun waitForPart(index: Int, made: MadeParts) {
+        if ((queuedParts[index] ?: 0) < made.files.size) return partArrived(index, made) // made just before the queue ran out
+        if (made.job?.isActive == true) return
+        launchEngineStart {
+            if (!makePart(index, made, made.files.size)) throw TtsPlaybackStartException(synthesisFailureReason(voiceId, null))
+            partArrived(index, made)
+            made.job = scope.launch { makeRemainingParts(index, made) }
+        }
+    }
+
+    /** Parts of every sentence but [exceptIndex] that are not all made are let go (their job stops and the sentence is made again when it is reached); [all]: complete ones too. */
+    private fun dropParts(exceptIndex: Int? = null, all: Boolean = false, keep: Int? = null) {
+        for ((i, made) in madeParts.toList()) {
+            if (i == exceptIndex || i == keep || (!all && made.complete)) continue
+            made.job?.cancel()
+            madeParts.remove(i)
+            queuedParts.remove(i)
+            if (!all) { readyFiles.remove(i); readyDurationsMs.remove(i) }
+        }
     }
 
     private val joinedPins = ArrayList<Path>()
@@ -1665,6 +1907,20 @@ class TtsReadAloudEngine(
         runCatching { synthesizer.availableVoices().firstOrNull { voice -> voice.id == voiceId }?.needsDownload == true }
             .getOrDefault(false)
 
+    /** The pieces from [from] to make in advance: the count of old (4, 6 after stalls), widened by the time the text ahead will take (QA-BUG-3003). */
+    private fun lookaheadAt(from: Int): List<PacingPiece> {
+        val base = if (underruns.shouldExtendLookahead) PREFETCH_AHEAD_AFTER_STALLS else PREFETCH_AHEAD
+        val view = ReadAloudPacing.view(
+            from, sentences.size, ReadAloudPacing.MAX_LOOKAHEAD, (production.msPerChar ?: (ReadAloudPacing.DEFAULT_MS_PER_CHAR / rate.coerceAtLeast(0.1f))) / playerSpeed(),
+            chars = { sentences[it].text.count { c -> !c.isWhitespace() } }, speechMs = { readyDurationsMs[it] },
+            ready = { readyFiles[it]?.existsNonEmpty() == true },
+            estimateMs = { chars -> production.estimateSpeechMs(chars)?.let { (it / playerSpeed()).toLong() } },
+        )
+        val count = ReadAloudPacing.lookaheadCount(view, production.rate, base, ReadAloudPacing.MAX_LOOKAHEAD, playerSpeed())
+        if (count > base) TtsTrace.log("pacing.lookahead", "from" to from, "base" to base, "count" to count, "rate" to production.rate)
+        return view.take(count)
+    }
+
     private fun prefetch(from: Int) {
         if (sentences.isEmpty()) return
         if (prefetchHolds > 0) return
@@ -1674,21 +1930,28 @@ class TtsReadAloudEngine(
             prefetchListenFallbacks(from)
             return
         }
-        val end = (from + PREFETCH_AHEAD).coerceAtMost(sentences.size)
+        val end = (from + lookaheadAt(from).size).coerceAtMost(sentences.size)
+        var preceding: Job? = null
         for (index in from until end) {
             if (index < 0) continue
-            if (
-                readyFiles[index]?.existsNonEmpty() == true ||
-                prefetchJobs.containsKey(index)
-            ) {
+            if (readyFiles[index]?.existsNonEmpty() == true) continue
+            val scheduled = prefetchJobs[index]
+            if (scheduled != null) {
+                preceding = scheduled
                 continue
             }
             readyFiles.remove(index)
+            val previousJob = preceding
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val runningJob = currentCoroutineContext()[Job]
                 val prefetchGeneration = generation
                 try {
+                    // Enter synthesis in playback order even when cache lookups switch dispatchers.
+                    previousJob?.join()
+                    // The parts of every earlier sentence come first: a long sentence's speech stops between parts when another is made in between.
+                    madeParts.filterKeys { it < index }.values.forEach { it.job?.join() }
                     synthesizeIfMissing(index)
+                    madeParts[index]?.job?.join()
                     if (prefetchGeneration == generation) {
                         appendReadyFilesToPlaylist()
                     }
@@ -1704,6 +1967,7 @@ class TtsReadAloudEngine(
                 }
             }
             prefetchJobs[index] = job
+            preceding = job
             job.start()
         }
         if (end == sentences.size) readNextChapterAhead()
@@ -1747,44 +2011,76 @@ class TtsReadAloudEngine(
         if (!completeChapterOnEnd || info.isLastChapter || nextChapterAheadFrom == href) return
         // A short chapter reaches its end while its own opening, made ahead, is still being taken.
         // shortcut: waits for the next prefetch to try again, a chapter shorter than that gets none.
-        if (nextChapterAheadFrom == null && (nextChapterAhead?.isActive == true || nextChapterAheadMade.isNotEmpty())) return
+        if (nextChapterAheadFrom == null && (nextChapterAhead?.isActive == true || nextChapterAheadAudio.isNotEmpty())) return
         // A short chapter's own opening may still be on its way: this chapter's end goes first.
         dropNextChapterAhead()
         nextChapterAheadFrom = href
-        val waitFor = prefetchJobs.values.toList()
         val voice = voiceId
         val speechRate = rate
         val speechPitch = pitch
         nextChapterAhead = scope.launch {
-            waitFor.joinAll()
+            awaitSynthesisQuiet()
+            // A start cancels the jobs of the sentences ahead until its own prefetch remakes them: quiet then is not done. Try again at
+            // the next prefetch. shortcut: a sentence that cannot be made keeps the opening for the hand-over.
+            if ((currentIndex until sentences.size).any { readyFiles[it]?.existsNonEmpty() != true }) {
+                TtsTrace.log("pacing.ahead.wait", "playing" to currentIndex)
+                nextChapterAheadFrom = null
+                return@launch
+            }
             val texts = runCatching { opening(info.bookUuid, href) }.getOrNull().orEmpty().take(NEXT_CHAPTER_AHEAD)
+            currentCoroutineContext().ensureActive()
             nextChapterAheadTexts = texts
-            texts.forEach { text ->
-                // Kept for the next chapter's start, which takes it instead of making it again.
-                runCatching {
-                    audioGenerator.synthesizeForPlayback(
-                        text = SpokenTexts.spoken(info.bookUuid, text),
-                        voiceId = voice,
-                        rate = speechRate,
-                        synthesisPitch = if (voice.neuralVoicePackage() != null) DEFAULT_PLAYBACK_PITCH else speechPitch,
-                        preparedPitch = speechPitch,
-                        language = info.bookLanguage,
-                        offlineOnly = info.offlineVoicesOnly,
-                    )
-                }.onFailure { error -> if (error is CancellationException) throw error }
-                    .getOrNull()
-                    ?.takeIf { result -> result.status == TtsSynthesisStatus.SUCCESS && result.file != null }
-                    ?.let { result -> nextChapterAheadMade[text] = result }
+            TtsTrace.log("pacing.ahead", "ch" to href, "texts" to texts.size, "playing" to currentIndex)
+            val pending = texts.associateWith { CompletableDeferred<TtsSynthesisResult?>() }
+            nextChapterAheadAudio.putAll(pending)
+            try {
+                for ((text, ready) in pending) {
+                    val audio = runCatching {
+                        audioGenerator.synthesizeForPlayback(
+                            text = SpokenTexts.spoken(info.bookUuid, text),
+                            voiceId = voice,
+                            rate = speechRate,
+                            synthesisPitch = if (voice.neuralVoicePackage() != null) DEFAULT_PLAYBACK_PITCH else speechPitch,
+                            preparedPitch = speechPitch,
+                            language = info.bookLanguage,
+                            offlineOnly = info.offlineVoicesOnly,
+                        )
+                    }.onFailure { error -> if (error is CancellationException) throw error }
+                        .getOrNull()
+                        ?.takeIf { result -> result.status == TtsSynthesisStatus.SUCCESS && result.file != null }
+                    if (audio == null && nextChapterAheadAudio[text] === ready) nextChapterAheadAudio.remove(text)
+                    ready.complete(audio)
+                }
+            } finally {
+                pending.values.forEach { it.complete(null) }
             }
         }
     }
 
+    /** Lifts [awaitSynthesisQuiet] when the last word hold lifts. */
+    private var holdLifted: CompletableDeferred<Unit>? = null
+
+    /**
+     * Returns when no prefetch and no part job runs and no word hold is on: the next chapter's opening never takes the synthesis
+     * permit from the parts of the sentence being played or the sentences ahead (a snapshot of the jobs is not enough: a start or a
+     * word hold cancels the prefetch jobs it was taken from, and a cancelled job lets a join go at once).
+     */
+    private suspend fun awaitSynthesisQuiet() {
+        while (true) {
+            val busy = prefetchJobs.values.filter { it.isActive } + madeParts.values.mapNotNull { it.job }.filter { it.isActive }
+            if (busy.isNotEmpty()) { busy.joinAll(); continue }
+            if (prefetchHolds == 0) return
+            CompletableDeferred<Unit>().also { holdLifted = it }.await()
+        }
+    }
+
     private fun dropNextChapterAhead() {
-        nextChapterAhead?.cancel()
+        val running = nextChapterAhead
         nextChapterAhead = null
         nextChapterAheadFrom = null
         nextChapterAheadTexts = null
-        nextChapterAheadMade.clear()
+        nextChapterAheadAudio.clear()
+        running?.cancel()
     }
 
     /**
@@ -1799,9 +2095,12 @@ class TtsReadAloudEngine(
 
     /** What the work ahead made, or is making, for [text] in the chapter it is the opening of. */
     private suspend fun madeAhead(text: String): TtsSynthesisResult? {
-        if (nextChapterAheadFrom != null || nextChapterAheadTexts?.contains(text) != true) return null
-        nextChapterAhead?.join()
-        return nextChapterAheadMade.remove(text)?.takeIf { result -> result.file?.let(systemFileSystem::exists) == true }
+        if (nextChapterAheadFrom != null) return null
+        val ready = nextChapterAheadAudio[text] ?: return null
+        val audio = ready.await()
+        if (nextChapterAheadAudio[text] !== ready) return null
+        nextChapterAheadAudio.remove(text)
+        return audio?.takeIf { result -> result.file?.let(systemFileSystem::exists) == true }
     }
 
     private var prefetchHolds = 0
@@ -1813,20 +2112,22 @@ class TtsReadAloudEngine(
      */
     fun holdPrefetchForWord() {
         prefetchHolds++
-        cancelPrefetch(exceptIndex = currentIndex + 1)
+        cancelPrefetch(exceptIndex = currentIndex + 1, keepPartsOf = currentIndex)
     }
 
     /** Lifts one hold and refills the backlog when the last hold lifts. */
     fun resumePrefetchAfterWord() {
         if (prefetchHolds == 0) return
         prefetchHolds--
+        holdLifted?.complete(Unit)
         if (prefetchHolds > 0) return
         if (sentences.isNotEmpty() && currentIndex >= 0) {
             prefetch(currentIndex + 1)
         }
     }
 
-    private fun cancelPrefetch(exceptIndex: Int? = null) {
+    private fun cancelPrefetch(exceptIndex: Int? = null, keepPartsOf: Int? = null) {
+        dropParts(exceptIndex, keep = keepPartsOf)
         // A job that never started finishes inside cancel(), and its completion handler removes itself from the map (a
         // ConcurrentModificationException when this walked the map itself, QA-BUG-0946): walk a copy.
         for ((index, job) in prefetchJobs.toList()) {
@@ -1854,6 +2155,8 @@ class TtsReadAloudEngine(
         // Player callbacks already posted before a stop or pause may still arrive.
         // The session, not just its index, owns permission to advance (TTS-F25).
         if (!isSessionRunning.value) return
+        // The player played its last queued part and the next one is not made yet: that is no end of the sentence, it waits for the part.
+        madeParts[currentIndex]?.takeIf { partsOutstanding(currentIndex) }?.let { waitForPart(currentIndex, it); return }
         // The translation clip ended: the sentence was already reported heard when its own audio ended.
         val translationEnded = inTranslation
         // Listen translated: the clip is the sentence, so its end is the sentence heard.
@@ -1985,6 +2288,8 @@ class TtsReadAloudEngine(
             (bookEndedIn != null && bookEndedIn == playbackInfo?.bookUuid to playbackInfo?.chapterHref)
         // No next chapter is due after the book's last: no gap, with or without a hand-over to close it (round 7, finding 2).
         chapterGapOpen = !bookEnded
+        if (bookEnded) underruns.reset()
+        else underruns.startNextChapter()
         if (!bookEnded) {
             handOverGeneration++
             handOver.value = HandOver.RUNNING
@@ -2009,6 +2314,8 @@ class TtsReadAloudEngine(
         val currentDurationMs = currentPlayer?.durationMs ?: 0L
         if (
             target.sentenceIndex == currentIndex &&
+            // A sentence made in parts starts again from its first part (the player holds one part, not the sentence).
+            !madeParts.containsKey(currentIndex) &&
             currentPlayer != null &&
             currentDurationMs > 0L
         ) {
@@ -2030,10 +2337,16 @@ class TtsReadAloudEngine(
      * keeps both the notification and the foreground service alive; only the chapter
      * handover asks for that, because the next chapter starts within a second.
      */
-    private fun stopInternal(keepSharedPlayer: Boolean = false) {
+    private fun stopInternal(
+        keepSharedPlayer: Boolean = false,
+        keepPreparationOfferAnswer: Boolean = false,
+    ) {
         // The session ended for real: nobody owns what plays next. A stop that keeps the shared player is the locator move of a chapter
         // hand-over, which goes on with the same voice and so with its owner (round 8, item 2).
-        if (!keepSharedPlayer) playbackOwner = null
+        if (!keepSharedPlayer) {
+            playbackOwner = null
+            underruns.reset(keepOfferAnswer = keepPreparationOfferAnswer)
+        }
         generation++
         handOverGeneration++ // a start holding the token of a hand-over this ends is refused (round 11, item 3)
         handOver.value = HandOver.NONE
@@ -2088,6 +2401,7 @@ class TtsReadAloudEngine(
         queuedSentenceIndices.clear()
         cancelPrefetch()
         cancelActiveSynthesis()
+        underruns.reset()
         gonePlayer.removeListener(playerListener)
         player = null
         ownsPlayer = false
@@ -2122,6 +2436,7 @@ class TtsReadAloudEngine(
         cancelPrefetch()
         cancelActiveSynthesis()
         clearSessionState()
+        underruns.reset()
         releaseCurrentPlayer(stopSharedPlayer = false)
     }
 
@@ -2208,7 +2523,7 @@ class TtsReadAloudEngine(
         traceWaitedForSynthesis = false
         if (currentIndex < 0 || currentIndex == tracedAudioIndex) return
         tracedAudioIndex = currentIndex
-        val voice = voiceId.neuralVoicePackage()?.name?.lowercase() ?: "system"
+        val voice = voiceId.traceEngineName().lowercase()
         // Prepared clips are .m4a; live ones .wav (RA-15: an Exact chapter can hold both).
         val prepared = readyFiles[currentIndex]?.name?.endsWith(".wav", ignoreCase = true) == false
         TtsTrace.log(
@@ -2224,9 +2539,16 @@ class TtsReadAloudEngine(
 
     private fun emitFinished(index: Int) {
         val sentence = sentences.getOrNull(index) ?: return
+        val audio = readyLiveAudio.remove(index)
+        val listener = onLiveAudioFinished
+        // Capture the save's write token before notifying observers or recording listening history.
+        if (audio != null) listener?.invoke(audio)
+        if (TtsTrace.enabled) {
+            TtsTrace.log("save.heard", "idx" to index, "wav" to (audio != null),
+                "listeners" to if (listener == null) 0 else 1)
+        }
         _finishedSentences.tryEmit(sentence)
         recordDeviceVoiceSentence(sentence)
-        readyLiveAudio.remove(index)?.let(_finishedLiveAudio::tryEmit)
     }
 
     private fun recordDeviceVoiceSentence(sentence: TtsSentence) {
@@ -2311,9 +2633,17 @@ class TtsReadAloudEngine(
                 ?: break
             // The player has one speed and pitch: a sentence needing others starts its own playlist.
             if (playbackParametersFor(index) != parameters) break
-            playlist += createPlayerItem(file, index)
+            val made = madeParts[index]
+            if (made == null) playlist += createPlayerItem(file, index)
+            else {
+                made.files.forEachIndexed { k, part -> playlist += createPlayerItem(part, index, made.startMs(k)) }
+                queuedParts[index] = made.files.size
+            }
+            queuedSentenceIndices += index
             // Bilingual reading: one sentence at a time, its translation goes in between.
             if (translationAudio != null) break
+            // The parts not made yet follow when they are made.
+            if (made != null && !made.complete) break
             index++
         }
         return playlist
@@ -2321,17 +2651,26 @@ class TtsReadAloudEngine(
 
     private fun appendReadyFilesToPlaylist() {
         val playbackPlayer = player ?: return
-        if (translationAudio != null || currentIndex < 0 || playbackPlayer.itemCount == 0) return
+        if (holdingFirstSound || translationAudio != null || currentIndex < 0 || playbackPlayer.itemCount == 0) return
 
-        var index = (queuedSentenceIndices.maxOrNull() ?: currentIndex) + 1
+        var index = queuedSentenceIndices.maxOrNull() ?: (currentIndex + 1)
         val parameters = playbackParametersFor(queuedSentenceIndices.firstOrNull() ?: currentIndex)
         while (index <= sentences.lastIndex) {
-            val file = readyFiles[index]
-                ?.takeIf { candidate -> candidate.existsNonEmpty() }
-                ?: break
-            if (playbackParametersFor(index) != parameters) break
-            playbackPlayer.addItem(createPlayerItem(file, index))
-            queuedSentenceIndices += index
+            val made = madeParts[index]
+            if (index !in queuedSentenceIndices || made != null) {
+                val file = readyFiles[index]
+                    ?.takeIf { candidate -> candidate.existsNonEmpty() }
+                    ?: break
+                if (playbackParametersFor(index) != parameters) break
+                if (made == null) playbackPlayer.addItem(createPlayerItem(file, index))
+                else {
+                    // The parts made since this sentence was queued (an ended player is handled by [partArrived]).
+                    for (k in (queuedParts[index] ?: 0) until made.files.size) playbackPlayer.addItem(createPlayerItem(made.files[k], index, made.startMs(k)))
+                    queuedParts[index] = made.files.size
+                    if (!made.complete) { queuedSentenceIndices += index; break }
+                }
+                queuedSentenceIndices += index
+            }
             index++
         }
     }
@@ -2343,10 +2682,13 @@ class TtsReadAloudEngine(
 
     private companion object {
         const val TAG = "TtsReadAloudEngine"
+        const val PART_HEAD_SKIP_US = 55_000L
         const val DEFAULT_BOOK_TITLE = "Reading Aloud"
         const val DEFAULT_APP_NAME = "Parrot"
         const val TTS_MEDIA_ID_PREFIX = "tts:"
         const val PREFETCH_AHEAD = 4
+        const val PREFETCH_AHEAD_AFTER_STALLS = 6
+        const val HOLD_SLICE_MS = 50L
 
         /** Listen translated: how long a sentence waits for its translation clip before it is read as it is. */
         const val LISTEN_CLIP_WAIT_MS = 10_000L

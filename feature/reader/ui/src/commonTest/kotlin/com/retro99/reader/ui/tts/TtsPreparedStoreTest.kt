@@ -220,6 +220,37 @@ class TtsPreparedStoreTest {
         assertEquals(PreparedChapterState.Partial(0, 1), store.state(id, settings))
     }
 
+    @Test fun `cold lookup rejects a linked clip and keeps the valid copy of its key`() {
+        val otherChapter = id.copy(chapterHref = "other.xhtml")
+        for (chapter in listOf(id, otherChapter)) {
+            store.begin(chapter, settings, listOf(key))
+            val encoded = PreparedAudioEncoding.Success(source, 500, "encoder", 25_000L)
+            assertTrue(store.addLiveEncoded(chapter, key, encoded, null, chapter.chapterHref))
+        }
+        val linked = store.chapterDirectory(id) / "$key.m4a"
+        systemFileSystem.delete(linked)
+        systemFileSystem.createSymlink(linked, source)
+
+        val reopened = testPreparedStore(root)
+        val audio = assertNotNull(reopened.lookup(key, markUsed = false))
+
+        assertEquals(store.chapterDirectory(otherChapter) / "$key.m4a", audio.file)
+        assertEquals(500L, audio.durationMs)
+        assertEquals("encoder", audio.encoder)
+        assertEquals(25_000L, audio.primingUs)
+        assertFalse(linked.exists())
+        assertTrue(source.isFile())
+        assertEquals(2_000L, source.length())
+    }
+
+    @Test fun `prepared keys use exactly 64 lowercase ASCII hex digits`() {
+        val valid = "0123456789abcdef".repeat(4)
+        assertTrue(isPreparedSentenceKey(valid))
+        for (invalid in listOf(valid.drop(1), "$valid\n", valid.uppercase(), "é${valid.drop(1)}", "/${valid.drop(1)}")) {
+            assertFalse(isPreparedSentenceKey(invalid))
+        }
+    }
+
     @Test fun `hostile identifiers and sentence keys never escape root`() {
         val hostile = PreparedChapterId("../../outside", "../server", "/absolute/../../outside")
         store.begin(hostile, settings, listOf(key))

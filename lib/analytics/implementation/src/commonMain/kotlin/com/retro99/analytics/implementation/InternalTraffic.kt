@@ -20,6 +20,12 @@ internal fun looksLikeEmulator(
             .any { it in text }
 }
 
+/**
+ * Firebase Test Lab and Play pre-launch robots run on real devices: they set the setting `firebase.test.lab` to "true".
+ * Google documents the System table; the Secure and Global tables are read too, so a robot that sets it there is caught (QA-BUG-3342).
+ */
+internal fun isTestLabRun(vararg testLabSettings: String?): Boolean = testLabSettings.any { it == "true" }
+
 /** The web app served from this machine (a developer's run), not from parrotapp.dev. */
 internal fun isLocalWebHost(hostname: String): Boolean =
     hostname == "localhost" || hostname == "127.0.0.1" || hostname == "[::1]" || hostname.endsWith(".localhost")

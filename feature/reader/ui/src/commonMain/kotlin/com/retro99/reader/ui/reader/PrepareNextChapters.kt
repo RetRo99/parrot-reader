@@ -108,3 +108,14 @@ internal fun ReaderViewState.prepareAheadQueuedHrefs(): Set<String> =
     preparedChapterStatuses.filterValues { status ->
         status is PreparedChapterStatus.Queued || status is PreparedChapterStatus.Preparing
     }.keys + chapterAudioQueue.filter { entry -> entry.bookId == bookUuid }.map { entry -> entry.chapterHref }
+
+
+/** The live offer applies to the immediate next resource, even when it is already prepared. */
+internal fun chapterAfter(readingOrder: List<String>, currentHref: String): String? {
+    val current = normaliseTocHref(currentHref)
+    val index = readingOrder.indexOfFirst { normaliseTocHref(it) == current }
+    return if (index >= 0) readingOrder.getOrNull(index + 1) else null
+}
+
+internal fun PreparedChapterStatus?.canOfferPreparation(): Boolean =
+    this == null || this is PreparedChapterStatus.PartlyReady

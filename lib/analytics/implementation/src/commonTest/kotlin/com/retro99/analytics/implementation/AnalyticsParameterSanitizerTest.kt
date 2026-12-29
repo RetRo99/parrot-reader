@@ -1,5 +1,6 @@
 package com.retro99.analytics.implementation
 
+import com.retro99.analytics.api.BillingAnalyticsEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1602,11 +1603,22 @@ class DiagnosticPayloadSanitizerTest {
     }
 
     @Test
-    fun aSyncRunKeepsItsResultTriggerUrgencyAndCounts() {
-        val event = com.retro99.analytics.api.SyncAnalyticsEvent.RunCompleted(
-            trigger = "APP_START", urgency = "ROUTINE", result = "failed", durationMs = 1200L,
-            pushedMutationCount = 3, pulledChangeCount = 4, pendingMutationCount = 5, destinationCount = 2,
-            routineDirtyWaitMs = 1000L, routineIntervalMs = 60_000L, routineForcedByMaximumWait = true,
+    fun everyBillingEventKeepsItsParameters() {
+        val events = listOf(
+            BillingAnalyticsEvent.PaywallViewed("onboarding"),
+            BillingAnalyticsEvent.PurchaseStarted("plus"),
+            BillingAnalyticsEvent.PurchaseCompleted("free"),
+            BillingAnalyticsEvent.PurchaseFailed("other"),
+            BillingAnalyticsEvent.PurchaseCancelled("plus"),
+        ) + listOf("cloud_storage", "cloud_sync_daily", "recap_daily", "saved_items").map(BillingAnalyticsEvent::LimitReached)
+        events.forEach { assertEquals(it.parameters, sanitizeAnalyticsParameters(it.parameters), it.name) }
+    }
+
+    @Test
+    fun aDailySyncSummaryKeepsItsBucketsAndCounts() {
+        val event = com.retro99.analytics.api.SyncAnalyticsEvent.DailySummary(
+            runCountBucket = "six_to_twenty", failedRunCountBucket = "one", pushedChangeCountBucket = "zero",
+            pulledChangeCountBucket = "over_twenty", destinationCount = 2, maxDurationMs = 1200L,
         )
         assertEquals(event.parameters, sanitizeAnalyticsParameters(event.parameters))
     }

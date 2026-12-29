@@ -216,8 +216,10 @@ internal actual fun EpubReaderViewInternal(
             // Watches, consumes nothing: the navigator turns pages and follows links on its own.
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val startPage = navigatorController?.touchStartPage()
                 var end = down.position
                 var multiplePointers = false
+                var moved = false
                 var recordedOrigin = down.position
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -225,6 +227,8 @@ internal actual fun EpubReaderViewInternal(
                         multiplePointers = true
                     }
                     event.changes.firstOrNull { it.id == down.id }?.let { end = it.position }
+                    val sinceDown = end - down.position
+                    if (abs(sinceDown.x) >= viewConfiguration.touchSlop || abs(sinceDown.y) >= viewConfiguration.touchSlop) moved = true
                     if (!multiplePointers) {
                         val motion = end - recordedOrigin
                         if (navigatorController?.observeRecordedPageMotion(motion.x, motion.y, viewConfiguration.touchSlop) == true) {
@@ -235,7 +239,7 @@ internal actual fun EpubReaderViewInternal(
                 val delta = end - down.position
                 val horizontalSwipe = !multiplePointers &&
                     abs(delta.x) >= viewConfiguration.touchSlop && abs(delta.x) > abs(delta.y)
-                navigatorController?.pageTouched(horizontalSwipe)
+                navigatorController?.pageTouched(horizontalSwipe, moved || multiplePointers, startPage)
             }
         },
         factory = { ctx ->
@@ -283,6 +287,7 @@ internal actual fun EpubReaderViewInternal(
                 val initialLocator = position
                     ?.takeIf { _ -> openTarget == ReaderOpenTarget.Locator }
                     ?.let { place -> navigatorController?.run { lastShownAt(place) ?: openingLocator(place) } ?: place.toAndroidLocator() }
+                android.util.Log.d("ParrotReaderPosition", "open target=$openTarget place=${position?.href} order=${readiumPublication.readingOrderHrefs().size} first=${readiumPublication.readingOrderHrefs().firstOrNull()} ")
                 android.util.Log.d("ParrotReaderPosition", "open href=${initialLocator?.href} fragments=${initialLocator?.locations?.fragments}")
                 openAtProgression = (openTarget as? ReaderOpenTarget.TotalProgression)?.progression
                 // Set at creation only: a window that changes later keeps these until the reader is rebuilt.

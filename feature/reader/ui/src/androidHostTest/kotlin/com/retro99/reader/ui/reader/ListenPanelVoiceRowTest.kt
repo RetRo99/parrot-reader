@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -33,7 +37,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** QA-BUG-2472: with the prepare card and the charging notice both showing, the voice row is not left half under the panel's top edge. */
+/** QA-BUG-2472: starting at the top of Listening keeps the voice row accessible. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h852dp")
@@ -61,18 +65,19 @@ class ListenPanelVoiceRowTest {
         voice = TtsVoice(id = "supertonic:4", name = "M5", locale = "en", isNeural = true),
         isVoicePreparing = false, preparationProgress = null, voiceDownloadFailed = false,
         sleepRemainingMs = null, isAudioOnly = false, isEink = false,
-        preparedChapter = prepared, showPrepareAutoOnNotice = true, hasStarted = true,
+        preparedChapter = prepared, hasStarted = true,
     )
 
     private val fromHere = PreparedChapterRowState.PreparingFromHere(
         startSentenceIndex = 57, readyToIndex = 63, done = 6, total = 198, remainingMs = 20 * 60_000L,
     )
 
-    // Both cards can be present when the panel opens, with the whole voice row still in view.
-    @Test fun withBothCardsThePanelOpensAtTheTopAndTheVoiceRowIsInsideIt() {
+    @Test fun withThePreparationOfferThePanelOpensAtTheTopAndTheVoiceRowIsInsideIt() {
         rule.setContent {
             ParrotTheme(EmberMode.Night) {
-                ListenPanel(ListenPanelState.Listen, isEink = false, onBack = {}) { ReaderAudioSheet(ui(fromHere), false, false, actions) }
+                ListenPanel(ListenPanelState.Listen, isEink = false, onBack = {}, journey = true) {
+                    ReaderAudioSheet(ui(fromHere).copy(showChapterPreparationOffer = true, isPlaying = true), false, false, actions)
+                }
             }
         }
         rule.waitForIdle()
@@ -83,6 +88,52 @@ class ListenPanelVoiceRowTest {
         assertTrue("title $title not inside the panel $panel", title.top >= panel.top)
         assertTrue("voice row $voice not inside the panel $panel", voice.top >= panel.top && voice.bottom <= panel.bottom)
         assertTrue("change $change not inside the panel $panel", change.top >= panel.top && change.bottom <= panel.bottom)
+    }
+
+    @Test fun preparationRefusalKeepsPlaybackAndRetriesOnlyPreparation() {
+        var queueHasRoom by mutableStateOf(false)
+        var reason by mutableStateOf(ChapterPreparationFeedback.Reason.QUEUE_FULL)
+        var queueOpens = 0
+        var preparationRetries = 0
+        var playbackChanges = 0
+        rule.setContent {
+            ParrotTheme(EmberMode.Day) {
+                ListenPanel(ListenPanelState.Listen, isEink = false, onBack = {}, journey = true) {
+                    ReaderAudioSheet(
+                        ui(fromHere).copy(
+                            chapterPreparationFeedback = reason,
+                            canRetryChapterPreparation = queueHasRoom,
+                            isPlaying = true,
+                        ),
+                        false, false,
+                        actions.copy(
+                            onSeeChapterAudioQueue = { queueOpens++ },
+                            onRetryChapterPreparation = { preparationRetries++ },
+                            onPlayPause = { playbackChanges++ },
+                            onRetryPlayback = { playbackChanges++ },
+                        ),
+                    )
+                }
+            }
+        }
+        rule.onNode(hasText("The queue is full. Remove one chapter to add this one.")).assertIsDisplayed()
+        rule.onNode(hasText("See queue")).performClick()
+        rule.runOnIdle {
+            assertTrue(queueOpens == 1)
+            assertTrue(preparationRetries == 0)
+            queueHasRoom = true
+        }
+        rule.onNode(hasText("Try again")).performClick()
+        rule.runOnIdle {
+            assertTrue(preparationRetries == 1)
+            reason = ChapterPreparationFeedback.Reason.LOW_STORAGE
+        }
+        rule.onNode(hasText("Not enough space to prepare the next chapter. Free up space and try again.")).assertIsDisplayed()
+        rule.onNode(hasText("Try again")).performClick()
+        rule.runOnIdle {
+            assertTrue(preparationRetries == 2)
+            assertTrue(playbackChanges == 0)
+        }
     }
 
     @Test fun listeningNamesTheSameRegionalPhoneVoiceAsTheChooser() {

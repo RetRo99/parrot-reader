@@ -18,13 +18,13 @@ internal val OWN_VOICE_MODEL_FILES = listOf(
 )
 
 /**
- * Where the model comes from: the sherpa-onnx release the spike measured (CC-BY-4.0 weights, a third-party ONNX export of
- * Kyutai's Pocket TTS). Moving it to the owner's `RetRo99/tts-models` release means changing this constant and the two below.
+ * Where the model comes from: the owner's RetRo99/tts-models release, an unmodified copy of the sherpa-onnx bundle the spike measured (CC-BY-4.0 weights, a third-party ONNX export of
+ * Kyutai's Pocket TTS).
  */
 internal const val OWN_VOICE_MODEL_URL =
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2"
-internal const val OWN_VOICE_MODEL_SHA256 = "f4da7c7bd465f7b91e89191487fe90504396a51d6f0bcf94d0787633e2657293"
-internal const val OWN_VOICE_MODEL_ARCHIVE_BYTES = 98_337_865L
+    "https://github.com/RetRo99/tts-models/releases/download/models-ownvoice-pocket-tts-20261115/sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2"
+internal const val OWN_VOICE_MODEL_SHA256 = "2f3b88823cbbb9bf0b2477ec8ae7b3fec417b3a87b6bb5f256dba66f2ad967cb"
+internal const val OWN_VOICE_MODEL_ARCHIVE_BYTES = 98_336_520L
 
 /** Unpacked size, for the free-space check (about 198 MB). */
 internal const val OWN_VOICE_MODEL_UNPACKED_BYTES = 198_000_000L

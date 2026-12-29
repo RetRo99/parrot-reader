@@ -1,7 +1,11 @@
 package com.retro99.reader.ui.reader
 
+import com.retro99.books.domain.model.BookType
+import com.retro99.reader.ui.tts.TtsVoice
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** QA-BUG-2671: what the guide hears when the reader's controls show. */
 class GuideControlsEventsTest {
@@ -24,5 +28,19 @@ class GuideControlsEventsTest {
     @Test
     fun `controls staying up say nothing again`() {
         assertEquals(emptyList(), guideControlsEvents(previous = true, now = true))
+    }
+    @Test
+    fun `reader playback readiness requires a playable voice for readable text`() {
+        val system = TtsVoice(id = "system", name = "System voice", locale = "en")
+        val neural = TtsVoice(id = "neural", name = "Neural voice", locale = "en", isNeural = true, isDownloaded = false)
+        val state = ReaderViewState(bookType = BookType.EBOOK, bookUuid = "book", ttsVoices = listOf(system, neural))
+        assertFalse(state.playbackReadyForGuide)
+        val readable = state.copy(isTtsReadAloud = true)
+        assertTrue(readable.playbackReadyForGuide)
+        val neuralOnly = readable.copy(ttsVoices = listOf(neural))
+        assertFalse(neuralOnly.playbackReadyForGuide)
+        assertTrue(neuralOnly.copy(defaultVoiceReadyForGuide = true).playbackReadyForGuide)
+        assertFalse(readable.copy(selectedTtsVoiceId = neural.id).playbackReadyForGuide)
+        assertTrue(readable.copy(selectedTtsVoiceId = neural.id, ttsVoices = listOf(neural.copy(isDownloaded = true))).playbackReadyForGuide)
     }
 }

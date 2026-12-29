@@ -435,8 +435,81 @@ class GuideEngineTest {
         assertNull(e.id())
     }
 
+    @Test
+    fun `a ready Home card does not qualify the reader Listen tip`() = runTest {
+        val e = engine().also { it.setAnchors(reader); it.setVoiceReady(true) }
+        e.event("toc")
+        e.event("look")
+        repeat(3) {
+            e.event("controls:toggled")
+            e.event("controls")
+            settle()
+        }
+        assertNull(e.id())
+    }
+
+    @Test
+    fun `the open reader can become ready after three reveals without another tap`() = runTest {
+        val e = engine().also { it.setAnchors(reader); it.setVoiceReady(false) }
+        e.event("toc")
+        e.event("look")
+        repeat(3) {
+            e.event("controls:toggled")
+            e.event("controls")
+            settle()
+        }
+        assertNull(e.id())
+        e.setReaderPlaybackReady(true)
+        settle()
+        assertEquals("rd-listen", e.id())
+        e.event("listen")
+        e.setReaderPlaybackReady(false)
+        e.setReaderPlaybackReady(true)
+        settle()
+        assertNull(e.id())
+    }
+
+    @Test
+    fun `compact settings tips wait for the inline note and both controls`() = runTest {
+        val e = engine().also { it.setAnchors(setOf("speed")) }
+        repeat(2) { e.event("play"); settle() }
+        assertNull(e.id())
+        e.setAnchors(setOf("speed", "player-inline"))
+        settle()
+        assertNull(e.id())
+        e.setAnchors(setOf("speed", "player-inline", "play"))
+        settle()
+        assertEquals("pl-speed", e.id())
+    }
+
     // Player tips.
-    private val player = setOf("play", "back", "speed", "voice", "sleep", "pl-follow")
+    @Test
+    fun `persistent controls earn Listen after the earlier tip clears`() = runTest {
+        val e = engine().also { it.setAnchors(reader) }
+        e.event("enter:reader"); settle()
+        assertEquals("rd-zones", e.id())
+        e.setReaderPlaybackReady(true, controlsPersistent = true); settle()
+        assertEquals("rd-zones", e.id())
+        e.dismiss(DismissHow.GotIt); settle()
+        assertEquals("rd-listen", e.id())
+        e.event("listen")
+        e.setReaderPlaybackReady(false)
+        e.setReaderPlaybackReady(true, controlsPersistent = true); settle()
+        assertNull(e.id())
+    }
+
+    @Test
+    fun `scrolling a compact settings control out of view leaves its note open`() = runTest {
+        val e = engine().also { it.setAnchors(player); it.setPlaying(true) }
+        e.event("play"); e.event("play"); settle()
+        assertEquals("pl-speed", e.id())
+        e.setAnchors(setOf("play", "player-inline"))
+        assertEquals("pl-speed", e.id())
+        e.setAnchors(emptySet())
+        assertNull(e.id())
+    }
+
+    private val player = setOf("play", "back", "speed", "voice", "sleep", "pl-follow", "player-inline")
 
     @Test
     fun `opening the player while paused points at play and pause`() = runTest {
@@ -520,7 +593,7 @@ class GuideEngineTest {
 
     @Test
     fun `the sleep timer tip shows after eight sentences in a session`() = runTest {
-        val e = engine().also { it.setAnchors(setOf("sleep")) }
+        val e = engine().also { it.setAnchors(setOf("sleep", "play", "player-inline")) }
         repeat(7) { e.event("sentence") }; advanceTimeBy(1500); runCurrent()
         assertNull(e.id())
         e.event("sentence"); settle()

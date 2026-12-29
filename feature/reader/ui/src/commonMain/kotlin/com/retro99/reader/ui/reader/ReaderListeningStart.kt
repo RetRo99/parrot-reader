@@ -7,6 +7,7 @@ internal class ReaderListeningStart(
     private val requestPlayback: () -> Unit,
     private val nowMs: () -> Long = monotonicNowMs,
     private val earlyPlayWaitChanged: (remainingMs: Long?) -> Unit = {},
+    private val openVoiceSettings: () -> Unit = {},
     // The setup starts when the reader does: this object is made with it.
     private val early: EarlyPlayPress = EarlyPlayPress(setupStartedAtMs = nowMs()),
 ) {
@@ -26,12 +27,13 @@ internal class ReaderListeningStart(
         voicesLoaded: Boolean,
         readAloudEnabled: Boolean,
         isPlaying: Boolean,
+        voiceNeedsSetup: Boolean = false,
     ) {
         val now = nowMs()
         val waited = early.waitedMs(now) ?: return
         val fires = early.setUp(source, now)
         com.retro99.reader.ui.tts.TtsTrace.log("ui.earlyPlay", "waitedMs" to waited, "starts" to fires)
-        if (fires) start(source, hasNarration, readAloudAvailable, voicesLoaded, readAloudEnabled, isPlaying, autoPlay = true)
+        if (fires) start(source, hasNarration, readAloudAvailable, voicesLoaded, readAloudEnabled, isPlaying, autoPlay = true, voiceNeedsSetup = voiceNeedsSetup)
         earlyPlayWaitChanged(null)
     }
 
@@ -43,6 +45,7 @@ internal class ReaderListeningStart(
         readAloudEnabled: Boolean,
         isPlaying: Boolean,
         autoPlay: Boolean,
+        voiceNeedsSetup: Boolean = false,
     ) {
         val now = nowMs()
         if (autoPlay && early.waitedMs(now) != null) return
@@ -56,6 +59,11 @@ internal class ReaderListeningStart(
                         early.pressed(source, now)
                         earlyPlayWaitChanged(remaining)
                     }
+                    return
+                }
+                if (voiceNeedsSetup) {
+                    if (!hasNarration && !readAloudEnabled) enableReadAloud()
+                    openVoiceSettings()
                     return
                 }
                 if (!hasNarration && !readAloudEnabled) enableReadAloud()

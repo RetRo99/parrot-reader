@@ -7,6 +7,7 @@ import com.retro99.catalogue.data.DatabaseCatalogueLibraryLookup
 import com.retro99.catalogue.data.LibraryCatalogueBookAdder
 import com.retro99.catalogue.data.RegistryAcquisitionFileSource
 import com.retro99.books.domain.StagedAudiobookImportManager
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.StagedBookImportManager
 import com.retro99.catalogue.domain.CatalogueAcquisitionManager
 import com.retro99.catalogue.domain.CatalogueLibraryLookup
@@ -53,6 +54,7 @@ class CatalogueDataModule {
         @Provided repositories: Lazy<CatalogueRepositoryProvider>,
         // Lazy for the same reason: the library import reaches the registry too.
         @Provided importer: Lazy<StagedBookImportManager>,
+        @Provided preparer: Lazy<DownloadedBookPreparer>,
         @Provided audiobooks: Lazy<StagedAudiobookImportManager>,
         @Provided checker: EpubFileChecker,
         @Provided preferences: Preferences,
@@ -65,7 +67,9 @@ class CatalogueDataModule {
             sources = sources,
             activeProfileId = activeProfileId,
             profileWork = profileWork,
-            worker = AcquisitionWorker(RegistryAcquisitionFileSource(repositories, activeProfileId), files, checker),
+            worker = AcquisitionWorker(
+                RegistryAcquisitionFileSource(repositories, activeProfileId), files, checker, bookPreparer = preparer,
+            ),
             files = files,
             adder = LibraryCatalogueBookAdder(importer, audiobooks, activeProfileId),
             // Read where the registry stores it, without the registry: the registry calls

@@ -78,14 +78,26 @@ class NetworkFailureThrottleTest {
     }
 
     @Test
-    fun serverAnswersAreNotHeldBack() = runTest {
+    fun serverErrorAnswersAreThrottledLikeConnectionFailures() = runTest {
         val analytics = RecordingAnalytics()
-        val online = HttpClient(MockEngine { respond("nope", HttpStatusCode.NotFound) })
+        val online = HttpClient(MockEngine { respond("boom", HttpStatusCode.InternalServerError) })
         val client = KtorNetworkClient(online, { "https://books.example" }, analytics, NetworkFailureThrottle { now })
+        fun sent() = analytics.events.filterIsInstance<NetworkAnalyticsEvent.NetworkRequestFailed>()
 
-        repeat(3) { client.getWithTypeInfo<String>("/api/v2/missing", typeInfo<String>()) }
+        repeat(30) { client.getWithTypeInfo<String>("/api/me/progress/li_$it", typeInfo<String>()) }
+        assertEquals(1, sent().size)
+        assertEquals(500, sent().single().parameters["status_code"])
 
-        assertEquals(3, analytics.events.filterIsInstance<NetworkAnalyticsEvent.NetworkRequestFailed>().size)
+        // Another status is another kind: it has its own minute.
+        val notFound = KtorNetworkClient(
+            HttpClient(MockEngine { respond("nope", HttpStatusCode.NotFound) }), { "https://books.example" }, analytics, NetworkFailureThrottle { now },
+        )
+        notFound.getWithTypeInfo<String>("/api/v2/missing", typeInfo<String>())
+        assertEquals(2, sent().size)
+
+        now = 61.seconds.inWholeMilliseconds
+        client.getWithTypeInfo<String>("/api/me/progress/li_x", typeInfo<String>())
+        assertEquals(29L, sent().last().parameters["suppressed_count"])
     }
 
     private suspend fun failedEvents(path: String, status: HttpStatusCode, post: Boolean = false): Int {

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import com.retro99.base.ui.BaseScreen
 import com.retro99.base.ui.IntentDispatcher
 import com.retro99.base.ui.compose.Ember
-import com.retro99.reader.domain.model.ReadAloudSettingsRequest
 import com.retro99.base.ui.compose.EmberGroupCard
 import com.retro99.base.ui.compose.EmberScrollbar
 import com.retro99.base.ui.compose.EmberTooltip
@@ -155,12 +154,7 @@ internal fun SettingsScreenContent(
     val undoLabel = stringResource(StringRes.settings_undo)
     val saveFailureMessage = stringResource(StringRes.settings_save_failed)
     val retryLabel = stringResource(StringRes.settings_retry)
-    var selectedTab by remember {
-        // The Listening sheet's one-time line asks for Read aloud once.
-        val tab = if (ReadAloudSettingsRequest.pending) ReaderSettingsTab.READ_ALOUD else ReaderSettingsTabMemory.lastTab
-        ReadAloudSettingsRequest.pending = false
-        mutableStateOf(tab)
-    }
+    var selectedTab by remember { mutableStateOf(ReaderSettingsTabMemory.lastTab) }
     LaunchedEffect(viewState.undoRequestId) {
         if (viewState.undoReaderSettings != null) {
             val result = snackbarHostState.showSnackbar(

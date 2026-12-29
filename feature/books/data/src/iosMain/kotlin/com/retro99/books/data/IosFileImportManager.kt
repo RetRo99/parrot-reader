@@ -9,6 +9,7 @@ import com.retro99.base.result.AppError
 import com.retro99.base.result.AppResult
 import com.retro99.books.data.source.LibraryLocalSource
 import com.retro99.books.domain.BookFileOrigin
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.FileImportManager
 import com.retro99.books.domain.ImportedBookFile
 import com.retro99.books.domain.StagedBookFile
@@ -47,18 +48,33 @@ import kotlin.coroutines.cancellation.CancellationException
  * iOS implementation of [FileImportManager]. Copies the picked file into the temporary
  * directory and hands the copy to [StagedBookImporter].
  */
-@Single(binds = [FileImportManager::class])
+@Single(binds = [FileImportManager::class, DownloadedBookPreparer::class])
 class IosFileImportManager(
     @Provided private val metadataExtractor: EpubMetadataExtractor,
     @Provided private val libraryLocalSource: LibraryLocalSource,
     @Provided private val epubFileChecker: EpubFileChecker,
-) : FileImportManager {
+) : FileImportManager, DownloadedBookPreparer {
 
     private val stagedBookImporter = StagedBookImporter(metadataExtractor, libraryLocalSource, epubFileChecker)
     internal var mobiConverter: MobiConverter = MobiConverterImpl()
 
     // The memory this app may still use before iOS ends it; Kotlin/Native cannot catch running out.
     internal var availableMemory: () -> Long = ::availableMemoryBytes
+
+    override suspend fun prepareDownloadedBook(path: String, epubPath: String, fileName: String): AppResult<String> =
+        withContext(Dispatchers.IO) { prepareBook(path, fileName, epubPath) }
+
+    private suspend fun prepareBook(path: String, fileName: String?, epubPath: String = convertedEpubPath(path)) =
+        stageMobiAsEpub(
+            stagedPath = path,
+            epubFileChecker = epubFileChecker,
+            converter = mobiConverter,
+            fits = { size -> mobiHasRoom(freeBytes = availableMemory(), inputBytes = size) },
+            read = ::readFileBytes,
+            write = { path, bytes -> check(writeFileBytes(path, bytes)) { "Failed to write the EPUB" } },
+            fileName = fileName,
+            epubPath = epubPath,
+        )
 
     override suspend fun importEpubFile(
         platformFile: PlatformFile,
@@ -91,15 +107,7 @@ class IosFileImportManager(
                 cleanUp()
                 return@withContext Err(AppError.UnknownError(Throwable("Failed to copy file")))
             }
-            val toImport = stageMobiAsEpub(
-                stagedPath = stagedPath,
-                epubFileChecker = epubFileChecker,
-                converter = mobiConverter,
-                fits = { size -> mobiHasRoom(freeBytes = availableMemory(), inputBytes = size) },
-                read = ::readFileBytes,
-                write = { path, bytes -> check(writeFileBytes(path, bytes)) { "Failed to write the EPUB" } },
-                fileName = fileName,
-            ).getOrElse { refusal ->
+            val toImport = prepareBook(stagedPath, fileName).getOrElse { refusal ->
                 cleanUp()
                 return@withContext Err(refusal)
             }

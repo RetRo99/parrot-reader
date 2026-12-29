@@ -19,7 +19,7 @@ class OnboardingEventMapperTest {
         OnboardingEvent.Skip(StepId.Look),
         OnboardingEvent.PlanChosen("free"),
         OnboardingEvent.ModeChanged(OnboardingTheme.Eink, ModeReason.User),
-        OnboardingEvent.Finish,
+        OnboardingEvent.Finish(),
     )
 
     @Test
@@ -39,7 +39,8 @@ class OnboardingEventMapperTest {
         assertEquals("onboarding_mode", map(all[9]).name)
         assertEquals(mapOf("theme" to "eink", "reason" to "user"), map(all[9]).parameters)
         assertEquals("onboarding_finish", map(all[10]).name)
-        assertEquals(emptyMap(), map(all[10]).parameters)
+        assertEquals(mapOf("exit" to "completed"), map(all[10]).parameters)
+        assertEquals(mapOf("exit" to "skipped"), map(OnboardingEvent.Finish(OnboardingEvent.Finish.EXIT_SKIPPED)).parameters)
     }
 
     @Test
@@ -53,7 +54,7 @@ class OnboardingEventMapperTest {
             add("onboarding-first-book"); add("none"); add("free"); add("network")
             addAll(StepId.entries.map { it.id }); addAll(Variant.entries.map { it.id })
             addAll(VoiceId.entries.map { it.id }); addAll(OnboardingTheme.entries.map { it.id })
-            addAll(ModeReason.entries.map { it.id }); addAll(DownloadFailure.entries.map { it.id })
+            addAll(ModeReason.entries.map { it.id }); addAll(DownloadFailure.entries.map { it.id }); addAll(listOf("completed", "skipped", "signed_in"))
         }
         all.forEach { e ->
             map(e).parameters.forEach { (k, v) ->

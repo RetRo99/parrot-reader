@@ -3,6 +3,9 @@ package com.retro99.reader.ui.reader
 import com.retro99.books.domain.model.BookType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Turning what the reader screen knows into what the chooser needs.
@@ -14,6 +17,22 @@ import kotlin.test.assertEquals
  * this.
  */
 class PrepareAheadCandidatesTest {
+
+    @Test fun `the live offer needs the immediate next resource in reading order`() {
+        val order = listOf("first.xhtml", "second.xhtml", "third.xhtml")
+        assertEquals("second.xhtml", chapterAfter(order, "first.xhtml#heading"))
+        assertNull(chapterAfter(order, "third.xhtml"))
+        assertNull(chapterAfter(order, "unknown.xhtml"))
+    }
+
+    @Test fun `the live offer is for an unprepared or partially prepared chapter`() {
+        assertTrue(null.canOfferPreparation())
+        assertTrue(PreparedChapterStatus.PartlyReady(40).canOfferPreparation())
+        assertFalse(PreparedChapterStatus.Ready().canOfferPreparation())
+        assertFalse(PreparedChapterStatus.Ready(anotherVoice = true).canOfferPreparation())
+        assertFalse(PreparedChapterStatus.Queued(1).canOfferPreparation())
+        assertFalse(PreparedChapterStatus.Preparing(40).canOfferPreparation())
+    }
 
     @Test fun `a chapter in none of the sets is a plain candidate`() {
         assertEquals(

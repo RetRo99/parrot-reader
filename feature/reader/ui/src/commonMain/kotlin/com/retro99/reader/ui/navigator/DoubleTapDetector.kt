@@ -91,13 +91,22 @@ object DoubleTapDetector {
                     var block = target && target.closest ? target.closest(TEXT_BLOCKS) : null;
                     if (!block || !(block.textContent || '').trim()) return null;
                     var candidates = [];
+                    function addCandidates(elements) {
+                        Array.prototype.forEach.call(elements, function(el) {
+                            if (!el.id) return;
+                            var rects = [];
+                            for (var i = 0; i < el.getClientRects().length; i++) rects.push(el.getClientRects()[i]);
+                            if (rects.length) candidates.push({ id: el.id, rects: rects });
+                        });
+                    }
                     // Parrot's spans, or a media overlay book's own sentence elements (SentenceMarkProbe's selector).
-                    block.querySelectorAll('.parrot-sentence, [id*=".xhtml-sentence"]').forEach(function(el) {
-                        if (!el.id) return;
-                        var rects = [];
-                        for (var i = 0; i < el.getClientRects().length; i++) rects.push(el.getClientRects()[i]);
-                        if (rects.length) candidates.push({ id: el.id, rects: rects });
-                    });
+                    addCandidates(block.querySelectorAll('.parrot-sentence, [id*=".xhtml-sentence"]'));
+                    // A media overlay book can name its sentences anything (mo-6-216-3): its id'd leaves are the sentences.
+                    if (!candidates.length) {
+                        addCandidates(Array.prototype.filter.call(block.querySelectorAll('[id]'), function(el) {
+                            return !(el.querySelector && el.querySelector('[id]'));
+                        }));
+                    }
                     if (!candidates.length) return null;
                     var box = block.getBoundingClientRect();
                     var lineHeight = parseFloat(getComputedStyle(block).lineHeight) || (candidates[0].rects[0].height || 20);
@@ -128,6 +137,9 @@ object DoubleTapDetector {
                     if (document.querySelector('.parrot-sentence')) return '';
 
                     while (element && element !== document.body) {
+                        // A box that holds paragraphs (a chapter's <section>) is no sentence: a tap on its blank space names
+                        // nothing; naming it started narration at the chapter's first sentence (2026-12-10 user report).
+                        if (element.querySelector && element.querySelector(BLOCKS_INSIDE)) return '';
                         if (element.id) return element.id;
                         element = element.parentElement;
                     }

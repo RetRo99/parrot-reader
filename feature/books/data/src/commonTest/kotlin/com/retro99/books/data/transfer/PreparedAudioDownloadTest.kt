@@ -11,8 +11,10 @@ import com.retro99.books.data.testLibraryBook
 import com.retro99.books.data.toHexString
 import com.retro99.books.domain.BookFileDownloadRequest
 import com.retro99.books.domain.BookFileDownloadTransport
+import com.retro99.books.domain.BookFileTransferRejectedException
 import com.retro99.books.domain.PREPARED_AUDIO_MEDIA_TYPE
 import com.retro99.database.api.cloudfiles.CloudBookFileEntity
+import com.retro99.database.api.cloudfiles.CloudFileTransferEntity
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestDispatcher
@@ -118,6 +120,36 @@ class PreparedAudioDownloadTest {
     }
 
     @Test
+    fun aDownloadOfAFileTheAccountDoesNotOwnLeavesNoFailedRow() = runTest {
+        // A failed row would show "Can't sync right now" beside a good sync, forever.
+        val fixture = fixture(transport = PreparedAudioDownloads(rejectWith = "cloud_book_file_not_owned"))
+
+        fixture.engine.enqueueDownload(SERVER_ID, LIBRARY_BOOK_ID, "ebook")
+        fixture.scheduler.advanceUntilIdle()
+
+        assertTrue(fixture.files.transfers.value.isEmpty(), "got ${fixture.files.transfers.value.values}")
+    }
+
+    @Test
+    fun recoveryDropsAnOldFailedNotOwnedDownloadButKeepsOtherFailures() = runTest {
+        val fixture = fixture()
+        fun failed(id: String, error: String) = CloudFileTransferEntity(
+            transferId = id, serverId = SERVER_ID, direction = "download", libraryBookId = LIBRARY_BOOK_ID,
+            cloudBookFileId = null, mediaType = "ebook", stagingPath = null, sizeBytes = 1, bytesTransferred = 0,
+            contentHash = null, contentHashAlgorithm = null, uploadId = null, storagePath = null,
+            tusUploadUrl = null, tusExpiresAt = null, rightsAttestation = null, state = "failed",
+            attemptCount = 0, nextAttemptAt = null, lastError = error, createdAt = "before", updatedAt = "before",
+        )
+        fixture.files.insertTransfer(failed("old", "cloud_book_file_not_owned"))
+        fixture.files.insertTransfer(failed("other", "verify_failed"))
+
+        fixture.engine.recoverPendingTransfers()
+
+        assertNull(fixture.files.getTransfer("old"))
+        assertNotNull(fixture.files.getTransfer("other"))
+    }
+
+    @Test
     fun askingTwiceDownloadsOnce() = runTest {
         val fixture = fixture()
 
@@ -219,6 +251,7 @@ class PreparedAudioDownloadTest {
     private class PreparedAudioDownloads(
         private val bytes: ByteArray = ARCHIVE,
         private val failFirstAttempt: Boolean = false,
+        private val rejectWith: String? = null,
     ) : BookFileDownloadTransport {
         var downloadCount = 0
         override val serverId = SERVER_ID
@@ -231,6 +264,7 @@ class PreparedAudioDownloadTest {
             onChunk: suspend (bytes: ByteArray) -> Unit,
         ) {
             downloadCount++
+            rejectWith?.let { throw BookFileTransferRejectedException(it) }
             if (failFirstAttempt && downloadCount == 1) error("no network")
             onResponseOffset(0)
             onChunk(bytes)

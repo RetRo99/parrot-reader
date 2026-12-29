@@ -256,4 +256,78 @@ class TtsSentenceChunkerTest {
         val expected = com.retro99.reader.ui.navigator.splitSentences(text).map { span -> text.substring(span.start, span.end) }
         assertEquals(expected, TtsSentenceChunker.chunk(text))
     }
+
+    private fun clauses(length: Int): String {
+        val sb = StringBuilder()
+        while (sb.length < length) sb.append("one two three four, ")
+        return sb.substring(0, length - 1).dropLastWhile { !it.isLetter() }.padEnd(length - 1, 'x') + "."
+    }
+
+    private fun assertParts(text: String, join: String = " ") {
+        val parts = TtsSentenceChunker.parts(text)
+        assertEquals(text, parts.joinToString(join), "parts joined give the text back")
+        for (p in parts) assertTrue(p.isNotEmpty() && p.length in 50..100, "part of ${p.length}: $p")
+    }
+
+    @Test
+    fun `a 221 character sentence with commas is cut into parts of 50 to 100 characters that rejoin exactly`() {
+        val text = clauses(221)
+        assertEquals(221, text.length)
+        assertTrue(TtsSentenceChunker.parts(text).size >= 3)
+        assertParts(text)
+    }
+
+    @Test
+    fun `a 251 character sentence with commas is cut into parts of 50 to 100 characters that rejoin exactly`() = assertParts(clauses(251))
+
+    @Test
+    fun `a sentence of 150 characters and under is one part`() {
+        for (n in listOf(20, 100, 150)) assertEquals(listOf(clauses(n)), TtsSentenceChunker.parts(clauses(n)))
+        assertEquals(2, TtsSentenceChunker.parts(clauses(151)).size)
+        assertParts(clauses(151))
+    }
+
+    @Test
+    fun `a sentence with no clause mark is cut at a space`() {
+        val text = ("wordy ".repeat(40)).trim() + "."
+        assertParts(text)
+        for (p in TtsSentenceChunker.parts(text).dropLast(1)) assertTrue(text.contains("$p "))
+    }
+
+    @Test
+    fun `an emoji at the cut is not split and no part is over the limit`() {
+        val text = ("word ".repeat(19) + "\uD83D\uDE00 ") + "more words follow here ".repeat(8).trim() + "."
+        val parts = TtsSentenceChunker.parts(text)
+        assertTrue(parts.size >= 2)
+        assertEquals(text, parts.joinToString(" "))
+        for (p in parts) {
+            assertTrue(p.length <= 100, "part of ${p.length}")
+            assertTrue(!p.first().isLowSurrogate() && !p.last().isHighSurrogate(), "pair split: $p")
+        }
+    }
+
+    @Test
+    fun `text with no clause mark and no space is one part and never cut mid word`() {
+        val token = "a".repeat(230)
+        assertEquals(listOf(token), TtsSentenceChunker.parts(token))
+        val cjk = "\u4eca\u65e5".repeat(100)
+        assertEquals(listOf(cjk), TtsSentenceChunker.parts(cjk))
+        val tail = clauses(120) + " " + "b".repeat(120)
+        assertEquals(tail, TtsSentenceChunker.parts(tail).joinToString(" "))
+    }
+
+    @Test
+    fun `leading and trailing spaces never give an empty part`() {
+        for (text in listOf(" ".repeat(60) + clauses(160), clauses(160) + " ".repeat(90), " ".repeat(200) + "x")) {
+            val parts = TtsSentenceChunker.parts(text)
+            assertTrue(parts.all { it.isNotEmpty() }, "empty part in $parts")
+        }
+    }
+
+    @Test
+    fun `a 600 character sentence is cut into parts that rejoin exactly`() {
+        val text = clauses(600)
+        assertTrue(TtsSentenceChunker.parts(text).size >= 6)
+        assertParts(text)
+    }
 }

@@ -6,6 +6,24 @@ import org.readium.r2.shared.publication.Layout
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 
+internal fun currentCapture(observed: Locator, current: Locator): Boolean =
+    observed.href == current.href && observed.locations.progression == current.locations.progression &&
+        observed.locations.position == current.locations.position
+
+internal fun canRestorePlace(captured: Locator, current: Locator, held: Boolean, releasedAt: Locator?): Boolean =
+    held || currentCapture(captured, current) || (releasedAt != null && currentCapture(releasedAt, current))
+
+/** A tap can retain the old anchor only if it did not move the page. */
+internal fun touchPage(start: Locator?, end: Locator?, moved: Boolean): Locator? =
+    end?.takeIf { !moved && start != null && currentCapture(start, it) }
+
+internal data class ReflowCapture(
+    val locator: Locator,
+    val anchor: TextAnchor,
+    val selector: String?,
+    val pageAnchor: PageAnchor?,
+)
+
 /**
  * The place a reflowing reader goes back to: [locator] with the words first on the page. Where
  * the words repeat (a refrain, near identical paragraphs) Readium's text search lands on the

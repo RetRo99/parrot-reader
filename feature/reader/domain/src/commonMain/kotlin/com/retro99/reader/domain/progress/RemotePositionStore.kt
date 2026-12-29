@@ -49,6 +49,15 @@ class RemotePositionStore(
         }
     }
 
+    /** [refresh] for many books of one server, with one request where the server allows it. */
+    suspend fun refresh(serverId: String, bookUuids: Collection<String>) {
+        val readerRepository = repositoryProvider.getReaderRepository(serverId) ?: return
+        val answers = readerRepository.getRemotePositions(bookUuids)
+        positions.update { current ->
+            answers.entries.fold(current) { map, (uuid, position) -> if (position == null) map - uuid else map + (uuid to position) }
+        }
+    }
+
     fun clear() {
         positions.value = emptyMap()
     }

@@ -30,6 +30,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.retro99.base.ui.compose.Ember
 import com.retro99.base.ui.compose.EmberScrollbar
+import com.retro99.base.ui.compose.LocalPageScroll
+import com.retro99.base.ui.compose.PageScroll
+import com.retro99.base.ui.compose.pageScrolls
 import com.retro99.base.ui.compose.siteColumn
 import com.retro99.base.ui.compose.LocalWebPointerLayout
 import com.retro99.base.ui.compose.LocalWindowWidthClass
@@ -98,7 +103,10 @@ fun SettingsTwoPane(
 ) {
     val subscreen = onBack != null
     val scroll = rememberScrollState()
-    Box(Modifier.fillMaxSize().background(Ember.colors.bg)) {
+    // A subscreen scrolls itself in the pane: its scroller's wheel and bar belong to the whole page (QA-BUG-3211).
+    val pageScroll = remember { PageScroll() }
+    Box(Modifier.fillMaxSize().background(Ember.colors.bg).then(if (subscreen) Modifier.pageScrolls { pageScroll.state } else Modifier)) {
+      CompositionLocalProvider(LocalPageScroll provides if (subscreen) pageScroll else null) {
         Box(Modifier.fillMaxSize().then(if (subscreen) Modifier else Modifier.verticalScroll(scroll))) {
             Row(
                 Modifier.fillMaxWidth().siteColumn().then(if (subscreen) Modifier.fillMaxHeight() else Modifier)
@@ -127,7 +135,8 @@ fun SettingsTwoPane(
                 }
             }
         }
-        if (!subscreen) EmberScrollbar(scroll)
+      }
+        if (subscreen) pageScroll.state?.let { EmberScrollbar(it) } else EmberScrollbar(scroll)
     }
 }
 

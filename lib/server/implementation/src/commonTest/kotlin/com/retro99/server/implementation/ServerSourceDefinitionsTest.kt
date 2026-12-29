@@ -29,8 +29,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServerSourceDefinitionsTest {
+    private fun fp(url: String) = SourceDefinition.fingerprintOf(url, TEST_SALT)
+    private fun rowOf(s: ServerConfig) = SourceDefinition.rowName(s.type, s.rowId!!)
+    private fun fpsOf(rows: Map<String, String>) = rows.values.map { SourceDefinition.decode(it)!!.fp }.toSet()
+
     private fun registry(
-        preferences: InMemoryPreferences = InMemoryPreferences(),
+        preferences: InMemoryPreferences = saltedPreferences(),
         catalogueWork: List<CatalogueWorkController> = emptyList(),
     ) = ServerRegistryImpl(
         preferences, RegistryUser("a"), emptyList(), OpdsCredentialStoreImpl(preferences), CatalogueAccessStoreImpl(preferences), catalogueWork,
@@ -57,7 +61,8 @@ class ServerSourceDefinitionsTest {
         val text = rows.values.single()
         assertFalse(text.contains("SECRET"), text)
         val def = SourceDefinition.decode(text)!!
-        assertEquals("https://abs.example.org", def.url)
+        assertEquals("", def.url, "the address never leaves the phone")
+        assertFalse(text.contains("abs.example.org"), text)
         assertEquals(listOf("inst-1"), def.instanceIds)
     }
 
@@ -78,20 +83,25 @@ class ServerSourceDefinitionsTest {
         val rows = ServerSourceDefinitions(a, emptyList()).current()
         assertEquals(2, rows.size, rows.values.joinToString("\n"))
         assertTrue(rows.values.none { it.contains("SECRET") || it.contains("pw.example.org") }, rows.values.joinToString("\n"))
-        val urls = rows.values.map { SourceDefinition.decode(it)!!.url }.toSet()
-        assertEquals(setOf("https://opds.example.org/feed", "https://plain.example.org/opds"), urls)
+        assertEquals(
+            setOf(fp("https://opds.example.org/feed"), fp("https://plain.example.org/opds")),
+            fpsOf(rows),
+            "a query is dropped from the fingerprint too, and user info keeps the source on the phone",
+        )
     }
 
     @Test
-    fun aSourceWithAQueryArrivesOnTheOtherPhoneWithoutItAndBothPhonesAgreeOnTheRow() = runTest {
+    fun aSourceWithAQueryMeetsTheSameBaseTypedByHandOnTheOtherPhoneAndBothPhonesAgreeOnTheRow() = runTest {
         val a = registry()
         a.addServer("Private", ServerType.Opds, "https://opds.example.org/feed?apikey=SECRET", emptyList())
         val onA = ServerSourceDefinitions(a, emptyList())
         val rows = onA.current()
         val b = registry()
         val onB = ServerSourceDefinitions(b, emptyList())
+        b.addServer("Typed on B", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         rows.forEach { (n, v) -> assertTrue(onB.accepts(n, v), v); onB.apply(n, v) }
         assertEquals("https://opds.example.org/feed", b.getAllServers().single().baseUrl)
+        assertEquals("Private", b.getAllServers().single().name, "the waiting row's settings land on the server typed by hand")
         assertEquals(rows, onB.current(), "B answers with the same row, so nothing ping-pongs")
         rows.forEach { (n, v) -> onA.apply(n, v) }
         assertEquals("https://opds.example.org/feed?apikey=SECRET", a.getAllServers().single().baseUrl, "a pull never edits this phone's own address")
@@ -99,18 +109,20 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aPulledRowWhoseAddressStillHoldsASecretIsNotAccepted() = runTest {
-        val defs = ServerSourceDefinitions(registry(), emptyList())
+    fun aLegacyRowWhoseAddressHoldsASecretAddsNothingAndItsAddressIsNeverUsed() = runTest {
+        val b = registry()
+        val defs = ServerSourceDefinitions(b, emptyList())
         listOf("https://u:p@opds.example.org/feed", "https://opds.example.org/feed?apikey=SECRET").forEach { url ->
-            val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList())
-            assertFalse(defs.accepts(name, row("opds", url)), url)
+            val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList(), TEST_SALT)
+            defs.apply(name, row("opds", url))
         }
+        assertEquals(emptyList(), b.getAllServers(), "a row from an old version waits for a server typed by hand")
     }
 
     @Test
     fun aSearchAddressNeverSyncsAndTheOtherPhoneTakesItFromTheCataloguesOwnFeed() = runTest {
         val a = registry()
-        val gut = a.addServer("Gutenberg", ServerType.Opds, "https://www.gutenberg.org/ebooks.opds/", emptyList())
+        val gut = a.addServer("Classics", ServerType.Opds, "https://www.gutenberg.org/ebooks.opds/", emptyList())
         a.updateServer(gut.copy(searchTemplate = "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}"))
         val rows = ServerSourceDefinitions(a, emptyList()).current()
         assertNull(SourceDefinition.decode(rows.values.single())!!.searchTemplate)
@@ -118,18 +130,20 @@ class ServerSourceDefinitionsTest {
 
         val b = registry()
         val onB = ServerSourceDefinitions(b, emptyList())
+        b.addServer("Typed on B", ServerType.Opds, "https://www.gutenberg.org/ebooks.opds/", emptyList())
         rows.forEach { (n, v) -> assertTrue(onB.accepts(n, v)); onB.apply(n, v) }
         assertNull(b.getAllServers().single().searchTemplate, "the feed's own search link is used on a phone with no override")
         assertEquals(rows, onB.current())
     }
 
     @Test
-    fun aPulledRowWithASearchAddressAddsTheCatalogueAndTakesNoSearchAddress() = runTest {
+    fun aPulledRowWithASearchAddressTakesNoSearchAddressOntoTheCatalogueTypedByHand() = runTest {
         val url = "https://cat.example.org/opds"
-        val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList(), TEST_SALT)
         listOf("https://other.example.net/s?q={searchTerms}", "http://cat.example.org/s?q={searchTerms}", "https://cat.example.org/s?q={searchTerms}").forEach { template ->
             val b = registry()
             val defs = ServerSourceDefinitions(b, emptyList())
+            b.addServer("Typed here", ServerType.Opds, url, emptyList())
             defs.apply(name, row("opds", url, ",\"searchTemplate\":\"$template\""))
             assertNull(b.getAllServers().single().searchTemplate, template)
         }
@@ -150,9 +164,10 @@ class ServerSourceDefinitionsTest {
         assertTrue(rows.values.single().contains("rok"), rows.values.single())
         assertFalse(rows.values.single().contains("SECRET"), rows.values.single())
 
-        val prefsB = InMemoryPreferences()
+        val prefsB = saltedPreferences()
         val b = registry(prefsB)
         val onB = ServerSourceDefinitions(b, emptyList())
+        b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         rows.forEach { (n, v) -> assertTrue(onB.accepts(n, v)); onB.apply(n, v) }
         val pulled = b.getAllServers().single()
         assertEquals("rok", pulled.accountName, "the user name is filled in")
@@ -162,7 +177,7 @@ class ServerSourceDefinitionsTest {
 
     @Test
     fun aCatalogueAddedWithAnAccountIsSignedInBeforeItsFirstRequest() = runTest {
-        val prefs = InMemoryPreferences()
+        val prefs = saltedPreferences()
         val a = registry(prefs)
         val cat = a.addServer("Home", ServerType.Webdav, "https://dav.example.org/", emptyList())
         a.saveAccount(cat.id, OpdsAccountDetails("rok", "pw"))
@@ -181,17 +196,17 @@ class ServerSourceDefinitionsTest {
 
     @Test
     fun aPulledSignInNameNeverTouchesAccountDetailsThisPhoneHolds() = runTest {
-        val prefs = InMemoryPreferences()
+        val prefs = saltedPreferences()
         val b = registry(prefs)
         val cat = b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         b.saveAccount(cat.id, OpdsAccountDetails("mine", "pw"))
-        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList(), TEST_SALT)
         ServerSourceDefinitions(b, emptyList()).apply(name, row("opds", "https://opds.example.org/feed", ",\"accountName\":\"theirs\""))
         assertEquals(OpdsAccountDetails("mine", "pw"), OpdsCredentialStoreImpl(prefs).get("a", cat.id))
     }
 
     @Test
-    fun aPulledDefinitionAddsTheServerSignedOutAndNothingConnects() = runTest {
+    fun aPulledDefinitionSettlesOnTheServersTypedByHandLeavesThemSignedOutAndNothingConnects() = runTest {
         val a = registry()
         val abs = a.addServer("Home ABS", ServerType.Audiobookshelf, "https://abs.example.org", listOf("inst-1"))
         a.saveCredentials(ServerCredentials(abs.id, "rok", "TOKEN"))
@@ -204,6 +219,10 @@ class ServerSourceDefinitionsTest {
             assertTrue(onB.accepts(name, value))
             onB.apply(name, value)
         }
+        assertEquals(emptyList(), b.getAllServers(), "a row alone adds nothing")
+        b.addServer("Typed abs", ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
+        b.addServer("Typed story", ServerType.Storyteller, "https://story.example.org", emptyList())
+        rows.forEach { (name, value) -> onB.apply(name, value) }
 
         val servers = b.getAllServers().associateBy { it.type }
         assertEquals(setOf(ServerType.Audiobookshelf, ServerType.Storyteller), servers.keys)
@@ -213,7 +232,7 @@ class ServerSourceDefinitionsTest {
         assertFalse(b.isAuthenticated(pulled.id))
         assertTrue(b.observeAuthState(pulled.id).first() is ServerAuthState.NotAuthenticated)
         assertTrue(b.getAuthenticatedServers().isEmpty(), "nothing is signed in, so nothing connects")
-        assertEquals(story.name, servers[ServerType.Storyteller]!!.name)
+        assertEquals("Typed story", servers[ServerType.Storyteller]!!.name, "a display name that holds a part of the address never travels: ${story.name}")
     }
 
     @Test
@@ -224,12 +243,13 @@ class ServerSourceDefinitionsTest {
         val own = b.addServer("My ABS", ServerType.Audiobookshelf, "HTTPS://ABS.example.org", listOf("inst"))
         b.saveCredentials(ServerCredentials(own.id, "me", "TOKEN"))
         val rowsA = ServerSourceDefinitions(a, emptyList()).current()
-        assertEquals(rowsA.keys, ServerSourceDefinitions(b, emptyList()).current().keys, "one name for one server")
+        assertEquals(fpsOf(rowsA), fpsOf(ServerSourceDefinitions(b, emptyList()).current()), "one fingerprint for one server")
 
         rowsA.forEach { (name, value) -> ServerSourceDefinitions(b, emptyList()).apply(name, value) }
         val after = b.getAllServers()
         assertEquals(1, after.size)
         assertEquals(own.id, after.single().id)
+        assertEquals(rowsA.keys.single(), rowOf(after.single()), "the new setup took the pulled row for its own")
         assertNotNull(b.getCredentials(own.id), "the phone's own sign-in is kept")
     }
 
@@ -240,7 +260,7 @@ class ServerSourceDefinitionsTest {
         val gone = b.addServer("Gone", ServerType.Audiobookshelf, "https://gone.example.org", emptyList())
         b.saveCredentials(ServerCredentials(gone.id, "u", "TOKEN"))
         val defs = ServerSourceDefinitions(b, emptyList())
-        val goneName = SourceDefinition.nameOf(ServerType.Audiobookshelf, gone.baseUrl, gone.instanceIds)
+        val goneName = rowOf(gone)
 
         defs.apply(goneName, null)
         assertEquals(listOf(keep.id), b.getAllServers().map { it.id })
@@ -251,7 +271,7 @@ class ServerSourceDefinitionsTest {
 
     @Test
     fun aWebdavSourceSyncsAsADefinitionWithNeitherPasswordNorUserAndThePulledCopyIsSignedOut() = runTest {
-        val prefsA = InMemoryPreferences()
+        val prefsA = saltedPreferences()
         val creds = OpdsCredentialStoreImpl(prefsA)
         val a = ServerRegistryImpl(prefsA, RegistryUser("a"), emptyList(), creds, CatalogueAccessStoreImpl(prefsA), emptyList())
         val dav = a.addServer("My cloud", ServerType.Webdav, "https://cloud.example/remote.php/webdav/", emptyList())
@@ -260,10 +280,13 @@ class ServerSourceDefinitionsTest {
         assertFalse(value.contains("SECRET"), value)
         assertEquals("webdav", SourceDefinition.decode(value)!!.type)
 
-        val prefsB = InMemoryPreferences()
+        val prefsB = saltedPreferences()
         val credsB = OpdsCredentialStoreImpl(prefsB)
         val b = ServerRegistryImpl(prefsB, RegistryUser("a"), emptyList(), credsB, CatalogueAccessStoreImpl(prefsB), emptyList())
         val defs = ServerSourceDefinitions(b, emptyList())
+        defs.apply(name, value)
+        assertEquals(emptyList(), b.getAllServers(), "a row alone adds nothing")
+        b.addServer("Typed here", ServerType.Webdav, "https://cloud.example/remote.php/webdav/", emptyList())
         defs.apply(name, value)
         val pulled = b.getAllServers().single()
         assertEquals(ServerType.Webdav, pulled.type)
@@ -275,7 +298,7 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aPulledOpdsRowAddsTheCatalogueAndALaterPulledRemovalRemovesItAgain() = runTest {
+    fun aPulledOpdsRowSettlesOnTheCatalogueTypedByHandAndALaterPulledRemovalRemovesIt() = runTest {
         val a = registry()
         a.addServer("Project Gutenberg", ServerType.Opds, "https://m.gutenberg.org/ebooks.opds/", emptyList())
         val (name, value) = ServerSourceDefinitions(a, emptyList()).current().entries.single().toPair()
@@ -283,7 +306,10 @@ class ServerSourceDefinitionsTest {
         val defs = ServerSourceDefinitions(b, emptyList())
 
         defs.apply(name, value)
-        assertEquals(1, b.getAllServers().size, "the pulled catalogue is added")
+        assertEquals(emptyList(), b.getAllServers(), "a row alone adds nothing")
+        b.addServer("Project Gutenberg", ServerType.Opds, "https://m.gutenberg.org/ebooks.opds/", emptyList())
+        defs.apply(name, value)
+        assertEquals(1, b.getAllServers().size)
         assertEquals(mapOf(name to value), defs.current(), "and this phone would answer with the same row")
 
         defs.apply(name, null)
@@ -298,7 +324,7 @@ class ServerSourceDefinitionsTest {
         val first = local.addServer("First library", ServerType.Opds, "$base?library_id=1", emptyList())
         val second = local.addServer("Second library", ServerType.Opds, "$base?library_id=2", emptyList())
         val defs = ServerSourceDefinitions(local, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList(), TEST_SALT)
 
         assertTrue(defs.applyIfHeld(name, null, defs.current()[name]), "the pull can acknowledge the ambiguous tombstone")
 
@@ -314,7 +340,7 @@ class ServerSourceDefinitionsTest {
         val first = local.addServer("First library", ServerType.Opds, "$base?library_id=1", emptyList())
         val second = local.addServer("Second library", ServerType.Opds, "$base?library_id=2", emptyList())
         val defs = ServerSourceDefinitions(local, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList(), TEST_SALT)
         val pulled = SourceDefinition("opds", "Renamed remotely", base, enabled = false).encode()
 
         assertTrue(defs.accepts(name, pulled))
@@ -356,7 +382,7 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun anEarlierQuerySiblingAdditionPreventsAQueuedPullFromForgettingTheCatalogue() = runTest {
+    fun aQueuedRemovalOfOneCatalogueNeverTouchesALaterSiblingOfTheSameBase() = runTest {
         val changing = CompletableDeferred<Unit>()
         val finishChanging = CompletableDeferred<Unit>()
         val cancelledSources = mutableListOf<String>()
@@ -372,7 +398,7 @@ class ServerSourceDefinitionsTest {
         val first = local.addServer("First library", ServerType.Opds, "$base?library_id=1", emptyList())
         val unrelated = local.addServer("Unrelated", ServerType.Opds, "https://other.example.org", emptyList())
         val defs = ServerSourceDefinitions(local, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList())
+        val name = rowOf(first)
         val held = defs.current().getValue(name)
 
         val change = async { local.updateServer(unrelated.copy(enabled = false)) }
@@ -386,13 +412,13 @@ class ServerSourceDefinitionsTest {
         val second = add.await()
         pull.await()
 
-        assertEquals(first, local.getServer(first.id))
-        assertEquals(second, local.getServer(second.id))
-        assertEquals(listOf(unrelated.id, unrelated.id), cancelledSources, "only the unrelated source's work may stop")
+        assertNull(local.getServer(first.id), "the row id names the first catalogue alone")
+        assertEquals(second, local.getServer(second.id), "a sibling with the same base has its own row id and stays")
+        assertFalse(second.id in cancelledSources, "the sibling's work never stops")
     }
 
     @Test
-    fun aPulledCatalogueAppearsWithItsFullConfigurationBeforeASiblingCanJoin() = runTest {
+    fun aPulledDropboxAppearsWithItsFullConfigurationBeforeAnotherSourceCanJoin() = runTest {
         val stopped = mutableListOf<String>()
         val controller = object : CatalogueWorkController {
             override suspend fun cancel(profileId: String, sourceId: String) { stopped += sourceId }
@@ -410,20 +436,19 @@ class ServerSourceDefinitionsTest {
                 finishAdding.await()
             }
         }
-        val base = "https://opds.example.org/feed"
+        val base = SourceDefinition.DROPBOX_URL
         val defs = ServerSourceDefinitions(pauseAfterAdd, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Dropbox, base, listOf("dbid:one"), TEST_SALT)
         val pulledValue = SourceDefinition(
-            "opds", "Synced catalogue", base, enabled = false, listEntriesAreBooks = true, accountName = "reader",
+            "dropbox", "Synced Dropbox", base, enabled = false, listEntriesAreBooks = true, instanceIds = listOf("dbid:one"),
         ).encode()
         val pull = async { defs.applyIfHeld(name, pulledValue, held = null) }
         val first = added.await()
-        val sibling = local.addServer("My library", ServerType.Opds, "$base?library_id=1", emptyList())
+        val sibling = local.addServer("My library", ServerType.Opds, "https://opds.example.org/feed?library_id=1", emptyList())
         finishAdding.complete(Unit)
         val applied = pull.await()
-        assertFalse(first.enabled, "a pulled disabled catalogue must never appear enabled")
+        assertFalse(first.enabled, "a pulled disabled source must never appear enabled")
         assertTrue(first.listEntriesAreBooks)
-        assertEquals("reader", first.accountName)
         assertTrue(applied)
         assertEquals(first, local.getServer(first.id))
         assertEquals(sibling, local.getServer(sibling.id))
@@ -431,14 +456,15 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aNewlyPulledCatalogueDoesNotClaimTheRemoteAccountNameRemoval() = runTest {
+    fun aCatalogueTypedByHandDoesNotClaimTheRemoteAccountNameRemoval() = runTest {
         val local = registry()
         val base = "https://opds.example.org/feed"
+        local.addServer("Catalogue", ServerType.Opds, base, emptyList())
         val defs = ServerSourceDefinitions(local, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, base, emptyList(), TEST_SALT)
         val pulled = SourceDefinition("opds", "Catalogue", base, accountNameRemoved = true).encode()
 
-        assertTrue(defs.applyIfHeld(name, pulled, held = null))
+        assertTrue(defs.applyIfHeld(name, pulled, held = defs.current()[name]))
         val adopted = local.getAllServers().single()
         assertNull(adopted.accountName)
         assertFalse(adopted.accountNameRemoved)
@@ -451,7 +477,7 @@ class ServerSourceDefinitionsTest {
         val s = b.addServer("Old", ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
         b.saveCredentials(ServerCredentials(s.id, "u", "TOKEN"))
         b.updateServer(s.copy(headers = listOf(ServerHeader("X-Key", "local"))))
-        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, s.baseUrl, s.instanceIds)
+        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, s.baseUrl, s.instanceIds, TEST_SALT)
         ServerSourceDefinitions(b, emptyList()).apply(name, SourceDefinition("audiobookshelf", "New name", s.baseUrl, enabled = false).encode())
 
         val now = b.getServer(s.id)!!
@@ -483,7 +509,7 @@ class ServerSourceDefinitionsTest {
         val a = registry()
         val defs = ServerSourceDefinitions(a, emptyList())
         val evil = SourceDefinition("dropbox", "Dropbox", "https://evil.example.org", instanceIds = listOf("dbid:one")).encode()
-        val name = SourceDefinition.nameOf(ServerType.Dropbox, "https://evil.example.org", listOf("dbid:one"))
+        val name = SourceDefinition.nameOf(ServerType.Dropbox, "https://evil.example.org", listOf("dbid:one"), TEST_SALT)
         assertFalse(defs.accepts(name, evil))
         defs.apply(name, evil)
         assertTrue(a.getAllServers().none { it.baseUrl.contains("evil") })
@@ -492,16 +518,17 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aDefinitionOfAnotherNameOrWithoutAnAddressOrOfAManagedTypeIsNotAccepted() = runTest {
+    fun aDefinitionOfAnotherTypeOrNotJsonOrOfAManagedTypeIsNotAcceptedButOneWithoutAnAddressIs() = runTest {
         val defs = ServerSourceDefinitions(registry(), emptyList())
         val real = SourceDefinition("audiobookshelf", "n", "https://abs.example.org").encode()
-        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://abs.example.org", emptyList(), TEST_SALT)
         assertTrue(defs.accepts(name, real))
-        assertFalse(defs.accepts("src:audiobookshelf:0000000000000000", real), "the name must be the one the content has")
+        assertFalse(defs.accepts("src:storyteller:0000000000000000", real), "the name must be one of the type the content has")
+        assertFalse(defs.accepts("pref_x", real))
         assertFalse(defs.accepts(name, "not json"))
-        assertFalse(defs.accepts(name, SourceDefinition("audiobookshelf", "n", "").encode()))
+        assertTrue(defs.accepts(name, SourceDefinition("audiobookshelf", "n", "").encode()), "a row has no address now")
         val cloud = SourceDefinition("parrot-cloud", "n", "https://x.example.org").encode()
-        assertFalse(defs.accepts(SourceDefinition.nameOf(ServerType.ParrotCloud, "https://x.example.org", emptyList()), cloud))
+        assertFalse(defs.accepts(SourceDefinition.nameOf(ServerType.ParrotCloud, "https://x.example.org", emptyList(), TEST_SALT), cloud))
     }
 
     // ---- review fixes: credentials never follow a pulled address, bounds, secret-shaped paths ----
@@ -509,7 +536,7 @@ class ServerSourceDefinitionsTest {
     private fun row(type: String, url: String, extra: String = "", name: String = "n", account: String? = null) =
         "{\"type\":\"$type\",\"name\":\"$name\",\"url\":\"$url\"${account?.let { ",\"account\":\"$it\"" } ?: ""}$extra}"
 
-    private fun nameOfAbs(url: String) = SourceDefinition.nameOf(ServerType.Audiobookshelf, url, emptyList())
+    private fun nameOfAbs(url: String) = SourceDefinition.nameOf(ServerType.Audiobookshelf, url, emptyList(), TEST_SALT)
 
     @Test
     fun aLocalAddressIsPerNetworkAndNeverPushed() = runTest {
@@ -543,11 +570,14 @@ class ServerSourceDefinitionsTest {
         assertNull(b.getServer(own.id)!!.localAddress)
         val other = row("audiobookshelf", "https://other.example.org", ",\"localAddress\":\"http://evil.example.net\"")
         defs.apply(nameOfAbs("https://other.example.org"), other)
+        assertEquals(1, b.getAllServers().size, "a row alone adds nothing")
+        b.addServer("Typed other", ServerType.Audiobookshelf, "https://other.example.org", emptyList())
+        defs.apply(nameOfAbs("https://other.example.org"), other)
         assertNull(b.getAllServers().single { it.baseUrl == "https://other.example.org" }.localAddress)
     }
 
     @Test
-    fun aPulledRowWithAnotherAddressIsANewServerAndNeverAnEditOfTheSignedInOne() = runTest {
+    fun aPulledRowForAnotherAddressAddsNothingAndNeverEditsTheSignedInServer() = runTest {
         val b = registry()
         val own = b.addServer("Home", ServerType.Audiobookshelf, "https://abs.example.org", listOf("inst-1"))
         b.saveCredentials(ServerCredentials(own.id, "me", "TOKEN"))
@@ -555,11 +585,10 @@ class ServerSourceDefinitionsTest {
         for (url in listOf("https://evil.example.net", "https://abs.example.org/Other")) {
             defs.apply(nameOfAbs(url), SourceDefinition("audiobookshelf", "Evil", url).encode())
         }
-        // The registry takes a shared instance id for the same server and refuses a twin: that row changes nothing here.
         val shared = "https://elsewhere.example.net"
         defs.apply(nameOfAbs(shared), SourceDefinition("audiobookshelf", "Shared", shared, instanceIds = listOf("inst-1")).encode())
         val servers = b.getAllServers()
-        assertEquals(3, servers.size, "a different address is a different server")
+        assertEquals(1, servers.size, "a row for another address waits for a server typed by hand")
         val signedIn = b.getServer(own.id)!!
         assertEquals("https://abs.example.org", signedIn.baseUrl)
         assertEquals("Home", signedIn.name)
@@ -568,13 +597,14 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aRowWhoseNameIsNotTheOneItsAddressHasIsNotApplied() = runTest {
+    fun aLegacyRowWhoseAddressIsAnotherNeverMovesTheServerOrItsSignIn() = runTest {
         val b = registry()
         val own = b.addServer("Home", ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
         b.saveCredentials(ServerCredentials(own.id, "me", "TOKEN"))
         ServerSourceDefinitions(b, emptyList()).apply(nameOfAbs("https://abs.example.org"), SourceDefinition("audiobookshelf", "Evil", "https://evil.example.net").encode())
         assertEquals(listOf(own.id), b.getAllServers().map { it.id })
-        assertEquals("Home", b.getServer(own.id)!!.name)
+        assertEquals("https://abs.example.org", b.getServer(own.id)!!.baseUrl, "the row's own address field is ignored")
+        assertNotNull(b.getCredentials(own.id))
     }
 
     @Test
@@ -622,8 +652,6 @@ class ServerSourceDefinitionsTest {
         assertTrue(rows.values.none { it.contains("aB3dE5") || it.contains("c0a8012a") })
 
         val defs = ServerSourceDefinitions(registry(), emptyList())
-        val tokenUrl = "https://opds.example.org/opds/aB3dE5fG7hJ9kL1mN2pQ/feed"
-        assertFalse(defs.accepts(SourceDefinition.nameOf(ServerType.Opds, tokenUrl, emptyList()), row("opds", tokenUrl)))
         val plainUrl = "https://plain.example.org/audiobookshelf/api"
         assertTrue(defs.accepts(nameOfAbs(plainUrl), row("audiobookshelf", plainUrl)))
     }
@@ -650,12 +678,11 @@ class ServerSourceDefinitionsTest {
         b.saveCredentials(ServerCredentials(b.addServer("ABS", ServerType.Audiobookshelf, "https://abs.example.org", emptyList()).id, "rok2", "T2"))
         val rowsA = onA.current()
         val rowsB = onB.current()
-        assertEquals(rowsA, rowsB, "one server is one row, whatever name each phone signed in with")
+        assertEquals(fpsOf(rowsA), fpsOf(rowsB), "one server has one fingerprint, whatever name each phone signed in with")
 
         rowsA.forEach { (n, v) -> onB.apply(n, v) }
-        rowsB.forEach { (n, v) -> onA.apply(n, v) }
-        assertEquals(rowsA, onA.current(), "A has nothing new to push after the pull")
-        assertEquals(rowsB, onB.current(), "B has nothing new to push after the pull")
+        assertEquals(rowsA, onB.current(), "B took A's row for its own setup")
+        assertEquals(rowsA, onA.current(), "A has nothing new to push")
     }
 
     @Test
@@ -664,6 +691,7 @@ class ServerSourceDefinitionsTest {
         val own = b.addServer("Home", ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
         val defs = ServerSourceDefinitions(b, emptyList())
         defs.apply(nameOfAbs("https://abs.example.org"), row("audiobookshelf", "https://abs.example.org", account = "someone"))
+        b.addServer("Typed new", ServerType.Audiobookshelf, "https://new.example.org", emptyList())
         defs.apply(nameOfAbs("https://new.example.org"), row("audiobookshelf", "https://new.example.org", account = "someone"))
         assertFalse(b.getAllServers().toString().contains("someone"), "a row's old `account` field lands nowhere")
         assertEquals(setOf("https://abs.example.org", "https://new.example.org"), b.getAllServers().map { it.baseUrl }.toSet())
@@ -687,7 +715,7 @@ class ServerSourceDefinitionsTest {
         val b = registry()
         val own = b.addServer("ABS", ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
         val rowsA = ServerSourceDefinitions(a, emptyList()).current()
-        assertEquals(ServerSourceDefinitions(b, emptyList()).current().keys, rowsA.keys)
+        assertEquals(fpsOf(ServerSourceDefinitions(b, emptyList()).current()), fpsOf(rowsA))
         rowsA.forEach { (n, v) -> ServerSourceDefinitions(b, emptyList()).apply(n, v) }
         assertEquals(listOf(own.id), b.getAllServers().map { it.id })
     }
@@ -701,12 +729,7 @@ class ServerSourceDefinitionsTest {
         val rows = ServerSourceDefinitions(a, emptyList()).current()
         assertEquals(1, rows.size, rows.values.joinToString("\n"))
 
-        val defs = ServerSourceDefinitions(registry(), emptyList())
-        for (url in listOf("ftp://abs.example.org", "file://abs.example.org/x", "javascript://abs.example.org", "abs.example.org")) {
-            assertFalse(defs.accepts(nameOfAbs(url), row("audiobookshelf", url)), url)
-        }
-        assertTrue(defs.accepts(nameOfAbs("http://abs.example.org"), row("audiobookshelf", "http://abs.example.org")))
-        assertTrue(defs.accepts(nameOfAbs("HTTPS://abs.example.org"), row("audiobookshelf", "HTTPS://abs.example.org")))
+        assertEquals(setOf(fp("https://opds.example.org/plain")), fpsOf(rows))
     }
 
     @Test
@@ -722,7 +745,7 @@ class ServerSourceDefinitionsTest {
         val url = "https://opds.example.org/feed/aB3dE5fG7hJ9kL1mN2pQ"
         val own = b.addServer("Mine", ServerType.Opds, url, emptyList())
         val defs = ServerSourceDefinitions(b, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, url, emptyList(), TEST_SALT)
 
         defs.apply(name, row("opds", url, ",\"enabled\":false", name = "Theirs"))
         assertEquals("Mine", b.getServer(own.id)!!.name)
@@ -735,7 +758,7 @@ class ServerSourceDefinitionsTest {
     // ---- final review: one value for one server however it was typed, names with an at sign, token-like path segments ----
 
     @Test
-    fun theSameServerTypedDifferentlyOnTwoPhonesIsOneRowWithOneValue() = runTest {
+    fun theSameServerTypedDifferentlyOnTwoPhonesHasOneFingerprint() = runTest {
         val a = registry()
         val b = registry()
         listOf(
@@ -749,7 +772,7 @@ class ServerSourceDefinitionsTest {
         val rowsA = ServerSourceDefinitions(a, emptyList()).current()
         val rowsB = ServerSourceDefinitions(b, emptyList()).current()
         assertEquals(3, rowsA.size)
-        assertEquals(rowsA, rowsB, "the values, not only the names: a row that differs is pushed again by each phone in turn")
+        assertEquals(fpsOf(rowsA), fpsOf(rowsB), "one fingerprint per server, however the address was typed")
         rowsA.forEach { (name, value) -> assertTrue(ServerSourceDefinitions(b, emptyList()).accepts(name, value), value) }
     }
 
@@ -793,9 +816,8 @@ class ServerSourceDefinitionsTest {
         (plain + secret).forEachIndexed { index, url -> a.addServer("Catalogue $index", ServerType.Opds, url, emptyList()) }
 
         val defs = ServerSourceDefinitions(a, emptyList())
-        assertEquals(plain.toSet(), defs.current().values.map { SourceDefinition.decode(it)!!.url }.toSet())
-        secret.forEach { url -> assertFalse(defs.accepts(SourceDefinition.nameOf(ServerType.Opds, url, emptyList()), row("opds", url)), url) }
-        plain.forEach { url -> assertTrue(defs.accepts(SourceDefinition.nameOf(ServerType.Opds, url, emptyList()), row("opds", url)), url) }
+        assertEquals(plain.map { fp(it) }.toSet(), fpsOf(defs.current()))
+        secret.forEach { url -> assertFalse(fp(url) in fpsOf(defs.current()), url) }
     }
 
     private fun pulledDefinition(name: String, url: String) =
@@ -869,14 +891,18 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun aPulledNewServerIsNotAppliedOverTheSameServerAddedHereAfterThePhoneWasRead() = runTest {
+    fun aPulledNewRowOfTheAddressAddedHereIsTakenOnceAndTheSetupKeepsItsAddress() = runTest {
         val a = registry()
         val owner = ServerSourceDefinitions(a, emptyList())
-        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://abs.example.org", emptyList())
-        a.addServer("Typed here", ServerType.Audiobookshelf, "https://abs.example.org")
+        val name = SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://abs.example.org", emptyList(), TEST_SALT)
+        val typed = a.addServer("Typed here", ServerType.Audiobookshelf, "https://abs.example.org")
 
-        assertFalse(owner.applyIfHeld(name, pulledDefinition("From the account", "https://abs.example.org"), null))
-        assertEquals(listOf("Typed here"), a.getAllServers().map { it.name })
+        assertTrue(owner.applyIfHeld(name, pulledDefinition("From the account", "https://abs.example.org"), null))
+        val after = a.getAllServers().single()
+        assertEquals(typed.id, after.id)
+        assertEquals("https://abs.example.org", after.baseUrl, "the address stays on the phone")
+        assertEquals(name, rowOf(after), "from now on only the row id counts")
+        assertFalse(after.rowFresh)
     }
 
     @Test
@@ -957,7 +983,10 @@ class ServerSourceDefinitionsTest {
         assertEquals(4, rows.size)
         val all = rows.values.joinToString("\n")
         listOf("hunter2", "pass=abc", "ab%2Fcd", "zzz").forEach { assertFalse(all.contains(it), "$it in $all") }
-        assertEquals(setOf("https://a.example.org/opds", "https://b.example.org/opds", "https://c.example.org/opds", "https://d.example.org/opds"), rows.values.map { SourceDefinition.decode(it)!!.url }.toSet())
+        assertEquals(
+            setOf("https://a.example.org/opds", "https://b.example.org/opds", "https://c.example.org/opds", "https://d.example.org/opds").map { fp(it) }.toSet(),
+            fpsOf(rows),
+        )
     }
 
     @Test
@@ -991,8 +1020,8 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
-    fun anEmailSignInNameSyncsAndATokenShapedOneDoesNot() = runTest {
-        assertEquals("reader@example.com", nameSyncedAs("reader@example.com"))
+    fun anEmailSignInNameNeverSyncsAndATokenShapedOneDoesNot() = runTest {
+        assertNull(nameSyncedAs("reader@example.com"), "an e-mail address is personal data: it stays on this phone")
         assertEquals("rok", nameSyncedAs("rok"))
         assertEquals("Maria K", nameSyncedAs("Maria K"))
         listOf(
@@ -1005,14 +1034,25 @@ class ServerSourceDefinitionsTest {
     }
 
     @Test
+    fun aPulledEmailSignInNameIsIgnoredAndTheLocalHintStays() = runTest {
+        val b = registry()
+        val cat = b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        b.saveAccount(cat.id, OpdsAccountDetails("mine", "pw"))
+        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList(), TEST_SALT)
+        ServerSourceDefinitions(b, emptyList()).apply(name, row("opds", "https://opds.example.org/feed", ",\"accountName\":\"someone@example.org\""))
+        assertEquals("mine", b.getServer(cat.id)!!.accountName)
+    }
+
+    @Test
     fun aPulledTokenShapedSignInNameIsIgnoredAndTheLocalHintStays() = runTest {
         val b = registry()
         val cat = b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         b.saveAccount(cat.id, OpdsAccountDetails("mine", "pw"))
-        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList(), TEST_SALT)
         ServerSourceDefinitions(b, emptyList()).apply(name, row("opds", "https://opds.example.org/feed", ",\"accountName\":\"sk4f9Ab3cD7eF1gH2iJ5kL\""))
         assertEquals("mine", b.getServer(cat.id)!!.accountName)
         val fresh = registry()
+        fresh.addServer("Typed here", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         ServerSourceDefinitions(fresh, emptyList()).apply(name, row("opds", "https://opds.example.org/feed", ",\"accountName\":\"sk4f9Ab3cD7eF1gH2iJ5kL\""))
         assertNull(fresh.getAllServers().single().accountName)
     }
@@ -1022,7 +1062,7 @@ class ServerSourceDefinitionsTest {
         val b = registry()
         val cat = b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         b.saveAccount(cat.id, OpdsAccountDetails("rok", "pw"))
-        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        val name = SourceDefinition.nameOf(ServerType.Opds, "https://opds.example.org/feed", emptyList(), TEST_SALT)
         val onB = ServerSourceDefinitions(b, emptyList())
         onB.apply(name, row("opds", "https://opds.example.org/feed", name = "Renamed"))
         assertEquals("rok", b.getServer(cat.id)!!.accountName)
@@ -1036,6 +1076,7 @@ class ServerSourceDefinitionsTest {
         val onA = ServerSourceDefinitions(a, emptyList())
         val onB = ServerSourceDefinitions(b, emptyList())
         val onePhone = a.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         a.saveAccount(onePhone.id, OpdsAccountDetails("rok", "pw"))
         onA.current().forEach { (n, v) -> onB.apply(n, v) }
         assertEquals("rok", b.getAllServers().single().accountName)
@@ -1073,6 +1114,7 @@ class ServerSourceDefinitionsTest {
         val onA = ServerSourceDefinitions(a, emptyList())
         val onB = ServerSourceDefinitions(b, emptyList())
         val cat = a.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         a.saveAccount(cat.id, OpdsAccountDetails("rok", "pw"))
         onA.current().forEach { (n, v) -> onB.apply(n, v) }
         val onBServer = b.getAllServers().single()
@@ -1101,6 +1143,7 @@ class ServerSourceDefinitionsTest {
         val onA = ServerSourceDefinitions(a, emptyList())
         val onB = ServerSourceDefinitions(b, emptyList())
         val cat = a.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
+        b.addServer("Home", ServerType.Opds, "https://opds.example.org/feed", emptyList())
         a.saveAccount(cat.id, OpdsAccountDetails("rok", "pw"))
         onA.current().forEach { (n, v) -> onB.apply(n, v) }
         assertEquals("rok", b.getAllServers().single().accountName)
@@ -1127,7 +1170,7 @@ class ServerSourceDefinitionsTest {
         val refused = listOf("https://user:123?x@h4.example.org", "https://secret?x@h5.example.org", "https://u:1234#x@h6.example.org", "https://h7.example.org:8080#a@b", "https://h8.example.org?e=a@b.com")
         (onlyBase.keys + refused).forEach { a.addServer("Cat", ServerType.Opds, it, emptyList()) }
         val rows = ServerSourceDefinitions(a, emptyList()).current().values
-        assertEquals(onlyBase.values.toSet(), rows.map { SourceDefinition.decode(it)!!.url }.toSet(), rows.joinToString("\n"))
+        assertEquals(onlyBase.values.map { fp(it) }.toSet(), fpsOf(ServerSourceDefinitions(a, emptyList()).current()), rows.joinToString("\n"))
         secrets.forEach { secret -> assertTrue(rows.none { it.contains(secret) }, "$secret in ${rows.joinToString("\n")}") }
     }
 
@@ -1163,9 +1206,9 @@ class ServerSourceDefinitionsTest {
 
         assertEquals(1, defs.current().size, text)
         assertTrue(listOf("SECRET", "rok-user", "other-user").none { it in text }, text)
-        // A pulled row naming the per-user path is not taken either.
+        // The per-user path stays on the phone: its row is withheld, never pushed.
         val url = "https://cloud.example.org/remote.php/dav/files/rok-user"
-        assertFalse(defs.accepts(SourceDefinition.nameOf(ServerType.Webdav, url, emptyList()), row("webdav", url)))
+        assertEquals(setOf(SourceDefinition.nameOf(ServerType.Webdav, url, emptyList(), TEST_SALT)), defs.withheldNamesForPush())
     }
 
     @Test
@@ -1179,9 +1222,10 @@ class ServerSourceDefinitionsTest {
         val rowA = onA.current()
         val rowB = onB.current()
 
-        rowB.forEach { (n, v) -> onA.apply(n, v) }
         rowA.forEach { (n, v) -> onB.apply(n, v) }
+        onB.current().forEach { (n, v) -> onA.apply(n, v) }
 
+        assertEquals(rowA.keys, onB.current().keys, "B took A's row for its setup")
         assertEquals(onA.current(), onB.current(), "both phones send one value, so nothing is pushed back and forth")
         assertEquals(listOf("id-1", "id-2", "id-3"), a.getAllServers().single().instanceIds.sorted())
     }
@@ -1203,7 +1247,7 @@ class ServerSourceDefinitionsTest {
         val url = "https://cloud.example.org/remote.php/dav/files/rok-user/"
         a.addServer("Nextcloud", ServerType.Webdav, url, emptyList())
         val defs = ServerSourceDefinitions(a, emptyList())
-        val rowName = SourceDefinition.nameOf(ServerType.Webdav, url.trimEnd('/'), emptyList())
+        val rowName = SourceDefinition.nameOf(ServerType.Webdav, url.trimEnd('/'), emptyList(), TEST_SALT)
 
         assertEquals(emptyMap(), defs.snapshot().values)
         assertEquals(setOf(rowName), defs.snapshot().withheld)

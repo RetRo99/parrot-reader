@@ -9,6 +9,10 @@ object CloudOAuthCallbackBridge {
         return CloudOAuthCallbackRegistry.handleRedirect(uri)
     }
 
+    fun onAppPaused() = CloudOAuthCallbackRegistry.onAppPaused()
+
+    fun consumeReturnFromBrowser(): Boolean = CloudOAuthCallbackRegistry.consumeReturnFromBrowser()
+
     fun cancelPending(message: String): Boolean {
         return CloudOAuthCallbackRegistry.cancelPending(message)
     }

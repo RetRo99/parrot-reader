@@ -32,6 +32,45 @@ import kotlin.test.assertTrue
 class ReaderSyncCoordinatorTest {
 
     @Test
+    fun `a narration double tap on an app voice span plays the overlay sentence the reader names`() = runTest {
+        // The 2026-12-10 user report: after Listen on a selection every double tap sent parrot-sentence-N
+        // and recorded narration restarted the chapter.
+        val bookController = FakeBookController()
+        val audio = FakePageAudioController()
+        val classUnderTest = ReaderSyncCoordinator(bookController)
+        classUnderTest.narrationSentence = { fragmentId, href ->
+            if (fragmentId == "parrot-sentence-8" && href == "chapter011.xhtml") "mo-7-4-2" else fragmentId
+        }
+        classUnderTest.startNarration(backgroundScope, audio)
+        runCurrent()
+
+        bookController.emitDoubleTap(SentenceDoubleTapEvent(fragmentId = "parrot-sentence-8", chapterHref = "chapter011.xhtml"))
+        runCurrent()
+
+        assertEquals(listOf("mo-7-4-2"), audio.playedFragments)
+        classUnderTest.close()
+    }
+
+    @Test
+    fun `a narration double tap switches the reader into listening`() = runTest {
+        // Owner, 2026-12-10: a double tap starts the recorded narration but the reader stayed out of listening.
+        val bookController = FakeBookController()
+        val audio = FakePageAudioController()
+        val classUnderTest = ReaderSyncCoordinator(bookController)
+        var entered = 0
+        classUnderTest.onNarrationDoubleTap = { entered++ }
+        classUnderTest.startNarration(backgroundScope, audio)
+        runCurrent()
+
+        bookController.emitDoubleTap(SentenceDoubleTapEvent(fragmentId = "mo-7-4-2", chapterHref = "chapter011.xhtml"))
+        runCurrent()
+
+        assertEquals(1, entered)
+        assertEquals(listOf("mo-7-4-2"), audio.playedFragments)
+        classUnderTest.close()
+    }
+
+    @Test
     fun `double tap starts active narration from tapped sentence`() = runTest {
         // Given
         val bookController = FakeBookController()
@@ -269,6 +308,35 @@ class ReaderSyncCoordinatorTest {
     }
 
     @Test
+    fun `while the reader is away each new narration sentence is lit where it is without moving the page`() = runTest {
+        // Owner's report and Parrot_A, 2026-12-10: sentences read while away were never drawn, so the page left
+        // kept a stale highlight, and paging back to the narration lit nothing until the next sentence began.
+        val book = FakeBookController()
+        val audio = FakePageAudioController()
+        val coordinator = ReaderSyncCoordinator(book)
+        coordinator.start(backgroundScope, audio)
+        runCurrent()
+        audio.isPlaying.value = true
+        audio.narration("chapter-1.xhtml", "s1")
+        runCurrent()
+        book.recordedPageTurnInputs.tryEmit(Unit)
+        runCurrent()
+        book.land("chapter-2.xhtml")
+        runCurrent()
+
+        audio.narration("chapter-1.xhtml", "s2")
+        runCurrent()
+        audio.narration("chapter-1.xhtml", "s3")
+        runCurrent()
+
+        assertTrue(coordinator.recordedAway.value)
+        assertEquals(listOf("s1"), book.followedSentences, "the page was pulled back to the narration")
+        assertEquals("chapter-2.xhtml", book.currentLocator.value.href)
+        assertEquals(listOf("s2", "s3"), book.drawnSentences)
+        coordinator.close()
+    }
+
+    @Test
     fun `a recorded resource on the facing page does not count as away`() = runTest {
         val book = FakeBookController()
         val audio = FakePageAudioController()
@@ -359,6 +427,44 @@ class ReaderSyncCoordinatorTest {
         book.currentLocator.value = book.currentLocator.value.copy(progression = .5)
         runCurrent()
         assertFalse(coordinator.recordedAway.value)
+        coordinator.close()
+    }
+
+    @Test
+    fun `a double tap's first narration sentence is shown even with paused narration kept from before`() = runTest {
+        // Owner's POCO and Parrot_A, 2026-12-10: the first locator of a double tap came before the player said it was
+        // playing, with the audio it had just loaded counted as retained, and was skipped; the page jumped a sentence later.
+        val book = FakeBookController()
+        val audio = FakePageAudioController().apply { retained = true }
+        // The sentence is not on the page shown (on the POCO the new player bar had just covered it).
+        book.sentenceVisibility = SentenceVisibilityResult(0.0, false)
+        val coordinator = ReaderSyncCoordinator(book)
+        coordinator.start(backgroundScope, audio)
+        runCurrent()
+
+        book.emitDoubleTap(SentenceDoubleTapEvent(fragmentId = "mo-1-5-2", chapterHref = "chapter-1.xhtml"))
+        runCurrent()
+        audio.narration("chapter-1.xhtml", "mo-1-5-2")
+        runCurrent()
+
+        assertEquals(listOf("mo-1-5-2"), book.followedSentences)
+        coordinator.close()
+    }
+
+    @Test
+    fun `a reopened reader still keeps the page for retained narration nobody played`() = runTest {
+        val book = FakeBookController()
+        val audio = FakePageAudioController().apply { retained = true }
+        // The sentence is not on the page shown (on the POCO the new player bar had just covered it).
+        book.sentenceVisibility = SentenceVisibilityResult(0.0, false)
+        val coordinator = ReaderSyncCoordinator(book)
+        coordinator.start(backgroundScope, audio)
+        runCurrent()
+
+        audio.narration("chapter-1.xhtml", "s9")
+        runCurrent()
+
+        assertEquals(emptyList(), book.followedSentences)
         coordinator.close()
     }
 
@@ -1066,6 +1172,10 @@ private class FakeBookController(
         applyHighlightWithPageTurn(locator, durationMs)
     }
 
+    override suspend fun drawSentenceHighlight(locator: LocatorState) {
+        locator.fragments?.firstOrNull()?.let(drawnSentences::add)
+    }
+
     override suspend fun highlightSentence(
         locator: LocatorState,
         sentenceDurationMs: Long,
@@ -1143,6 +1253,8 @@ private class FakePageAudioController : AudioController {
 
     override fun ownMovePending() = pending
     override fun wantsPageCheck() = checks
+    var retained = false
+    override fun hasRetainedPlayback() = retained
 
     override val audioPlaybackState: Flow<AudioPlaybackState> = flowOf()
     override val isPlaying = MutableStateFlow(false)
@@ -1158,7 +1270,8 @@ private class FakePageAudioController : AudioController {
     override fun setPlaybackSpeed(speed: Float) = Unit
     override fun skipForward() = Unit
     override fun skipBackward() = Unit
-    override fun playFromFragment(fragmentId: String, chapterHref: String?) { transportCalls += "play:$chapterHref" }
+    val playedFragments = mutableListOf<String>()
+    override fun playFromFragment(fragmentId: String, chapterHref: String?) { transportCalls += "play:$chapterHref"; playedFragments += fragmentId }
     override fun updatePositionForFragment(fragmentId: String) = Unit
     override fun dismissPermissionDeniedDialog() = Unit
     override fun setNowPlayingInfo(bookUuid: String, bookTitle: String, coverUrl: String?) = Unit

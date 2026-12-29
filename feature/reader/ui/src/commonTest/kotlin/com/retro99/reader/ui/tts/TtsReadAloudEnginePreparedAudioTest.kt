@@ -6,6 +6,10 @@ import co.touchlab.kermit.Severity
 import okio.Path
 
 import com.retro99.books.domain.model.BookType
+import com.retro99.preferences.testing.InMemoryPreferences
+import com.retro99.reader.domain.pronunciation.PronunciationLexicon
+import com.retro99.reader.domain.pronunciation.PronunciationRule
+import com.retro99.reader.domain.pronunciation.PronunciationScope
 import com.retro99.reader.ui.navigator.TtsPlaybackFailureReason
 import okio.FileNotFoundException
 import kotlin.coroutines.CoroutineContext
@@ -67,6 +71,44 @@ class TtsReadAloudEnginePreparedAudioTest {
         assertEquals(1.2f, player.pitch)
         assertEquals(6_666L, engine.currentSentenceDurationMs.value)
         assertEquals("kokoro:heart", engine.playingPreparedVoiceId.value)
+    }
+
+    @Test
+    fun `live start applies pronunciation only to sentences it will synthesize`() = runTest {
+        val spoken = mutableListOf<String>()
+        val originalWriters = Logger.config.logWriterList
+        val originalSeverity = Logger.config.minSeverity
+        val originalTrace = TtsTrace.enabled
+        val originalLexicon = SpokenTexts.testing
+        val writer = object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+                if (tag == TtsTrace.TAG) {
+                    TtsTrace.parse(message)?.takeIf { it.second == "spoken" }?.third?.get("text")?.let(spoken::add)
+                }
+            }
+        }
+        Logger.addLogWriter(writer)
+        Logger.setMinSeverity(Severity.Info)
+        TtsTrace.enabled = true
+        SpokenTexts.testing = PronunciationLexicon(InMemoryPreferences()).also {
+            it.save(bookId, PronunciationRule("Quay", "Key"), PronunciationScope.Book)
+        }
+        try {
+            val engine = createEngine()
+            engine.setPlaybackInfo(playbackInfo())
+            engine.setSentences(List(24) { index -> sentence("Quay is visible from deck $index.", index) })
+
+            play(engine, voiceId = "supertonic:9", rate = 1f, pitch = 1f)
+
+            assertEquals("Key is visible from deck 0.", source.synthesizedTexts.first())
+            assertTrue("Key_is_visible_from_deck_0." in spoken)
+            assertFalse("Key_is_visible_from_deck_23." in spoken, "a chapter with no prepared audio leaves distant sentences untouched")
+        } finally {
+            SpokenTexts.testing = originalLexicon
+            TtsTrace.enabled = originalTrace
+            Logger.setLogWriters(originalWriters)
+            Logger.setMinSeverity(originalSeverity)
+        }
     }
 
     @Test

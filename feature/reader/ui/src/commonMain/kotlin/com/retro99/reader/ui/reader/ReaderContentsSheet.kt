@@ -183,7 +183,8 @@ internal fun ReaderContentsSheet(
                                     currentFlatIndex = location?.flatIndex,
                                     chapterInfo = chapterInfo,
                                     chapterReadingTimeInfo = state.chapterReadingTimeInfo.takeIf { !journeyBookPanel || chapterInfo != null },
-                                    resourceProgression = currentPosition?.progression,
+                                    // A chapter over several files (pictures in their own) is measured whole (QA-BUG-NEW-user-email-4).
+                                    resourceProgression = state.contentsChapterSpanProgress() ?: currentPosition?.progression,
                                     isEink = eink,
                                     onToggleGroup = onToggleGroup,
                                     onNavigateToHref = onChapterClick,
@@ -201,6 +202,8 @@ internal fun ReaderContentsSheet(
 
                         ContentsTab.SAVED -> SavedBookList(
                             items = state.saved.items,
+                            length = state.bookLength,
+                            entries = com.retro99.saved.ui.savedPositionEntries(state.bookSearchReadingOrder, state.chapterStartProgressions, state.bookLength?.positions),
                             filter = state.saved.filter,
                             onFilter = { onSaved(SavedAction.SetFilter(it)) },
                             isEditing = state.saved.isEditing,

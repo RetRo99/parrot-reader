@@ -15,3 +15,12 @@ export function settleWait(loadedAt, now) {
 export function turnEndsHold(kind) {
     return kind !== "page";
 }
+
+// A selection makes the reader area flip between two heights a pixel apart (601 and 602 on a 1024x768 window, QA-BUG-3140);
+// each flip is a size change, and the move back to the place that follows clears the reader's selection at mouse-up.
+// A step this small is layout rounding, not a resize: `prev` and `now` are [width, height]; null `prev` is the first size.
+// shortcut: 2 px for both sides, measured at one window size; raise it if rounding at another size flips by more.
+export const SIZE_JITTER = 2;
+export function sizeChanged(prev, now) {
+    return !prev || Math.abs(now[0] - prev[0]) > SIZE_JITTER || Math.abs(now[1] - prev[1]) > SIZE_JITTER;
+}

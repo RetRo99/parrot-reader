@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 /** Cast's quote marks come from the language's own string, and the sleep timer's fade-out copy is translated everywhere. */
 class CastStringsTest {
-    private val languages = listOf("de", "es", "fr", "pt", "it")
+    private val languages = translatedLanguages
 
     private fun string(language: String?, name: String): String? {
         val dir = if (language == null) "values" else "values-$language"
@@ -21,6 +21,21 @@ class CastStringsTest {
         val expected = mapOf(
             null to ("“" to "”"), "de" to ("„" to "“"), "es" to ("«" to "»"),
             "fr" to ("« " to " »"), "pt" to ("“" to "”"), "it" to ("«" to "»"),
+            "sl" to ("„" to "“"),
+            "nl" to ("“" to "”"),
+            "pl" to ("„" to "”"),
+            "sv" to ("”" to "”"),
+            "da" to ("»" to "«"),
+            "nb" to ("«" to "»"),
+            "fi" to ("”" to "”"),
+            "cs" to ("„" to "“"),
+            "hu" to ("„" to "”"),
+            "ro" to ("„" to "”"),
+            "uk" to ("«" to "»"),
+            "ru" to ("«" to "»"),
+            "tr" to ("“" to "”"),
+            "el" to ("«" to "»"),
+            "hr" to ("„" to "“"),
         )
         for ((language, marks) in expected) {
             val text = assertNotNull(string(language, "cast_quoted"), "cast_quoted missing in ${language ?: "en"}")

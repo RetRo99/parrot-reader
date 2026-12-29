@@ -5,6 +5,7 @@ import com.retro99.base.AppInitializer
 import com.retro99.database.api.favorites.FavoritesDatabase
 import com.retro99.database.api.library.LibraryBooksDatabase
 import com.retro99.preferences.api.Preferences
+import com.retro99.server.parrotcloud.ParrotCloudAddressSalt
 import com.retro99.user.api.UserRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class AppPreferenceSyncInitializer(
     @Provided private val sync: AppPreferenceSync,
     @Provided private val favorites: FavoritesDatabase,
     @Provided private val library: LibraryBooksDatabase,
+    @Provided private val addressSalt: ParrotCloudAddressSalt,
 ) : AppInitializer {
     @OptIn(FlowPreview::class)
     override fun initialize() {
@@ -55,6 +57,8 @@ class AppPreferenceSyncInitializer(
                 .onStart { emit(Unit) }
                 .debounce(500)
                 .collect {
+                    // The account's salt names every definition row: fetched here, before the pass that needs it (a failure leaves it for the retry).
+                    runCatching { addressSalt.ensure() }.onFailure { log.w(it) { "address salt not fetched" } }
                     val done = runCatching { sync.reconcileAfterChange() }.onFailure { log.w(it) { "reconcile failed" } }.getOrDefault(false)
                     // A row its owner could not take is tried again a little later, three times; after that at the next pass, change or start.
                     if (done) failed = 0 else RETRY_AFTER.getOrNull(failed++)?.let { wait -> scope.launch { delay(wait); sync.owe() } }

@@ -40,8 +40,11 @@ class OnboardingController(
     fun back() = move(OnboardingNav.back(_state.value, flow))
 
     fun finish() {
-        apply(OnboardingNav.finish(_state.value).copy(finishedAtMs = now()), listOf(OnboardingEvent.Finish))
+        apply(OnboardingNav.finish(_state.value).copy(finishedAtMs = now()), listOf(OnboardingEvent.Finish()))
     }
+
+    /** Skip already saved the finished setup; the person has now left it, so the one finish event goes out. */
+    fun leftBySkip() = apply(_state.value, listOf(OnboardingEvent.Finish(OnboardingEvent.Finish.EXIT_SKIPPED)))
 
     /** A source was picked on the book step: its screen opens over setup, which is not touched (no book change, no finish, no voice download). */
     fun pickSource(source: SetupSource) = Unit

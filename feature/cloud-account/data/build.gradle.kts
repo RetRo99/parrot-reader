@@ -23,6 +23,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.koin.core)
+            implementation(libs.kermit)
             api(libs.koin.annotations)
             implementation(libs.coroutines)
             implementation(libs.serialization)

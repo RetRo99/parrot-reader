@@ -29,7 +29,7 @@ const val CLOUD_BOOK_STORAGE_OFF = "cloud_book_storage_off"
 /** The reading and the fail-closed rule; the Supabase read itself is [readFlag]. */
 class CloudBookStorageState(
     private val readFlag: suspend () -> Boolean?,
-    private val isSignedIn: () -> Boolean,
+    private val isSignedIn: suspend () -> Boolean,
 ) : CloudBookStorage {
     private val state = MutableStateFlow(false)
 

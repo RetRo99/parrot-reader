@@ -95,6 +95,27 @@ class ReaderAudioSheetA11yTest {
         rule.onNode(hasText("Underlying reader action")).assertExists()
     }
 
+    @Test fun chapterPreparationOfferShowsOnlyWhenEligibleAndKeepsTransportAvailable() {
+        var offer by mutableStateOf(false)
+        val answers = mutableListOf<Boolean>()
+        rule.setContent {
+            ParrotTheme(EmberMode.Day) {
+                ReaderAudioSheet(
+                    sheet(false).copy(isPlaying = true, showChapterPreparationOffer = offer),
+                    false, false,
+                    actions.copy(onAnswerChapterPreparationOffer = { answers.add(it) }),
+                )
+            }
+        }
+        rule.onNode(hasText("Prepare the next chapter for smoother playback?")).assertDoesNotExist()
+        rule.runOnIdle { offer = true }
+        rule.onNode(hasText("Prepare the next chapter for smoother playback?")).assertExists()
+        rule.onNode(hasContentDescription("Pause")).assertExists()
+        rule.onNode(hasText("Prepare chapter")).performScrollTo().performClick()
+        rule.onNode(hasText("Keep listening")).performScrollTo().performClick()
+        assertEquals(listOf(true, false), answers)
+    }
+
     @Test fun panelTitleIsAHeading() {
         rule.setContent {
             ParrotTheme(EmberMode.Day) { ReaderAudioSheet(sheet(narration = false), false, false, actions) }

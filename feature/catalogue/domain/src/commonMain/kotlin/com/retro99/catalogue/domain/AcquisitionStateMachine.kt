@@ -1,6 +1,7 @@
 package com.retro99.catalogue.domain
 
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Connection
+import com.retro99.catalogue.domain.AcquisitionFailureReason.ConversionTooLarge
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Invalid
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Protected
 import com.retro99.catalogue.domain.AcquisitionFailureReason.Refused
@@ -58,10 +59,9 @@ sealed interface AcquisitionTransition {
 /** The legal moves of a catalogue download. Pure: no clock, no storage, no network. */
 object AcquisitionStateMachine {
     private val downloadFailures = setOf(Connection, TooLarge, Storage, Refused, SignIn)
-    private val checkFailures = setOf(Invalid, Protected, Storage)
-    private val addFailures = setOf(Invalid, Storage)
+    private val checkFailures = setOf(Invalid, Protected, ConversionTooLarge, Storage)
+    private val addFailures = setOf(Invalid, Protected, ConversionTooLarge, Storage)
     private val retryable = setOf(Connection, Storage, Refused)
-    private val dismissible = setOf(TooLarge, Invalid, Protected)
 
     fun transition(state: AcquisitionState, event: AcquisitionEvent): AcquisitionTransition = when (event) {
         AcquisitionEvent.Start -> move(state == Waiting, Downloading)
@@ -81,7 +81,7 @@ object AcquisitionStateMachine {
         AcquisitionEvent.SignedIn -> move(state == Failed(SignIn), Waiting)
         AcquisitionEvent.StartAgain -> move(state == Interrupted, Waiting)
         AcquisitionEvent.Dismiss ->
-            if (state is Failed && state.reason in dismissible) AcquisitionTransition.Removed else AcquisitionTransition.Rejected
+            if (state is Failed && state.reason.isDismissible) AcquisitionTransition.Removed else AcquisitionTransition.Rejected
         AcquisitionEvent.Cancel ->
             if (state.isFinished) AcquisitionTransition.Rejected else AcquisitionTransition.Removed
         AcquisitionEvent.AppRestarted -> AcquisitionTransition.To(if (state.isRunning) Interrupted else state)

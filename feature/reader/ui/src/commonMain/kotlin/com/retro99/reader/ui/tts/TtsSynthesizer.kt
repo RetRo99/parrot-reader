@@ -17,6 +17,8 @@ data class TtsSynthesisResult(
     val durationMs: Long? = null,
     /** A prepared file's recorded encoder priming, skipped when it plays (RA-25); [durationMs] is without it. */
     val primingUs: Long? = null,
+    /** Answered from the cache, not made: its work time says nothing of how fast the voice is. */
+    val cached: Boolean = false,
 )
 
 interface TtsSynthesizer {

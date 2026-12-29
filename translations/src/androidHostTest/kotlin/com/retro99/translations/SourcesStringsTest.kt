@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 /** QA-BUG-2127: You > Sync & sources (title, subtitle, status lines, buttons) stayed English in German and Portuguese. */
 class SourcesStringsTest {
-    private val languages = listOf("de", "es", "fr", "pt", "it")
+    private val languages = translatedLanguages
     private val names = listOf(
         "sources_title", "sources_subtitle", "sources_connected", "sources_syncing", "sources_failed", "sources_signed_out",
         "sources_not_set_up", "sources_offline", "sources_off", "sources_loading", "sources_connect", "sources_check",

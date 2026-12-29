@@ -113,7 +113,7 @@ class OnboardingViewModel(
         emit = { analytics.logEvent(OnboardingEventMapper.toAnalytics(it)) },
     )
 
-    private val purchase = PlanPurchaseModel(viewModelScope, debugPurchase(debug.paywall))
+    private val purchase = PlanPurchaseModel(viewModelScope, analytics::logEvent, debugPurchase(debug.paywall))
 
     /** The `plan` step's plans and purchase; a purchase that goes through picks the plan and moves on, unless the person has left the step. */
     val planHooks = PlanHooks(PaywallPlans.withFree(flags.paywall().plans), purchase.state) { id ->
@@ -127,7 +127,13 @@ class OnboardingViewModel(
 
     init {
         // Leaving `plan` drops a purchase in flight, so neither its pending state nor a late result shows on another step.
-        viewModelScope.launch { controller.state.collect { if (it.stepId != StepId.Plan) purchase.cancel() } }
+        // The plan step is the paid-tier offer (QA-BUG-3301): paywall_viewed once per time it is shown.
+        viewModelScope.launch {
+            controller.state.collect {
+                purchase.planStepShown(it.stepId == StepId.Plan)
+                if (it.stepId != StepId.Plan) purchase.cancel()
+            }
+        }
     }
 
     private val _file = MutableStateFlow(FileStatus.Idle)
@@ -232,6 +238,7 @@ class OnboardingViewModel(
     fun afterSkip(onFinished: () -> Unit) {
         if (!startLeaving()) return
         val s = controller.state.value
+        controller.leftBySkip()
         skipLogin()
         viewModelScope.launch {
             applyTextSize(s.textSize)

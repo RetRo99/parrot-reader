@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.retro99.base.nowMillis
+import com.retro99.base.ui.compose.verticalScrollOnPage
 import com.retro99.base.ui.compose.CredentialFormArea
 import com.retro99.base.ui.compose.CredentialInput
 import com.retro99.base.ui.compose.Ember
@@ -238,7 +239,7 @@ fun KosyncSettingsContent(
         if (account == null) {
             FormPage(state, web, connectorUrl, onIntent)
         } else {
-            Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.weight(1f).fillMaxWidth().verticalScrollOnPage(), contentAlignment = Alignment.TopCenter) {
                 Column(
                     Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -308,7 +309,7 @@ private fun ColumnScope.FormPage(state: KosyncSettingsViewState, web: Boolean, c
         onPasswordChange = { onIntent(KosyncSettingsIntent.OnPasswordChanged(it)) },
         onSubmit = { if (state.canSignIn) onIntent(KosyncSettingsIntent.OnSignInClicked) },
     )
-    Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.weight(1f).fillMaxWidth().verticalScrollOnPage(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

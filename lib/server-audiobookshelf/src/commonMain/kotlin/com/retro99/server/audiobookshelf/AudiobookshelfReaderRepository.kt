@@ -11,6 +11,7 @@ import com.retro99.server.api.ServerNetworkClient
 import com.retro99.server.api.ServerPosition
 import com.retro99.server.api.ServerPositionLocalSource
 import com.retro99.server.api.ServerReaderRepository
+import com.retro99.server.audiobookshelf.model.AudiobookshelfMeApiModel
 import com.retro99.server.audiobookshelf.model.AudiobookshelfMediaProgressApiModel
 import com.retro99.server.audiobookshelf.model.toServerPosition
 import retro99.network.api.get
@@ -71,5 +72,20 @@ class AudiobookshelfReaderRepository(
                 readingOrderHrefs = { readingOrderHrefs(bookUuid) },
             ),
         )
+    }
+
+    /** Every place the user has, in one request (`GET /api/me`), instead of one request per book. */
+    override suspend fun getRemotePositions(bookUuids: Collection<String>): Map<String, ServerPosition?> {
+        if (bookUuids.size < 2) return super.getRemotePositions(bookUuids)
+        val me = networkClient.get<AudiobookshelfMeApiModel>(path = "/api/me").getOrElse { return emptyMap() }
+        val byItem = me.mediaProgress.filter { model -> model.episodeId == null }.associateBy { model -> model.libraryItemId }
+        return bookUuids.associateWith { uuid ->
+            byItem[uuid]?.toServerPosition(
+                bookUuid = uuid,
+                serverId = serverId,
+                trackDurationsMs = trackDurationsMs(uuid),
+                readingOrderHrefs = { readingOrderHrefs(uuid) },
+            )
+        }
     }
 }

@@ -4,7 +4,6 @@ import com.retro99.reader.domain.model.ConflictDecision
 import com.retro99.reader.domain.model.PositionDomainModel
 import com.retro99.reader.domain.model.ReadingProgressResult
 import com.retro99.reader.domain.model.conflictDecision
-import com.retro99.server.api.KOSYNC_SOURCE_DEVICE_PREFIX
 import com.retro99.reader.domain.usecase.arrivalConflict
 import com.retro99.reader.ui.model.PositionSettleUi
 
@@ -61,11 +60,11 @@ internal fun ReaderViewState.isInUse(): Boolean =
         saved.dictionaryEntry != null || saved.lookUp != null || saved.isExportVisible
 
 /**
- * A place from KOReader sync that arrives after the open's wait for it (a slow server) moves the open reader only when the
+ * A place from any server (KOReader sync, Storyteller, Audiobookshelf, Parrot Cloud) that arrives after the open's wait for it (a slow server) moves the open reader only when the
  * person has not touched it at all since it opened (no page turn, no panel, no search, no selection), the answer came within
  * [LATE_ARRIVAL_WINDOW_MILLIS], the book has been open no longer than [OPEN_TOO_LONG_MILLIS], and the place is newer and
  * further on: the same answer the open would have given had the server been quick. In every other case [readerArrivalBar]
- * offers it as for any arrival. Places from other destinations keep that rule and never move the screen.
+ * offers it as for any arrival.
  */
 internal fun readerArrivalMovesOpenReader(
     state: ReaderViewState,
@@ -77,8 +76,8 @@ internal fun readerArrivalMovesOpenReader(
     if (activity.touched || state.isInUse()) return false
     if (activity.sinceRequestMillis > LATE_ARRIVAL_WINDOW_MILLIS || activity.openForMillis > OPEN_TOO_LONG_MILLIS) return false
     if (state.blocksPositionSave || state.isResolvingConflict) return false
-    if (arrived.sourceDeviceId?.startsWith(KOSYNC_SOURCE_DEVICE_PREFIX) != true) return false
-    val position = opened ?: return false
+    // A book that opened with no place at all (a first open that beat the server) has nothing to weigh the arrival against.
+    val position = opened ?: return true
     return conflictDecision(position, arrived) is ConflictDecision.MoveToOther
 }
 

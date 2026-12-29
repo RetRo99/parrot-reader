@@ -12,8 +12,8 @@ class SourceDefinitionAddressTest {
             assertEquals("https://host.example.org/books", SourceDefinition.canonicalUrl(typed), typed)
             assertTrue(ServerAddress.sameServer(typed.let { if ("://" in it) it else "https://$it" }, "https://host.example.org/books"), typed)
             assertEquals(
-                SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://host.example.org/books", emptyList()),
-                SourceDefinition.nameOf(ServerType.Audiobookshelf, typed, emptyList()),
+                SourceDefinition.nameOf(ServerType.Audiobookshelf, "https://host.example.org/books", emptyList(), ByteArray(16) { it.toByte() }),
+                SourceDefinition.nameOf(ServerType.Audiobookshelf, typed, emptyList(), ByteArray(16) { it.toByte() }),
                 typed,
             )
         }

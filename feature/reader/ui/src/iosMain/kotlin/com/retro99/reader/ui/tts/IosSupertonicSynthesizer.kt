@@ -11,7 +11,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import okio.FileSystem
 import okio.Path
 import kotlin.concurrent.atomics.AtomicInt
@@ -102,7 +101,7 @@ class IosSupertonicTtsSynthesizer(
 
     private suspend fun synthesizeLoaded(text: String, voiceId: String?, rate: Float, outputFile: Path, language: String?): TtsSynthesisResult {
         repeat(2) { attempt ->
-            if (!ensureLoaded()) return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Supertonic model unavailable")
+            if (!ensureLoaded(warmUp = false)) return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Supertonic model unavailable")
             var released = false
             val result = synthesizeOnce(text, voiceId, rate, outputFile, language) { released = true }
             // Let go of between the load and this synthesis (another engine's switch): asked and loaded again once, never silent.
@@ -131,12 +130,12 @@ class IosSupertonicTtsSynthesizer(
                 val tts = engine ?: return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Supertonic engine released").also { onReleased() }
                 sampleRate = tts.sampleRate
                 val generate: suspend () -> FloatArray? = {
-                    withContext(dispatcher) {
+                    runTerminable(dispatcher, tts::terminate) {
                         tts.generate(
                             text = text,
                             speakerId = voiceId?.substringAfter(':', "")?.toIntOrNull() ?: 0,
                             speed = rate.coerceIn(TtsSpeechRate.MIN, TtsSpeechRate.MAX),
-                            steps = GENERATION_STEPS,
+                            steps = SUPERTONIC_GENERATION_STEPS,
                             language = supertonicLanguage(language),
                         ) { job?.isActive == false || stopGeneration.load() != generation }
                     }
@@ -196,14 +195,14 @@ class IosSupertonicTtsSynthesizer(
      * asked even when the model is loaded, before this engine's own lock (lock order: guard, then engine; admission may release the
      * other engine): its answer is atomic with a memory warning's release, so nothing goes on to use a model being let go of.
      */
-    private suspend fun ensureLoaded(): Boolean {
+    private suspend fun ensureLoaded(warmUp: Boolean = true): Boolean {
         if (!termsStore.hasAcceptedCurrentTerms()) return false.also { logNoTerms() }
-        if (guard == null) return engine != null || load()
+        if (guard == null) return engine != null || load(warmUp)
         repeat(MAX_ASKS) {
             if (engine == null && modelManager.supertonicModelFilesIfPresent() == null) return false
             when (guard.acquire(NeuralVoicePackage.SUPERTONIC, NeuralModelNeeds.SUPERTONIC_BYTES)) {
                 NeuralMemoryGuard.Admission.REFUSED -> return false
-                NeuralMemoryGuard.Admission.LOAD -> return load()
+                NeuralMemoryGuard.Admission.LOAD -> return load(warmUp)
                 // Gone again right after the answer (another engine's switch): ask again.
                 NeuralMemoryGuard.Admission.LOADED -> if (engine != null) return true
             }
@@ -212,17 +211,16 @@ class IosSupertonicTtsSynthesizer(
     }
 
     /** The load the guard admitted; it always ends the guard's "loading". */
-    private suspend fun load(): Boolean {
+    private suspend fun load(warmUp: Boolean): Boolean {
         try {
             val dir = modelManager.supertonicModelFilesIfPresent()?.vocoder?.parent ?: return false
             val loaded = mutex.withLock {
                 if (engine != null) return@withLock true
                 try {
-                    val load: suspend () -> SupertonicOnnx = {
-                        val tts = withContext(dispatcher) { openEngine(dir) }
-                        // The first sentence should not pay the one-time graph and kernel set-up.
-                        withContext(dispatcher) { runCatching { tts.generate(WARMUP_TEXT, 0, 1f, GENERATION_STEPS) } }
-                        tts
+                    val load = suspend {
+                        openOnnxModel(dispatcher, open = { openEngine(dir) }) { model ->
+                            if (warmUp) runCatching { model.generate(WARMUP_TEXT, 0, 1f, SUPERTONIC_GENERATION_STEPS) }
+                        }
                     }
                     val tts = if (guard != null) guard.measured("supertonic load", load) else load()
                     engine = tts
@@ -249,8 +247,5 @@ class IosSupertonicTtsSynthesizer(
         const val TAG = "IosSupertonicTts"
         const val WARMUP_TEXT = "a"
         const val MAX_ASKS = 3
-
-        // As Android's SupertonicOnnxSynthesizer.
-        const val GENERATION_STEPS = 8
     }
 }

@@ -58,11 +58,11 @@ object IosSupertonicSelfTest {
         try {
             val loadStart = TimeSource.Monotonic.markNow()
             val tts = openSupertonicOnnx(packDir.toPath()).also { engine = it }
-            tts.generate("a", 0, 1f, STEPS)
+            tts.generate("a", 0, 1f, SUPERTONIC_GENERATION_STEPS)
             lines += "load+warmup ms=${loadStart.elapsedNow().inWholeMilliseconds} speakers=${tts.numSpeakers}"
             for (label in listOf("cold", "warm")) {
                 val start = TimeSource.Monotonic.markNow()
-                val samples = tts.generate(SENTENCE, 0, 1f, STEPS) ?: error("cancelled")
+                val samples = tts.generate(SENTENCE, 0, 1f, SUPERTONIC_GENERATION_STEPS) ?: error("cancelled")
                 val ms = start.elapsedNow().inWholeMilliseconds
                 val durationMs = samples.size * 1_000L / tts.sampleRate
                 lines += "$label generate ms=$ms sampleRate=${tts.sampleRate} samples=${samples.size} " +
@@ -79,7 +79,6 @@ object IosSupertonicSelfTest {
     }
 
     // As Android's SupertonicOnnxSynthesizer.
-    private const val STEPS = 8
     private const val SENTENCE =
         "The parrot read the whole chapter aloud, and nobody in the library minded at all."
 }

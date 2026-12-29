@@ -5,6 +5,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PiperOnnxTest {
@@ -12,9 +13,11 @@ class PiperOnnxTest {
     private class FakeSession(private val samplesPerRun: Int = 100) : OnnxSession {
         override val metadata: Map<String, String> = emptyMap()
         val calls = mutableListOf<List<OnnxTensorData>>()
+        val outputs = mutableListOf<FloatArray>()
         override fun run(inputs: List<OnnxTensorData>): OnnxTensorData.Floats {
             calls += inputs
-            return OnnxTensorData.Floats(FloatArray(samplesPerRun) { 0.5f }, longArrayOf(1, samplesPerRun.toLong()))
+            val samples = FloatArray(samplesPerRun) { 0.5f }.also(outputs::add)
+            return OnnxTensorData.Floats(samples, longArrayOf(1, samplesPerRun.toLong()))
         }
         override fun close() {}
     }
@@ -47,6 +50,13 @@ class PiperOnnxTest {
         val session = FakeSession()
         PiperOnnx(session, voiceJson).generate("a", speed = 2f)
         assertEquals(0.5f, floats(session.calls.single()[2])[1])
+    }
+
+    @Test
+    fun `a single sentence keeps its samples without joining`() {
+        val session = FakeSession()
+        val audio = PiperOnnx(session, voiceJson).generate("a.", speed = 1f)
+        assertSame(session.outputs.single(), audio)
     }
 
     @Test

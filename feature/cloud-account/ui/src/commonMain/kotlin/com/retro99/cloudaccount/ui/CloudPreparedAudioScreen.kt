@@ -60,6 +60,8 @@ import com.retro99.base.ui.compose.EmberTopBar
 import com.retro99.base.ui.compose.LocalWindowWidthClass
 import com.retro99.base.ui.compose.WindowWidthClass
 import com.retro99.base.ui.compose.centredMaxWidth
+import com.retro99.base.ui.compose.offerToPageScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.retro99.base.ui.compose.clipFill
 import com.retro99.base.ui.replay.noSessionReplay
 import com.retro99.cloudaccount.domain.CloudPreparedAudioBook
@@ -187,8 +189,11 @@ private fun PreparedAudioList(
     val summary = pluralStringResource(PluralRes.parrot_cloud_audio_summary, books.size, formatByteSize(state.totalBytes), books.size)
     val removing = state.removingBytes
     val summaryLine = if (removing > 0) "$summary · ${stringResource(StringRes.parrot_cloud_audio_being_removed, formatByteSize(removing))}" else summary
+    val listState = rememberLazyListState()
+    offerToPageScroll(listState)
     LazyColumn(
         modifier = Modifier.fillMaxSize().then(column),
+        state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

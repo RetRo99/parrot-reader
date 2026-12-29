@@ -156,7 +156,7 @@ interface SpeechEndpointSettings {
 
 /** A server's answer made safe to store and play. */
 object SpeechWav {
-    /** The audio of [bytes] as a canonical 44-byte-header 16-bit PCM WAV (mono or stereo), or null when it is anything else or empty. */
+    /** A canonical 16-bit PCM WAV, or null for unsupported or empty audio. May repair the header of the caller-owned [bytes] in place. */
     fun normalize(bytes: ByteArray): ByteArray? {
         if (bytes.size < 12 || !bytes.hasTag(0, "RIFF") || !bytes.hasTag(8, "WAVE")) return null
         var channels = 0
@@ -179,10 +179,15 @@ object SpeechWav {
                 var length = if (size == 0L || size > room) room else size
                 length -= length % frame
                 if (length <= 0) return null
-                // One allocation for the answer (the 44-byte header, then the audio): no second and third copy of a large body.
-                val out = ByteArray(44 + length.toInt())
-                header(channels, rate, length.toInt()).copyInto(out)
-                bytes.copyInto(out, 44, body, body + length.toInt())
+                val pcmSize = length.toInt()
+                val out = if (body == WAV_HEADER_SIZE && length == room) {
+                    bytes
+                } else {
+                    ByteArray(WAV_HEADER_SIZE + pcmSize).also { normalized ->
+                        bytes.copyInto(normalized, WAV_HEADER_SIZE, body, body + pcmSize)
+                    }
+                }
+                writeHeader(out, channels, rate.toInt(), pcmSize)
                 return out
             }
             if (size > bytes.size - body) return null
@@ -191,10 +196,30 @@ object SpeechWav {
         return null
     }
 
-    private fun header(channels: Int, rate: Long, length: Int): ByteArray {
-        fun le(value: Long, count: Int) = ByteArray(count) { ((value shr (8 * it)) and 0xFF).toByte() }
-        return "RIFF".encodeToByteArray() + le(36L + length, 4) + "WAVEfmt ".encodeToByteArray() + le(16, 4) + le(1, 2) + le(channels.toLong(), 2) +
-            le(rate, 4) + le(rate * channels * 2, 4) + le(channels * 2L, 2) + le(16, 2) + "data".encodeToByteArray() + le(length.toLong(), 4)
+    private const val WAV_HEADER_SIZE = 44
+
+    private fun writeHeader(out: ByteArray, channels: Int, rate: Int, length: Int) {
+        val frameSize = channels * 2
+        out.writeTag(0, "RIFF")
+        out.writeLe(4, WAV_HEADER_SIZE - 8 + length, 4)
+        out.writeTag(8, "WAVEfmt ")
+        out.writeLe(16, 16, 4)
+        out.writeLe(20, 1, 2)
+        out.writeLe(22, channels, 2)
+        out.writeLe(24, rate, 4)
+        out.writeLe(28, rate * frameSize, 4)
+        out.writeLe(32, frameSize, 2)
+        out.writeLe(34, 16, 2)
+        out.writeTag(36, "data")
+        out.writeLe(40, length, 4)
+    }
+
+    private fun ByteArray.writeTag(at: Int, tag: String) {
+        for (index in tag.indices) this[at + index] = tag[index].code.toByte()
+    }
+
+    private fun ByteArray.writeLe(at: Int, value: Int, count: Int) {
+        for (index in 0 until count) this[at + index] = (value ushr (8 * index)).toByte()
     }
 
     private fun ByteArray.hasTag(at: Int, tag: String) = at + 4 <= size && (0 until 4).all { this[at + it] == tag[it].code.toByte() }

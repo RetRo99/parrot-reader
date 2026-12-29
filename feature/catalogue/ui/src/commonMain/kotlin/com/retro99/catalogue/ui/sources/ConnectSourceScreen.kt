@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.sources
 
+import com.retro99.base.ui.compose.CentredPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -75,46 +76,48 @@ fun ConnectSourceScreen(
         runCatching { focus.requestFocus() }
         onFocusHandled()
     }
-    Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
-        EmberTopBar(title = stringResource(StringRes.connect_source_title), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 22.dp)) {
-            Spacer(Modifier.height(8.dp))
-            if (connectedCount == 0) {
-                EmberEmptyState(
-                    title = stringResource(StringRes.connect_empty_title),
-                    message = stringResource(StringRes.connect_empty_message),
-                    icon = Icons.Outlined.Dns,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
-            }
-            if (connectedCount != null && connectedCount > 0) guide.HintSlot("cn-done")
-            CatalogueCard {
-                connectSourceKinds(webdav, dropbox).forEachIndexed { index, kind ->
-                    if (index > 0) EmberDivider()
-                    val title = when (kind) {
-                        ConnectSourceKind.Opds -> stringResource(StringRes.connect_source_opds_title)
-                        ConnectSourceKind.Audiobookshelf -> "Audiobookshelf"
-                        ConnectSourceKind.Storyteller -> "Storyteller"
-                        ConnectSourceKind.Webdav -> "WebDAV"
-                        ConnectSourceKind.Dropbox -> "Dropbox"
-                    }
-                    ClickableCatalogueRow(
-                        title = title,
-                        subtitle = stringResource(
-                            when (kind) {
-                                ConnectSourceKind.Opds -> StringRes.connect_source_opds_detail
-                                ConnectSourceKind.Audiobookshelf, ConnectSourceKind.Storyteller -> StringRes.connect_source_abs_detail
-                                ConnectSourceKind.Webdav -> StringRes.connect_source_webdav_detail
-                                ConnectSourceKind.Dropbox -> StringRes.connect_source_dropbox_detail
-                            },
-                        ),
-                        marker = connectSourceMarker(title),
-                        onClick = { onChoose(kind) },
-                        modifier = if (kind == focusKind) Modifier.focusRequester(focus) else Modifier,
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
+            EmberTopBar(title = stringResource(StringRes.connect_source_title), onBack = onBack)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).readingColumn().padding(horizontal = 22.dp)) {
+                Spacer(Modifier.height(8.dp))
+                if (connectedCount == 0) {
+                    EmberEmptyState(
+                        title = stringResource(StringRes.connect_empty_title),
+                        message = stringResource(StringRes.connect_empty_message),
+                        icon = Icons.Outlined.Dns,
+                        modifier = Modifier.padding(bottom = 16.dp),
                     )
                 }
+                if (connectedCount != null && connectedCount > 0) guide.HintSlot("cn-done")
+                CatalogueCard {
+                    connectSourceKinds(webdav, dropbox).forEachIndexed { index, kind ->
+                        if (index > 0) EmberDivider()
+                        val title = when (kind) {
+                            ConnectSourceKind.Opds -> stringResource(StringRes.connect_source_opds_title)
+                            ConnectSourceKind.Audiobookshelf -> "Audiobookshelf"
+                            ConnectSourceKind.Storyteller -> "Storyteller"
+                            ConnectSourceKind.Webdav -> "WebDAV"
+                            ConnectSourceKind.Dropbox -> "Dropbox"
+                        }
+                        ClickableCatalogueRow(
+                            title = title,
+                            subtitle = stringResource(
+                                when (kind) {
+                                    ConnectSourceKind.Opds -> StringRes.connect_source_opds_detail
+                                    ConnectSourceKind.Audiobookshelf, ConnectSourceKind.Storyteller -> StringRes.connect_source_abs_detail
+                                    ConnectSourceKind.Webdav -> StringRes.connect_source_webdav_detail
+                                    ConnectSourceKind.Dropbox -> StringRes.connect_source_dropbox_detail
+                                },
+                            ),
+                            marker = connectSourceMarker(title),
+                            onClick = { onChoose(kind) },
+                            modifier = if (kind == focusKind) Modifier.focusRequester(focus) else Modifier,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(36.dp))
             }
-            Spacer(Modifier.height(36.dp))
         }
     }
 }

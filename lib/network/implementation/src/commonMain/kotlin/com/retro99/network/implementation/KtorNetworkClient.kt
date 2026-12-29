@@ -8,6 +8,7 @@ import com.retro99.base.network.classifyNetworkFailure
 import com.retro99.base.result.AppError
 import com.retro99.base.result.AppResult
 import com.retro99.base.server.ServerAddress
+import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.delete
@@ -284,7 +285,9 @@ class KtorNetworkClient(
         block: suspend () -> HttpResponse,
     ): AppResult<T> = withContext(Dispatchers.IO) {
         try {
+            absLog.d { "REQ $endpoint" }
             val response = block()
+            absLog.d { "RES ${response.status.value} ${response.call.request.method.value} $endpoint" }
             handleResponseWithTypeInfo(response, typeInfo, endpoint)
         } catch (e: CancellationException) {
             throw e // Re-throw cancellation exceptions to allow proper coroutine cancellation
@@ -344,18 +347,30 @@ class KtorNetworkClient(
                 )
             )
         }
-        if (isExpectedNoProgress(response.call.request.method, errorCode, endpoint)) return error
-        analytics.logEvent(
-            NetworkAnalyticsEvent.NetworkRequestFailed(
-                endpoint = endpoint,
-                errorType = "http_error",
-                isTimeout = false,
-                isConnectivity = false,
-                statusCode = errorCode,
-            ),
-        )
+        if (isExpectedNoProgress(response.call.request.method, errorCode, endpoint)) {
+            absLog.d { "SKIP_EVENT expected-no-progress $errorCode $endpoint" }
+            return error
+        }
+        // One event per status per server per minute, like transport failures: a failing server answers every request.
+        val admitted = failureThrottle.admit("${serverHost()}|http_error|$errorCode")
+        if (admitted == null) absLog.d { "ANALYTICS suppressed by throttle http_error $errorCode $endpoint" }
+        admitted?.let { suppressed ->
+            absLog.d { "ANALYTICS network_request_failed http_error $errorCode $endpoint suppressed=$suppressed" }
+            analytics.logEvent(
+                NetworkAnalyticsEvent.NetworkRequestFailed(
+                    endpoint = endpoint,
+                    errorType = "http_error",
+                    isTimeout = false,
+                    isConnectivity = false,
+                    statusCode = errorCode,
+                    suppressedCount = suppressed,
+                ),
+            )
+        }
         return error
     }
+
+    private fun serverHost(): String = baseUrlProvider()?.substringAfter("://")?.substringBefore('/').orEmpty()
 
     private fun handleClientError(errorCode: Int, errorBody: String): AppResult<Nothing> {
         return when (errorCode) {
@@ -392,8 +407,12 @@ class KtorNetworkClient(
         // Transport failures are operation outcomes; callers decide whether a propagated
         // unexpected failure materially affects the user before reporting a Crashlytics issue.
         // One event per kind per server per minute: an outage fails every request.
-        val server = baseUrlProvider()?.substringAfter("://")?.substringBefore('/').orEmpty()
-        failureThrottle.admit("$server|${failure.errorType}")?.let { suppressed ->
+        val server = serverHost()
+        absLog.d { "EXC ${failure.errorType} $endpoint" }
+        val admitted = failureThrottle.admit("$server|${failure.errorType}")
+        if (admitted == null) absLog.d { "ANALYTICS suppressed by throttle ${failure.errorType} $endpoint" }
+        admitted?.let { suppressed ->
+            absLog.d { "ANALYTICS network_request_failed ${failure.errorType} $endpoint suppressed=$suppressed" }
             analytics.logEvent(
                 NetworkAnalyticsEvent.NetworkRequestFailed(
                     endpoint = endpoint,
@@ -449,3 +468,6 @@ internal fun PartData.withQuotedName(): PartData {
         else -> this
     }
 }
+
+// Debug trace for the ABS request-storm repro (docs/manual-qa-evidence/2026-12-09/repro-abs-storm).
+private val absLog = Logger.withTag("AbsRepro")

@@ -2,8 +2,11 @@ package com.retro99.reader.ui.tts
 
 import com.retro99.analytics.testing.RecordingAnalytics
 import com.retro99.g2p.KokoroTokens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,6 +20,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -46,6 +50,7 @@ class IosSupertonicMemoryGuardTest {
         override fun acceptCurrentTerms() = Unit
     }
     private var supertonicOpens = 0
+    private var supertonicUtterances = 0
     private var supertonicOpenError: String? = null
     private val modelManager = TtsModelManager(directory, TtsCacheDirectory(), RecordingAnalytics())
 
@@ -57,7 +62,7 @@ class IosSupertonicMemoryGuardTest {
         openEngine = { _ ->
             supertonicOpens++
             supertonicOpenError?.let { error(it) }
-            FakeSupertonic().tts
+            FakeSupertonic(onVocoder = { supertonicUtterances++ }).tts
         },
         guard = guard,
         collector = ReleaseCollector(collect = { collections++ }, scope = CoroutineScope(Dispatchers.Unconfined)),
@@ -106,6 +111,49 @@ class IosSupertonicMemoryGuardTest {
     fun tearDown() {
         fs.deleteRecursively(supertonicRoot)
         fs.deleteRecursively(kokoroRoot)
+    }
+
+    @Test
+    fun coldPlaybackSynthesizesOnceAndExplicitWarmUpStillRuns() = runBlocking {
+        installSupertonicPack()
+        val output = directory.path / "cold-supertonic.wav"
+        try {
+            val result = supertonic.synthesize("Hello.", "supertonic:0", 1f, 1f, output, null)
+            assertEquals(TtsSynthesisStatus.SUCCESS, result.status)
+            assertEquals(1, supertonicUtterances)
+            assertTrue(fs.exists(output))
+
+            supertonic.release()
+            assertTrue(supertonic.warmUp("supertonic:0"))
+            assertEquals(2, supertonicUtterances)
+        } finally {
+            supertonic.release()
+            fs.delete(output, mustExist = false)
+        }
+    }
+
+    @Test
+    fun cancellingWarmUpClosesAllSupertonicSessionsBeforeTheNextLoad() = runBlocking {
+        installSupertonicPack()
+        lateinit var request: Deferred<Boolean>
+        val abandoned = FakeSupertonic(onVocoder = { request.cancel() })
+        val next = FakeSupertonic()
+        val synth = IosSupertonicTtsSynthesizer(
+            modelManager = modelManager,
+            termsStore = terms,
+            openEngine = { if (abandoned.ids.isEmpty()) abandoned.tts else next.tts },
+            guard = guard,
+        )
+
+        request = async(start = CoroutineStart.LAZY) { synth.warmUp("supertonic:0") }
+        assertFailsWith<CancellationException> { request.await() }
+        assertEquals(4, abandoned.closedSessions)
+        assertFalse(synth.isReady())
+
+        assertTrue(synth.warmUp("supertonic:0"))
+        assertTrue(synth.isReady())
+        synth.release()
+        assertEquals(4, next.closedSessions)
     }
 
     @Test

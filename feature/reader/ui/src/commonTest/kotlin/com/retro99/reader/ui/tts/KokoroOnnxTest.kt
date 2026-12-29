@@ -7,10 +7,26 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import okio.FileHandle
 
 class KokoroOnnxTest {
+
+    @Test
+    fun `a single generated piece keeps its samples and needs no join`() {
+        val samples = floatArrayOf(0.25f, -0.5f)
+        assertSame(samples, joinPcm(listOf(samples), gapSamples = 3))
+    }
+
+    @Test
+    fun `joined pieces keep their samples and add only the requested gap`() {
+        val first = floatArrayOf(0.25f, -0.5f)
+        val second = floatArrayOf(0.75f)
+        assertContentEquals(floatArrayOf(0.25f, -0.5f, 0f, 0f, 0.75f), joinPcm(listOf(first, second), 2))
+        assertContentEquals(floatArrayOf(), joinPcm(emptyList(), 2))
+    }
 
     @Test
     fun `audio with any NaN or nothing above one 16-bit step is not playable`() {
@@ -106,6 +122,53 @@ class KokoroOnnxTest {
         assertContentEquals(floatArrayOf(1.25f), (speed as OnnxTensorData.Floats).data)
         assertEquals(100, audio?.size)
         assertEquals(24_000, kokoro.sampleRate)
+    }
+
+    @Test
+    fun `file backed styles select the same row for each speaker and token length`() {
+        val file = StyleFile(voicesBin)
+        val memorySession = FakeSession(metadata)
+        val fileSession = FakeSession(metadata)
+        KokoroOnnx(memorySession, voicesBin, tokens, ::g2p).use { memory ->
+            KokoroOnnx.withStyleFile(fileSession, file, tokens, ::g2p).use { disk ->
+                assertTrue(file.reads.isEmpty())
+                for ((speaker, text) in listOf(2 to "Hello world.", 0 to "Hello.", 1 to "World.")) {
+                    assertContentEquals(memory.generate(text, speaker, 1f, false), disk.generate(text, speaker, 1f, false))
+                    val memoryStyle = memorySession.calls.last()[1] as OnnxTensorData.Floats
+                    val diskStyle = fileSession.calls.last()[1] as OnnxTensorData.Floats
+                    assertContentEquals(memoryStyle.data.map(Float::toRawBits), diskStyle.data.map(Float::toRawBits))
+                    val tokens = memory.tokenIds(text, british = false).size
+                    assertEquals((speaker * 510 + tokens) * 16L to 16, file.reads.last())
+                }
+            }
+        }
+        assertEquals(3, file.reads.size)
+        assertTrue(fileSession.closed)
+        assertFailsWith<IllegalStateException> { file.size() }
+    }
+
+    @Test
+    fun `a rejected style table closes its file`() {
+        val file = StyleFile(ByteArray(4))
+        assertFailsWith<IllegalArgumentException> { KokoroOnnx.withStyleFile(FakeSession(metadata), file, tokens, ::g2p) }
+        assertFailsWith<IllegalStateException> { file.size() }
+    }
+
+    private class StyleFile(private val bytes: ByteArray) : FileHandle(false) {
+        val reads = mutableListOf<Pair<Long, Int>>()
+
+        override fun protectedRead(fileOffset: Long, array: ByteArray, arrayOffset: Int, byteCount: Int): Int {
+            reads += fileOffset to byteCount
+            val start = fileOffset.toInt()
+            bytes.copyInto(array, arrayOffset, start, start + byteCount)
+            return byteCount
+        }
+
+        override fun protectedSize(): Long = bytes.size.toLong()
+        override fun protectedClose() = Unit
+        override fun protectedWrite(fileOffset: Long, array: ByteArray, arrayOffset: Int, byteCount: Int) = error("Read only")
+        override fun protectedResize(size: Long) = error("Read only")
+        override fun protectedFlush() = Unit
     }
 
     @Test
@@ -233,6 +296,23 @@ class KokoroOnnxTest {
     }
 
     @Test
+    fun `shortened pauses keep the same samples through both ends of a clip`() {
+        val quiet = FloatArray(203) { (it % 9 - 4) * 0.001f }
+        val first = floatArrayOf(0.5f, -0.5f)
+        val second = floatArrayOf(-0.2f, 0.2f)
+        val third = floatArrayOf(0.7f)
+        val short = quiet.copyOf(199)
+        val boundary = quiet.copyOf(200)
+        val audio = quiet + first + boundary + second + short + third + quiet
+
+        assertContentEquals(
+            quiet.copyOf(40) + first + boundary.copyOf(40) + second + short + third + quiet.copyOf(40),
+            scaleSilence(audio, sampleRate = 1_000),
+        )
+        assertContentEquals(first + boundary, scaleSilence(first + boundary, sampleRate = 1_000))
+    }
+
+    @Test
     fun `the WAV writer gives 16-bit mono PCM the silence trimmer can read`() {
         val dir = createTestDirectory("kokoro-wav")
         try {
@@ -252,5 +332,17 @@ class KokoroOnnxTest {
         } finally {
             dir.deleteTestTree()
         }
+    }
+
+    @Test
+    fun `a long WAV keeps every sample and the same header across buffer boundaries`() {
+        val values = floatArrayOf(0f, 0.125f, -0.5f, 1f, -1f, 2f, -2f, Float.NaN)
+        val samples = FloatArray(10_003) { values[it % values.size] }
+        val expected = pcm16WavHeader(44_100, samples.size * 2L)
+        for (sample in samples) expected.writeShortLe((sample * 32767f).toInt().coerceIn(-32768, 32767))
+
+        val actual = pcm16Wav(samples, 44_100)
+
+        assertContentEquals(expected.readByteArray(), actual.readByteArray())
     }
 }

@@ -19,5 +19,12 @@ sealed interface OnboardingEvent {
     data class Skip(val from: StepId) : OnboardingEvent
     data class PlanChosen(val plan: String) : OnboardingEvent
     data class ModeChanged(val theme: OnboardingTheme, val reason: ModeReason) : OnboardingEvent
-    data object Finish : OnboardingEvent
+    /** [exit]: how setup ended: `completed`, `skipped` or `signed_in`. One per setup. */
+    data class Finish(val exit: String = EXIT_COMPLETED) : OnboardingEvent {
+        companion object {
+            const val EXIT_COMPLETED = "completed"
+            const val EXIT_SKIPPED = "skipped"
+            const val EXIT_SIGNED_IN = "signed_in"
+        }
+    }
 }

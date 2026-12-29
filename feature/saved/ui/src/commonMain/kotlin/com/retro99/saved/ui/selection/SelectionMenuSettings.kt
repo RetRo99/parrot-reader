@@ -60,6 +60,8 @@ data class SelectionMenuConfig(
     ),
     val opening: SelectionOpening = SelectionOpening.Menu,
     val preview: SelectionMenuPreview = SelectionMenuPreview.None,
+    /** Whether the expanded menu shows the "Who is this?" X-Ray strip. */
+    val xray: Boolean = true,
 ) {
     val activePreview: SelectionMenuPreview
         get() = if (opening == SelectionOpening.Menu) preview else SelectionMenuPreview.None
@@ -77,7 +79,9 @@ data class SelectionMenuConfig(
 
 private fun List<SelectionShortcut>.normalized() = distinct().take(SelectionMenuConfig.MAX_SHORTCUTS)
 
-private fun decodeMenu(shortcuts: String?, opening: String?, preview: String?): SelectionMenuConfig {
+private const val XRAY_OFF = "off"
+
+private fun decodeMenu(shortcuts: String?, opening: String?, preview: String?, xray: String?): SelectionMenuConfig {
     val defaults = SelectionMenuConfig()
     val stored = decodeStoredObject<List<String>>(shortcuts)
     val row = when {
@@ -90,6 +94,7 @@ private fun decodeMenu(shortcuts: String?, opening: String?, preview: String?): 
         shortcuts = row,
         opening = SelectionOpening.entries.find { it.id == opening } ?: defaults.opening,
         preview = SelectionMenuPreview.entries.find { it.id == preview } ?: defaults.preview,
+        xray = xray != XRAY_OFF,
     )
 }
 
@@ -100,12 +105,14 @@ class SelectionMenuSettings(private val preferences: Preferences) {
             preferences.getStringOrNull(PreferencesKey.SelectionMenuShortcuts),
             preferences.getStringOrNull(PreferencesKey.SelectionMenuOpening),
             preferences.getStringOrNull(PreferencesKey.SelectionMenuPreview),
+            preferences.getStringOrNull(PreferencesKey.SelectionMenuXRay),
         )
 
     fun observe(): Flow<SelectionMenuConfig> = combine(
         preferences.observeStringOrNull(PreferencesKey.SelectionMenuShortcuts),
         preferences.observeStringOrNull(PreferencesKey.SelectionMenuOpening),
         preferences.observeStringOrNull(PreferencesKey.SelectionMenuPreview),
+        preferences.observeStringOrNull(PreferencesKey.SelectionMenuXRay),
         ::decodeMenu,
     ).distinctUntilChanged()
 
@@ -127,6 +134,7 @@ class SelectionMenuSettings(private val preferences: Preferences) {
             }
             if (original.opening != edited.opening) put(PreferencesKey.SelectionMenuOpening, edited.opening.id)
             if (original.preview != edited.preview) put(PreferencesKey.SelectionMenuPreview, edited.preview.id)
+            if (original.xray != edited.xray) put(PreferencesKey.SelectionMenuXRay, if (edited.xray) "on" else XRAY_OFF)
         })
         current
     }

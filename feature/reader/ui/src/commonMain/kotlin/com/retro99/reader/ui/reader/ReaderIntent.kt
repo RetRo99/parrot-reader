@@ -1,5 +1,6 @@
 package com.retro99.reader.ui.reader
 
+import com.retro99.reader.ui.navigator.ChapterPreparationOffer
 import com.retro99.base.ui.BaseIntent
 import com.retro99.reader.ui.model.PositionSettleUi
 import com.retro99.reader.ui.model.PositionUiModel
@@ -36,6 +37,8 @@ sealed interface ReaderIntent : BaseIntent {
     data class GoToSearchResult(val result: ReaderSearchResult) : ReaderIntent
 
     data class SeekToChapterProgress(val progression: Double) : ReaderIntent
+    /** A time into the Contents chapter's narration that falls in another of its files. */
+    data class SeekInNarrationChapter(val chapterMs: Long) : ReaderIntent
 
     /** Returns to where the reader was before the last chapter or bookmark jump. */
     data object ReturnToJumpOrigin : ReaderIntent
@@ -100,6 +103,7 @@ sealed interface ReaderIntent : BaseIntent {
 
     /** The page's viewport changed height while listening: the page is cut again, and the sentence may land on the next page. */
     data object ViewportResized : ReaderIntent
+    data object SavedPageViewportChanged : ReaderIntent
 
     data class UpdateSettings(
         val settings: ReaderSettingsUiModel,
@@ -242,8 +246,9 @@ sealed interface ReaderIntent : BaseIntent {
     /** The speech server was set up, changed or removed: read the voice list again. */
     data object RefreshTtsVoices : ReaderIntent
 
-    /** OK or Settings on the Listening sheet's one-time "will now prepare" line. */
-    data class DismissPrepareAutoOnNotice(val openSettings: Boolean) : ReaderIntent
+    data class AnswerChapterPreparationOffer(val offer: ChapterPreparationOffer, val prepare: Boolean) : ReaderIntent
+
+    data class RetryOfferedChapterPreparation(val offer: ChapterPreparationOffer) : ReaderIntent
 
     data object CloseVoiceSettings : ReaderIntent
 

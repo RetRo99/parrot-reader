@@ -300,6 +300,7 @@ class HiddenReaderCloseTest {
                 running.value = false
                 audible.value = false
             }
+            every { stopForChapterSkip() } answers { stop() }
             every { playFromChapterStart(any()) } answers {
                 loading.value = true
             }

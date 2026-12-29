@@ -96,7 +96,7 @@ class SupertonicOnnxSynthesizer(
         language: String?,
     ): TtsSynthesisResult {
         @Suppress("NAME_SHADOWING") val outputFile = outputFile.toFile()
-        if (ensureLoaded() == null) {
+        if (ensureLoaded(warmUp = false) == null) {
             return TtsSynthesisResult(
                 status = TtsSynthesisStatus.ERROR,
                 error = "Supertonic model unavailable",
@@ -123,11 +123,15 @@ class SupertonicOnnxSynthesizer(
             val samples = generationMutex.withLock {
                 val activeEngine = engine
                     ?: throw CancellationException("Supertonic engine released")
+                val lockedAt = System.currentTimeMillis()
+                Log.d(TAG, "Supertonic generate start: chars=${text.length} lockWaitMs=${lockedAt - startedAt}")
                 runTerminable(Dispatchers.IO, activeEngine::terminate) {
                     sampleRate = activeEngine.sampleRate
-                    activeEngine.generate(text, speakerId, speed, GENERATION_STEPS, supertonicLanguage) {
+                    activeEngine.generate(text, speakerId, speed, SUPERTONIC_GENERATION_STEPS, supertonicLanguage) {
                         requestJob?.isActive == false ||
                                 cancellationGeneration.get() != requestGeneration
+                    }.also {
+                        Log.d(TAG, "Supertonic generate done: chars=${text.length} genMs=${System.currentTimeMillis() - lockedAt}")
                     }
                 }
             }
@@ -179,7 +183,7 @@ class SupertonicOnnxSynthesizer(
         outputFile: Path,
         language: String?,
     ): TtsSynthesisResult {
-        if (ensureLoadedIfDownloaded() == null) {
+        if (ensureLoadedIfDownloaded(warmUp = false) == null) {
             return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Supertonic model unavailable")
         }
         return synthesize(text, voiceId, rate, pitch, outputFile, language)
@@ -205,29 +209,31 @@ class SupertonicOnnxSynthesizer(
 
     private suspend fun ensureLoaded(
         onProgress: ((TtsPreparationProgress) -> Unit)? = null,
+        warmUp: Boolean = true,
     ): SupertonicOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.ensureSupertonicModel(onProgress) ?: return null
-        return loadEngine(files, onProgress)
+        return loadEngine(files, onProgress, warmUp)
     }
 
     /** Load-only variant for speak-word warm-up; can never reach the model download path. */
-    private suspend fun ensureLoadedIfDownloaded(): SupertonicOnnx? {
+    private suspend fun ensureLoadedIfDownloaded(warmUp: Boolean = true): SupertonicOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.supertonicModelFilesIfPresent() ?: return null
-        return loadEngine(files, onProgress = null)
+        return loadEngine(files, onProgress = null, warmUp = warmUp)
     }
 
     private suspend fun loadEngine(
         files: SupertonicModelFiles,
         onProgress: ((TtsPreparationProgress) -> Unit)?,
+        warmUp: Boolean,
     ): SupertonicOnnx? {
         return loadMutex.withLock {
             engine?.let { existing -> return@withLock existing }
             onProgress?.invoke(TtsPreparationProgress.Finalizing)
 
             try {
-                val tts = withContext(Dispatchers.IO) {
+                val tts = openOnnxModel(Dispatchers.IO, open = {
                     val sessions = mutableListOf<OnnxSession>()
                     try {
                         listOf(
@@ -246,14 +252,12 @@ class SupertonicOnnxSynthesizer(
                         sessions.forEach(OnnxSession::close)
                         throw error
                     }
-                }
-                // Warm up the runtime so the first spoken sentence does not pay the
-                // one-time graph and kernel initialization costs.
-                withContext(Dispatchers.IO) {
-                    runCatching { tts.generate(WARMUP_TEXT, 0, 1f, GENERATION_STEPS, DEFAULT_LANGUAGE) }
+                }) { model ->
+                    // A cold playback request can warm the runtime with its own sentence.
+                    if (warmUp) runCatching { model.generate(WARMUP_TEXT, 0, 1f, SUPERTONIC_GENERATION_STEPS, DEFAULT_LANGUAGE) }
                 }
                 engine = tts
-                Log.i(TAG, "Supertonic loaded: sampleRate=${tts.sampleRate} speakers=${tts.numSpeakers}")
+                Log.i(TAG, "Supertonic loaded: sampleRate=${tts.sampleRate} speakers=${tts.numSpeakers} warmUp=$warmUp")
                 tts
             } catch (error: CancellationException) {
                 throw error
@@ -271,7 +275,6 @@ class SupertonicOnnxSynthesizer(
 
     private companion object {
         const val WARMUP_TEXT = "a"
-        const val GENERATION_STEPS = 8
         const val DEFAULT_LANGUAGE = "en"
         const val MIN_SPEED = TtsSpeechRate.MIN
         const val MAX_SPEED = TtsSpeechRate.MAX

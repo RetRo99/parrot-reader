@@ -222,6 +222,10 @@ open class TtsChapterAudioQueue internal constructor(
         }
 
     internal val jobsFlow: Flow<List<TtsPreparationJob>> = runner.queue
+    internal val storageBlockedJob: Flow<TtsPreparationJob?> = runner.storageBlockedJob
+
+    internal suspend fun retryStorageBlockedJob(jobId: String, identity: TtsPreparationJobIdentity): Boolean =
+        runner.retryStorageBlockedJob(jobId, identity)
 
     /**
      * True while automatic work could start. It turns true again when the last chapter asked

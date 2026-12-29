@@ -60,6 +60,20 @@ class ResolvePositionConflictUseCaseTest {
         operation = SyncOutboxEntry.OPERATION_UPSERT, payload = "{}", cloudUserId = account,
     ).copy(mutationId = id, state = state)
 
+    @Test fun `a server choice applies the server place now when it moved since the dialog showed it`() = runTest {
+        val conflict = conflict("storyteller")
+        val live = conflict.remotePosition.copy(totalProgression = 0.9, progression = 0.9, remoteRevision = 12L, timestamp = 300L)
+        assertTrue(resolver.useRemote(conflict, live).isOk)
+        assertEquals(0.9, database.local.value.getValue("book").totalProgression)
+        assertTrue(database.mutations.isEmpty())
+    }
+
+    @Test fun `a server choice with the same live place applies the shown one`() = runTest {
+        val conflict = conflict("storyteller")
+        assertTrue(resolver.useRemote(conflict, conflict.remotePosition).isOk)
+        assertEquals(0.6, database.local.value.getValue("book").totalProgression)
+    }
+
     @Test fun `local choice queues exactly one fresh write based on the displayed remote revision`() = runTest {
         val conflict = conflict(PARROT_CLOUD_SERVER_ID)
         assertTrue(resolver.useLocal(conflict).isOk)

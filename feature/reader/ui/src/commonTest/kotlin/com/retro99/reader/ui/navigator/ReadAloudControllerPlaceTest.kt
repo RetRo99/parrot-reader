@@ -1232,6 +1232,48 @@ class ReadAloudControllerPlaceTest {
     }
 
     @Test
+    fun `closing the reader while a start is still pending cancels it without a start timeout`() = runTest {
+        val controller = open()
+        backgroundScope.launch { controller.enableSentencePlayback() }
+        runCurrent()
+        val outcomes = mutableListOf<TtsPlaybackOperation>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.playbackOperations.collect { outcomes += it }
+        }
+        startGate = CompletableDeferred()
+        controller.togglePlayback()
+        runCurrent()
+        assertEquals(1, outcomes.count { it is TtsPlaybackOperation.Attempted }, "start should be pending: $outcomes")
+
+        controller.readerClosing("c1.xhtml", 0.0)
+        runCurrent()
+
+        val cancelled = outcomes.filterIsInstance<TtsPlaybackOperation.Cancelled>()
+        assertEquals(1, cancelled.size, "closing reader must cancel pending start: $outcomes")
+        assertEquals(TtsPlaybackFailureReason.OPERATION_CANCELLED, cancelled.single().reasonCode)
+
+        advanceTimeBy(31_000L)
+        runCurrent()
+        assertTrue(outcomes.none { it is TtsPlaybackOperation.Failed }, "must not emit start_timeout after closing: $outcomes")
+        startGate!!.complete(Unit)
+        startGate = null
+        stopReading()
+    }
+
+    @Test
+    fun `closing the reader while reading aloud is already playing leaves playback running`() = runTest {
+        val controller = open()
+        listen(controller)
+        assertTrue(controller.isReadingThisBook(), "expected playback to be running before closing")
+
+        controller.readerClosing("c1.xhtml", 0.0)
+        runCurrent()
+
+        assertTrue(controller.isReadingThisBook(), "closing reader while playing must not stop active playback")
+        stopReading()
+    }
+
+    @Test
     fun `QA-BUG-1184 - a reader pause while following still reopens at the voice`() = runTest {
         val controller = listeningInLongChapter()
         assertTrue(controller.isFollowingVoice.first())

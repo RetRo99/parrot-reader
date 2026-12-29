@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The switch's value is `chosen ? stored : listened here`; a stored phase C "on" stays on. */
+/** Only an explicit charging-preparation choice survives decoding and other settings saves. */
 class PrepareWhileChargingDefaultTest {
 
     private fun effective(vararg stored: Pair<String, String>): ReaderSettingsDomainModel =
@@ -24,8 +24,8 @@ class PrepareWhileChargingDefaultTest {
     }
 
     @Test
-    fun `listened here is on`() {
-        assertTrue(effective("device_voice_listened_here" to "true").prepareUpcomingWhileCharging)
+    fun `listening on this phone does not enable charging preparation`() {
+        assertFalse(effective("device_voice_listened_here" to "true").prepareUpcomingWhileCharging)
     }
 
     @Test
@@ -44,23 +44,23 @@ class PrepareWhileChargingDefaultTest {
     }
 
     @Test
-    fun `stored off from phase C with listening evidence is on`() {
+    fun `stored off without a choice stays off after listening`() {
         val settings = effective(
             "prepare_upcoming_while_charging" to "false",
             "device_voice_listened_here" to "true",
         )
-        assertTrue(settings.prepareUpcomingWhileCharging)
+        assertFalse(settings.prepareUpcomingWhileCharging)
     }
 
     @Test
-    fun `stored on from phase C stays on`() {
-        assertTrue(effective("prepare_upcoming_while_charging" to "true").prepareUpcomingWhileCharging)
+    fun `legacy automatic on is off after the upgrade`() {
+        assertFalse(effective("prepare_upcoming_while_charging" to "true").prepareUpcomingWhileCharging)
     }
 
     @Test
     fun `the toggle sets chosen and its value survives listening`() {
         val listened = effective("device_voice_listened_here" to "true")
-        assertTrue(listened.prepareUpcomingWhileCharging)
+        assertFalse(listened.prepareUpcomingWhileCharging)
 
         val turnedOff = listened.choosingPrepareUpcomingWhileCharging(false)
         assertTrue(turnedOff.prepareUpcomingWhileChargingChosen)
@@ -103,13 +103,12 @@ class PrepareWhileChargingDefaultTest {
     }
 
     @Test
-    fun `without a choice a save never turns the switch off`() {
-        // The reader's in-book settings save does not carry the switch and writes false.
-        val selfOn = ReaderSettingsLocalModel(prepareUpcomingWhileCharging = true, deviceVoiceListenedHere = true)
+    fun `ordinary saves preserve explicit on and drop legacy automatic on`() {
         val readerSave = ReaderSettingsLocalModel(fontSize = 2.0)
-        assertTrue(readerSave.keepingOneWayFlags(selfOn).prepareUpcomingWhileCharging)
-        val phaseCOn = ReaderSettingsLocalModel(prepareUpcomingWhileCharging = true)
-        assertTrue(readerSave.keepingOneWayFlags(phaseCOn).toDomain().prepareUpcomingWhileCharging)
+        val legacyOn = ReaderSettingsLocalModel(prepareUpcomingWhileCharging = true, deviceVoiceListenedHere = true)
+        val explicitlyOn = legacyOn.copy(prepareUpcomingWhileChargingChosen = true)
+        assertFalse(readerSave.keepingOneWayFlags(legacyOn).toDomain().prepareUpcomingWhileCharging)
+        assertTrue(readerSave.keepingOneWayFlags(explicitlyOn).toDomain().prepareUpcomingWhileCharging)
     }
 
     @Test

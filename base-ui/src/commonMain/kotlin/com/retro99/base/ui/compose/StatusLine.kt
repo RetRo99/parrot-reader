@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -55,6 +56,8 @@ fun <A> StatusLine(
     readHeadline: Boolean = true,
     /** The fix button's look; Soft is a tinted fill, Text a quiet action (Home's sign-in note). */
     fixStyle: EmberButtonStyle = EmberButtonStyle.Soft,
+    /** The buttons at the end of the row, not under the words: a strip as wide as a web column (Saved's sign-in note). */
+    inline: Boolean = false,
 ) {
     val colors = Ember.colors
     val style = Ember.style
@@ -80,7 +83,13 @@ fun <A> StatusLine(
     } else {
         Modifier.fillMaxWidth()
     }
-    Row(modifier.then(frame), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val buttons: @Composable () -> Unit = {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            spec.fix?.let { button -> StatusLineButton(button, fixStyle, onAction) }
+            spec.second?.let { button -> StatusLineButton(button, EmberButtonStyle.Outline, onAction) }
+        }
+    }
+    Row(modifier.then(frame), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = if (inline) Alignment.CenterVertically else Alignment.Top) {
         Icon(spec.icon, contentDescription = null, tint = tint, modifier = Modifier.padding(top = 1.dp).size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(
@@ -107,13 +116,9 @@ fun <A> StatusLine(
                     }
                 }
             }
-            if (spec.fix != null || spec.second != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    spec.fix?.let { button -> StatusLineButton(button, fixStyle, onAction) }
-                    spec.second?.let { button -> StatusLineButton(button, EmberButtonStyle.Outline, onAction) }
-                }
-            }
+            if (!inline && (spec.fix != null || spec.second != null)) buttons()
         }
+        if (inline && (spec.fix != null || spec.second != null)) buttons()
     }
 }
 

@@ -12,6 +12,8 @@ data class TipContext(
     val session: Map<String, Int> = emptyMap(),
     val voiceReady: Boolean = false,
     val playing: Boolean = false,
+    val readerPlaybackReady: Boolean = false,
+    val readerControlsPersistent: Boolean = false,
 ) {
     fun n(event: String): Int = n[event] ?: 0
     fun session(event: String): Int = session[event] ?: 0
@@ -32,6 +34,7 @@ class Tip(
     val condition: (TipContext) -> Boolean = { true },
 ) {
     val anchor: String = anchor ?: id
+    val usesInlinePlayerNote: Boolean get() = id == "pl-speed" || id == "pl-voice" || id == "pl-sleep"
 }
 
 /** The 16 tips. Order matters: the first eligible tip for an event wins. */
@@ -49,8 +52,8 @@ object GuideRegistry {
         Tip("rd-toc", "reader", TipKind.Mark, "toc", listOf("controls"), listOf("toc")),
         Tip("rd-look", "reader", TipKind.Mark, "look", listOf("controls"), listOf("look")) { it.n("controls") >= 2 },
         Tip("rd-highlight", "reader", TipKind.Line, null, listOf("page"), listOf("highlight")) { it.n("page") >= 2 },
-        Tip("rd-listen", "reader", TipKind.Mark, "listen", listOf("controls"), listOf("listen", "play")) {
-            it.voiceReady && it.n("controls") >= 3
+        Tip("rd-listen", "reader", TipKind.Mark, "listen", listOf("controls", "reader:playback-ready"), listOf("listen", "play")) {
+            it.readerPlaybackReady && (it.readerControlsPersistent || it.n("controls:toggled") >= 3)
         },
         // Player (wired in part 2)
         Tip("pl-play", "player", TipKind.Mark, "play", listOf("enter:player"), listOf("play")) { !it.playing },

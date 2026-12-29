@@ -36,7 +36,7 @@ class CloudBulkSignOut(
 ) {
     fun observeAuthState() = accounts.observeAuthState()
 
-    fun authState() = accounts.currentAuthState()
+    suspend fun authState() = accounts.currentAuthState()
 
     suspend fun read(): BulkCloudPending {
         val target = bulkCloudLogout.target()

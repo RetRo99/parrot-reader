@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 
 /** QA-BUG-0425: the book page's "N chapters" has a singular in every language ("1 chapters" was shown). */
 class ChapterCountPluralsTest {
-    private val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-pt")
+    private val locales = listOf("values") + translatedLanguages.map { "values-$it" }
 
     @Test
     fun `the chapter count has a singular and a plural in every language`() {
@@ -21,8 +21,8 @@ class ChapterCountPluralsTest {
             val other = Regex("""<item quantity="other">(.*?)</item>""").find(body)?.groupValues?.get(1)
             assertNotNull(one, "$locale has no singular")
             assertNotNull(other, "$locale has no plural")
-            // German says "Kapitel" for both.
-            if (locale != "values-de") assertNotEquals(one, other, "$locale: singular and plural read the same")
+            // Some languages use the same word after 1 and after 5: German "Kapitel", Hungarian "fejezet".
+            if (locale.removePrefix("values-") !in chapterReadsTheSameForOneAndMany) assertNotEquals(one, other, "$locale: singular and plural read the same")
             assertEquals(true, "%1\$d" in one && "%1\$d" in other, "$locale: the count is missing")
         }
     }

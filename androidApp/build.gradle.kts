@@ -60,6 +60,8 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            // A second debug package beside the installed app for measuring runs: -PqaAppIdSuffix=.synthqa
+            (project.findProperty("qaAppIdSuffix") as String?)?.let { applicationIdSuffix = it }
             // Test devices are arm64; the other ABIs' ONNX runtimes inflate debug installs
             // past what wireless adb can push. Release keeps its full ABI set.
             ndk {
@@ -267,6 +269,7 @@ dependencies {
     implementation(projects.baseUi)
     implementation(projects.feature.statistics.domain)
     implementation(projects.lib.preferences.api)
+    implementation(projects.lib.analytics.api)
     implementation(libs.coil.compose)
     implementation(libs.compose.material3)
     implementation(libs.compose.uiToolingPreview)
@@ -275,8 +278,11 @@ dependencies {
     implementation(libs.koin.android)
     implementation(libs.datetime)
     debugImplementation(libs.compose.uiTooling)
+    // The synthesis timing probe (src/debug/.../qa/SynthProbeReceiver) builds ONNX sessions with other options; release never links it.
+    debugImplementation("com.microsoft.onnxruntime:onnxruntime-android:1.29.0")
     // The QA fault fixture (src/debug/.../qa) wraps these; release never links it.
     debugImplementation(projects.lib.preferences.api)
+    debugImplementation(projects.lib.g2p) // QA probe (SynthProbeReceiver) builds Kokoro itself
     debugImplementation(projects.lib.server.api)
     debugImplementation(projects.lib.serverKosync)
     debugImplementation(projects.lib.preferences.implementation)

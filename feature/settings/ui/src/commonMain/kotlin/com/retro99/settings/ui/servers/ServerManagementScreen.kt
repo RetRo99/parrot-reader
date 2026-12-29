@@ -67,6 +67,8 @@ import com.retro99.cloudaccount.domain.model.accountForSignOut
 import com.retro99.base.ui.BaseScreen
 import com.retro99.base.ui.IntentDispatcher
 import com.retro99.base.ui.compose.siteColumn
+import com.retro99.base.ui.compose.offerToPageScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.retro99.base.ui.compose.Ember
 import com.retro99.base.ui.compose.EmberTooltip
 import com.retro99.base.ui.compose.LocalWindowWidthClass
@@ -151,7 +153,7 @@ fun ServerManagementScreen(
     },
 ) {
     val cloudSignOut: CloudBulkSignOut = koinInject()
-    val cloudAuth by remember(cloudSignOut) { cloudSignOut.observeAuthState() }.collectAsState(cloudSignOut.authState())
+    val cloudAuth by remember(cloudSignOut) { cloudSignOut.observeAuthState() }.collectAsState(CloudAuthState.RestoringSession)
     BaseScreen(
         modifier = modifier,
         viewModel = viewModel,
@@ -456,8 +458,11 @@ private fun ServerListContent(
         if (showTitle) ServerScreenHeader(title = stringResource(StringRes.sources_title), onBack = onBack)
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val sidePad = if (wide) ((maxWidth - contentMaxWidth) / 2).coerceAtLeast(0.dp) else 0.dp
+            val listState = rememberLazyListState()
+            offerToPageScroll(listState)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(start = sidePad, end = sidePad, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

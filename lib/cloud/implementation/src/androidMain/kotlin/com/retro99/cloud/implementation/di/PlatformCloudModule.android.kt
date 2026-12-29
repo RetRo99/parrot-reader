@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
+import androidx.browser.customtabs.CustomTabsIntent
 import com.retro99.cloud.implementation.CloudConfiguration
 import com.retro99.cloud.implementation.CloudOAuthUrlLauncher
 import com.retro99.cloud.implementation.transfer.TusLocalFileSource
@@ -76,8 +78,11 @@ private class AndroidCloudOAuthUrlLauncher(
     private val context: Context,
 ) : CloudOAuthUrlLauncher {
     override fun open(url: String) {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        // A Custom Tab (Chrome, Samsung Internet) hands the parrot:// redirect back to the app; it falls
+        // back to a plain ACTION_VIEW when no browser offers one (same as the Storyteller sign-in).
+        Log.d("CloudOAuth", "launcher: opening Custom Tab")
+        CustomTabsIntent.Builder().build()
+            .apply { intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            .launchUrl(context, Uri.parse(url))
     }
 }

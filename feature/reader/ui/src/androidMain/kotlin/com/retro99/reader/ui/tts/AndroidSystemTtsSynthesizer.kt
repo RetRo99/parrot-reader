@@ -81,6 +81,7 @@ class AndroidSystemTtsSynthesizer(
     @Volatile private var released = false
 
     private val utteranceCounter = AtomicInteger(0)
+    private val stopGeneration = AtomicInteger(0)
     private val pendingResults =
         ConcurrentHashMap<String, CompletableDeferred<TtsSynthesisResult>>()
     private val pendingFiles = ConcurrentHashMap<String, File>()
@@ -201,15 +202,10 @@ class AndroidSystemTtsSynthesizer(
     override suspend fun resolveSystemVoiceIdentity(voiceId: String?): TtsSystemVoiceIdentity? {
         if (voiceId.neuralVoicePackage() != null) return null
         if (!awaitReady()) return null
-        return withContext(Dispatchers.Main.immediate) {
-            val engine = textToSpeech ?: return@withContext null
-            val voice = if (voiceId.isNullOrBlank()) {
-                resolveOfflineVoice(engine)
-            } else {
-                engine.voices?.firstOrNull { candidate ->
-                    candidate.name == voiceId && !candidate.isNetworkConnectionRequired
-                }
-            } ?: return@withContext null
+        val engine = textToSpeech ?: return null
+        return withContext(Dispatchers.IO) {
+            val voice = resolveExactVoice(engine, voiceId) ?: return@withContext null
+            if (textToSpeech !== engine) return@withContext null
             TtsSystemVoiceIdentity(
                 engine = engine.defaultEngine.orEmpty(),
                 voiceName = voice.name,
@@ -245,23 +241,34 @@ class AndroidSystemTtsSynthesizer(
         expectedIdentity: TtsSystemVoiceIdentity?,
         outputFile: File,
     ): TtsSynthesisResult {
+        val generation = stopGeneration.get()
         if (!awaitReady()) {
             return TtsSynthesisResult(
                 status = TtsSynthesisStatus.ERROR,
                 error = "TTS engine not available",
             )
         }
+        val engine = textToSpeech ?: return TtsSynthesisResult(
+            status = TtsSynthesisStatus.ERROR,
+            error = "TTS engine not available",
+        )
+
+        // The catalog methods can block on several service calls. Keep the mutable engine
+        // settings and submission together on Main once the selected voice is known.
+        val voice = withContext(Dispatchers.IO) {
+            resolveExactVoice(engine, voiceId)
+                ?: if (expectedIdentity == null && !voiceId.isNullOrBlank()) resolveOfflineVoice(engine) else null
+        }
 
         return withContext(Dispatchers.Main.immediate) {
-            val engine = textToSpeech ?: return@withContext TtsSynthesisResult(
-                status = TtsSynthesisStatus.ERROR,
-                error = "TTS engine not available",
-            )
+            if (stopGeneration.get() != generation || textToSpeech !== engine) {
+                return@withContext TtsSynthesisResult(TtsSynthesisStatus.CANCELLED, error = "TTS stopped")
+            }
 
             if (expectedIdentity == null) {
-                applyVoice(engine, voiceId)
+                voice?.let(engine::setVoice)
             } else {
-                val voice = resolveExactVoice(engine, voiceId) ?: return@withContext voiceChanged()
+                if (voice == null) return@withContext voiceChanged()
                 val actualIdentity = TtsSystemVoiceIdentity(
                     engine = engine.defaultEngine.orEmpty(),
                     voiceName = voice.name,
@@ -316,6 +323,7 @@ class AndroidSystemTtsSynthesizer(
     }
 
     override fun stop() {
+        stopGeneration.incrementAndGet()
         textToSpeech?.stop()
         pendingFiles.values.forEach { file -> file.delete() }
         pendingResults.values.forEach { deferred ->
@@ -340,18 +348,6 @@ class AndroidSystemTtsSynthesizer(
         textToSpeech?.shutdown()
         textToSpeech = null
         initDeferred = null
-    }
-
-    private fun applyVoice(engine: TextToSpeech, voiceId: String?) {
-        val selectedVoice = voiceId
-            ?.takeUnless { id -> id.isBlank() }
-            ?.let { id ->
-                engine.voices?.firstOrNull { candidate ->
-                    candidate.name == id && !candidate.isNetworkConnectionRequired
-                }
-            }
-            ?: resolveOfflineVoice(engine)
-        selectedVoice?.let { voice -> engine.voice = voice }
     }
 
     private fun resolveExactVoice(engine: TextToSpeech, voiceId: String?): android.speech.tts.Voice? =

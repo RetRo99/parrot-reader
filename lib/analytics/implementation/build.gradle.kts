@@ -30,11 +30,6 @@ val generatePostHogBuildValues by tasks.registering {
     }
 }
 
-// PostHog on iPhone (default off): posthog-ios reaches the app only once posthog-kmp's SwiftPM
-// linkage package is in iosApp.xcodeproj, so the iPhone code depends on posthog-kmp only with
-// -Pparrot.posthogIos=true. Steps in .telemetry/instrument.md ("iPhone").
-val postHogIos = providers.gradleProperty("parrot.posthogIos").map { it.trim().toBoolean() }.getOrElse(false)
-
 kotlin {
     jvmToolchain(libs.versions.jdk.get().toInt())
 
@@ -76,6 +71,7 @@ kotlin {
                 // The core SDK itself, to watch what its capture lets through while opted out.
                 implementation(libs.posthog.android)
                 implementation(libs.okhttp)
+                implementation(libs.robolectric) // a real SharedPreferences for the anonymous-ID seed
                 // Spec 10's real events, to prove the sanitizer lets them through.
                 implementation(projects.feature.onboarding.domain)
             }
@@ -96,13 +92,9 @@ kotlin {
             implementation(libs.posthog.kmp)
         }
         iosMain {
-            if (postHogIos) {
-                kotlin.srcDir("src/postHogKmp/kotlin")
-                kotlin.srcDir("src/iosPostHogOn/kotlin")
-                dependencies { implementation(libs.posthog.kmp) }
-            } else {
-                kotlin.srcDir("src/iosPostHogOff/kotlin")
-            }
+            // posthog-ios comes through posthog-kmp's SwiftPM linkage package in iosApp.xcodeproj.
+            kotlin.srcDir("src/postHogKmp/kotlin")
+            dependencies { implementation(libs.posthog.kmp) }
         }
     }
 }

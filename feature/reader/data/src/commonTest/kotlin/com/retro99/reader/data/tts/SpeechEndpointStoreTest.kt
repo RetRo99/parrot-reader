@@ -1,11 +1,14 @@
 package com.retro99.reader.data.tts
 
+import com.retro99.reader.data.TEST_SALT
+import com.retro99.reader.data.saltedPreferences
 import com.retro99.preferences.api.PreferencesKey
 import com.retro99.preferences.testing.InMemoryPreferences
 import com.retro99.reader.data.ask.askKeyIsSealed
 import com.retro99.reader.domain.tts.endpoint.SpeechEndpointConfig
 import com.retro99.reader.domain.tts.endpoint.SpeechServerKind
 import com.retro99.reader.domain.tts.endpoint.withKind
+import com.retro99.server.api.SourceDefinition
 import com.retro99.user.api.UserProfile
 import com.retro99.user.api.UserRegistry
 import kotlinx.coroutines.flow.first
@@ -39,10 +42,12 @@ class SpeechEndpointStoreTest {
 
     private val key = "sk-TOPSECRET-4242"
     private val recordName = PreferencesKey.SpeechEndpoint.name
+    private val tts = "https://tts.example.com/v1"
+    private fun fp(url: String) = SourceDefinition.fingerprintOf(url, TEST_SALT)
 
     @Test
     fun `an unknown stored kind stays stored and is unusable`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val recordKey = PreferencesKey.UserScoped("p1", recordName)
         val raw = """{"baseUrl":"https://tts.example.com/v1","model":"future","voice":"v","kind":"FUTURE"}"""
         preferences.putString(recordKey, raw)
@@ -56,7 +61,7 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `saving over a newer app's server kind is refused and keeps its definition`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val recordKey = PreferencesKey.UserScoped("p1", recordName)
         val raw = """{"baseUrl":"https://tts.example.com/v1","model":"future","voice":"v","kind":"FUTURE"}"""
         preferences.putString(recordKey, raw)
@@ -67,8 +72,9 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `an empty stored kind uses the legacy OpenAI format`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
-        store.applyDefinition(SpeechEndpointStore.Definition("https://tts.example.com/v1", "original", "nova", kind = ""))
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
+        store.save(SpeechEndpointConfig(tts, "typed", "nova"))
+        store.applyDefinition(fp(tts), SpeechEndpointStore.Definition("original", "nova", kind = ""))
 
         assertEquals(SpeechEndpointConfig("https://tts.example.com/v1", "original", "nova"), store.current())
         assertEquals("", store.definition()?.kind)
@@ -76,8 +82,9 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `the reader can save an explicit format over an empty kind`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
-        store.applyDefinition(SpeechEndpointStore.Definition("https://tts.example.com/v1", "original", "nova", kind = " "))
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
+        store.save(SpeechEndpointConfig(tts, "typed", "nova"))
+        store.applyDefinition(fp(tts), SpeechEndpointStore.Definition("original", "nova", kind = " "))
         val edited = SpeechEndpointConfig("https://tts.example.com/v1", "updated", "nova", kind = SpeechServerKind.OPENAI)
 
         store.save(edited)
@@ -88,17 +95,17 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `a stored server of a newer app's kind reads back as empty and flagged`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         preferences.putString(PreferencesKey.UserScoped("p1", recordName), """{"baseUrl":"https://tts.example.com/v1","model":"future","voice":"v","kind":"FUTURE"}""")
         val current = SpeechEndpointStore(preferences, OneProfile("p1")).current()
         assertTrue(current.fromNewerApp)
         assertEquals("", current.baseUrl)
-        assertFalse(SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1")).current().fromNewerApp)
+        assertFalse(SpeechEndpointStore(saltedPreferences(), OneProfile("p1")).current().fromNewerApp)
     }
 
     @Test
     fun `the server is kept per profile in one record and the key in it is the platform's stored form`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val store = SpeechEndpointStore(preferences, OneProfile("p1"))
         assertEquals(SpeechEndpointConfig(), store.current())
         store.save(SpeechEndpointConfig(" https://tts.example.com/v1 ", " kokoro ", " af_bella ", " $key "))
@@ -113,7 +120,7 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `saving without a key drops the old one and clearing removes everything`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val store = SpeechEndpointStore(preferences, OneProfile("p1"))
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key))
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", ""))
@@ -126,7 +133,7 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `the notice is per origin and per device`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val store = SpeechEndpointStore(preferences, OneProfile("p1"))
         val origin = "https://tts.example.com:443"
         assertFalse(store.isNoticeAccepted(origin))
@@ -142,7 +149,7 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `a key that was not typed is never carried to another origin`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key), keyTyped = true)
         for (moved in listOf("https://tts.example.com:8443/v1", "http://tts.example.com/v1", "https://other.example.com/v1")) {
             store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key), keyTyped = true)
@@ -154,7 +161,7 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `a key the reader typed goes with the new origin and the same origin keeps its key`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key), keyTyped = true)
         store.save(SpeechEndpointConfig("https://tts.example.com:443/v2", "tts-1", "nova", key), keyTyped = false)
         assertEquals(key, store.current().apiKey, "same origin, another path")
@@ -165,57 +172,55 @@ class SpeechEndpointStoreTest {
     }
 
     @Test
-    fun `the definition holds the address the model and the voice and never the key`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
+    fun `the definition holds the model the voice and the kind and never the address or the key`() = runTest {
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
         assertNull(store.definition())
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key))
         val definition = store.definition()!!
-        assertEquals(SpeechEndpointStore.Definition("https://tts.example.com/v1", "kokoro", "af_bella"), definition)
-        assertFalse(key in Json.encodeToString(SpeechEndpointStore.Definition.serializer(), definition))
+        assertEquals(SpeechEndpointStore.Definition("kokoro", "af_bella", fp = com.retro99.server.api.SourceDefinition.fingerprintOf("https://tts.example.com/v1", TEST_SALT)), definition)
+        val encoded = Json.encodeToString(SpeechEndpointStore.Definition.serializer(), definition)
+        assertFalse(key in encoded)
+        assertFalse("tts.example.com" in encoded)
     }
 
     @Test
-    fun `a pulled definition keeps the key only for the same address and never sends it to a new one`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
-        store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key))
-        store.applyDefinition(SpeechEndpointStore.Definition("https://tts.example.com/v1/", "tts-1", "nova"))
-        assertEquals(SpeechEndpointConfig("https://tts.example.com/v1/", "tts-1", "nova", key), store.current())
-        store.applyDefinition(SpeechEndpointStore.Definition("https://other.example.com/v1", "tts-1", "nova"))
-        assertEquals(SpeechEndpointConfig("https://other.example.com/v1", "tts-1", "nova", ""), store.current())
-        store.applyDefinition(null)
+    fun `a pulled definition changes only the server typed for that address and keeps its key`() = runTest {
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
+        store.save(SpeechEndpointConfig(tts, "kokoro", "af_bella", key))
+        store.applyDefinition(fp("https://TTS.example.com:443/v1/"), SpeechEndpointStore.Definition("tts-1", "nova"))
+        assertEquals(SpeechEndpointConfig(tts, "tts-1", "nova", key), store.current())
+        store.applyDefinition(fp("https://other.example.com/v1"), SpeechEndpointStore.Definition("other", "other"))
+        assertEquals(SpeechEndpointConfig(tts, "tts-1", "nova", key), store.current(), "a row for another address waits")
+        store.applyDefinition(fp("https://other.example.com/v1"), null)
+        assertEquals(tts, store.current().baseUrl, "a removal for another address removes nothing")
+        store.applyDefinition(fp(tts), null)
+        assertEquals(SpeechEndpointConfig(tts, "tts-1", "nova", key), store.current(), "QA-BUG-3402: a removal from another phone leaves the server here")
+    }
+
+    @Test
+    fun `a pulled definition with no server typed here adds nothing`() = runTest {
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
+        store.applyDefinition(fp(tts), SpeechEndpointStore.Definition("kokoro", "af_bella"))
         assertEquals(SpeechEndpointConfig(), store.current())
     }
 
     @Test
-    fun `a new phone gets the definition and no key`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
-        store.applyDefinition(SpeechEndpointStore.Definition("https://tts.example.com/v1", "kokoro", "af_bella"))
-        val config = store.current()
-        assertEquals("", config.apiKey)
-        assertTrue(config.isUsable)
-        assertFalse(store.isNoticeAccepted("https://tts.example.com:443"), "the notice is asked again on this phone before anything is sent")
-    }
-
-    @Test
-    fun `removing the server or moving it to another origin makes its notice ask again`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
+    fun `clearing the server makes its notice ask again and a row for it changes nothing else`() = runTest {
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
         val a = "https://tts.example.com:443"
-        store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key)); store.acceptNotice(a)
+        store.save(SpeechEndpointConfig(tts, "kokoro", "af_bella", key)); store.acceptNotice(a)
         store.clear()
         assertFalse(store.isNoticeAccepted(a), "clear")
-        store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key)); store.acceptNotice(a)
-        store.applyDefinition(SpeechEndpointStore.Definition("https://tts.example.com/v2", "kokoro", "af_bella"))
+        store.save(SpeechEndpointConfig(tts, "kokoro", "af_bella", key)); store.acceptNotice(a)
+        store.applyDefinition(fp(tts), SpeechEndpointStore.Definition("other", "af_bella"))
         assertTrue(store.isNoticeAccepted(a), "same origin keeps it")
-        store.applyDefinition(SpeechEndpointStore.Definition("https://other.example.com/v1", "kokoro", "af_bella"))
-        assertFalse(store.isNoticeAccepted(a), "moved")
-        val b = "https://other.example.com:443"
-        store.acceptNotice(b); store.applyDefinition(null)
-        assertFalse(store.isNoticeAccepted(b), "removed by sync")
+        store.applyDefinition(fp(tts), null)
+        assertTrue(store.isNoticeAccepted(a), "a removal from another phone leaves the server here, so its notice stays")
     }
 
     @Test
     fun `the request type is kept with the server and an older record reads as OpenAI-compatible`() = runTest {
-        val preferences = InMemoryPreferences()
+        val preferences = saltedPreferences()
         val store = SpeechEndpointStore(preferences, OneProfile("p1"))
         val mimo = SpeechEndpointConfig("https://api.xiaomimimo.com/v1", "mimo-v2.5-tts", "Mia", key, kind = SpeechServerKind.MIMO)
         store.save(mimo, keyTyped = true)
@@ -227,14 +232,15 @@ class SpeechEndpointStoreTest {
 
     @Test
     fun `a key is never carried to MiMo from another server by switching the type`() = runTest {
-        val store = SpeechEndpointStore(InMemoryPreferences(), OneProfile("p1"))
+        val store = SpeechEndpointStore(saltedPreferences(), OneProfile("p1"))
         store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key), keyTyped = true)
         val switched = store.current().withKind(SpeechServerKind.MIMO)
         store.save(switched, keyTyped = false)
         assertEquals("", store.current().apiKey)
-        // A row from Parrot Cloud that turns the server into MiMo elsewhere carries no key either.
-        store.save(SpeechEndpointConfig("https://tts.example.com/v1", "kokoro", "af_bella", key), keyTyped = true)
-        store.applyDefinition(SpeechEndpointStore.Definition("https://api.xiaomimimo.com/v1", "mimo-v2.5-tts", "Mia", SpeechServerKind.MIMO.name))
+        // A row from Parrot Cloud that turns the typed server into MiMo cannot take the key to another server: the address stays.
+        store.save(SpeechEndpointConfig(tts, "kokoro", "af_bella", key), keyTyped = true)
+        store.applyDefinition(fp(tts), SpeechEndpointStore.Definition("mimo-v2.5-tts", "Mia", SpeechServerKind.MIMO.name))
+        assertEquals(tts, store.current().baseUrl)
         assertEquals("", store.current().apiKey)
         assertEquals(SpeechServerKind.MIMO, store.current().kind)
     }

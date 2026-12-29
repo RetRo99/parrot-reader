@@ -180,6 +180,7 @@ internal fun productionPostHogSdk(application: Application, gate: ReplayUploadGa
         afterOptIn = replay::onOptIn,
         beforeOptOut = replay::onBeforeOptOut,
         afterSetup = replay::onSetup,
+        seedAnonymousId = { token, overwrite -> seedStableAnonymousId(application, token, overwrite) },
     )
     return sdk
 }

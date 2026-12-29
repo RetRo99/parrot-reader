@@ -12,24 +12,16 @@ class PostHogEventPolicyTest {
     private fun sent(name: String) = sdk.calls.count { it.startsWith("capture $name ") }
     private fun screens() = sdk.calls.count { it.startsWith("screen ") }
 
-    private fun sync(result: String) = client.capture("sync_run_completed", mapOf("result" to result))
+    private fun daily() = client.capture("sync_daily_summary", mapOf("run_count_bucket" to "one"))
     private fun summary(reason: String, reading: Long = 1000L) = client.capture(
         "reading_session_summary",
         mapOf("reading_duration_ms" to reading, "foreground_duration_ms" to reading, "end_reason" to reason),
     )
 
     @Test
-    fun `a repeated completed sync is sent once an hour`() {
-        sync("completed"); now += 60_000; sync("completed"); now += 60_000; sync("completed")
-        assertEquals(1, sent("sync_run_completed"))
-        now += 3_600_000; sync("completed")
-        assertEquals(2, sent("sync_run_completed"))
-    }
-
-    @Test
-    fun `a sync that fails or changes result is always sent`() {
-        sync("completed"); sync("failed"); sync("failed"); sync("offline"); sync("completed")
-        assertEquals(5, sent("sync_run_completed"))
+    fun `the daily sync summary is never thinned`() {
+        daily(); daily(); daily()
+        assertEquals(3, sent("sync_daily_summary"))
     }
 
     @Test
@@ -89,10 +81,9 @@ class PostHogEventPolicyTest {
     fun `after an opt-out and an opt-in the same events are sent again at once`() {
         val book = mapOf("feature_name" to "x", "screen" to "book_detail")
         val screen = mapOf("screen_name" to "reader")
-        sync("completed"); client.capture("feature_exposed", book); client.capture("screen_view", screen)
+        client.capture("feature_exposed", book); client.capture("screen_view", screen)
         client.applyConsent(false); client.applyConsent(true)
-        sync("completed"); client.capture("feature_exposed", book); client.capture("screen_view", screen)
-        assertEquals(2, sent("sync_run_completed"))
+        client.capture("feature_exposed", book); client.capture("screen_view", screen)
         assertEquals(2, sent("feature_exposed"))
         assertEquals(2, screens())
     }

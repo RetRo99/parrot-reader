@@ -1,5 +1,7 @@
 package com.retro99.saved.ui
 
+import com.retro99.books.domain.BookLength
+
 import com.retro99.base.ui.replay.noSessionReplay
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -127,6 +129,8 @@ fun SavedBookList(
     afterItem: (@Composable (SavedItem) -> Unit)? = null,
     /** Short windows (sideways phone): the filter chips scroll with the rows, so the rows get the height. */
     chipsScroll: Boolean = false,
+    length: BookLength? = null,
+    entries: List<Pair<String, Long>>? = null,
 ) {
     val column = if (rowMaxWidth.isSpecified) Modifier.centredMaxWidth(rowMaxWidth) else Modifier
     if (items.isEmpty()) {
@@ -161,6 +165,8 @@ fun SavedBookList(
                 items(chapterItems, key = { item -> item.id }) { item ->
                     SavedItemRow(
                         item = item,
+                        length = length,
+                        entries = entries,
                         now = now,
                         isEditing = isEditing,
                         quoteFont = quoteFont,
@@ -293,9 +299,11 @@ fun SavedItemRow(
     showDivider: Boolean = true,
     /** Short sheets: less padding above and below, so more rows fit. */
     compact: Boolean = false,
+    length: BookLength? = null,
+    entries: List<Pair<String, Long>>? = null,
 ) {
     val colors = Ember.colors
-    val description = item.accessibilityText()
+    val description = item.accessibilityText(length, entries)
     Column(modifier.noSessionReplay().fillMaxWidth().testTag(SAVED_ITEM_ROW_TAG)) {
         Row(
             Modifier
@@ -333,7 +341,7 @@ fun SavedItemRow(
                     }
                     SavedTagLine(item.tags, Modifier.padding(top = 8.dp))
                     Text(
-                        text = item.metaLine(now),
+                        text = item.metaLine(now, length, entries),
                         style = Ember.type.meta.copy(fontSize = 14.sp),
                         color = colors.ink2,
                         modifier = Modifier.padding(top = 6.dp),

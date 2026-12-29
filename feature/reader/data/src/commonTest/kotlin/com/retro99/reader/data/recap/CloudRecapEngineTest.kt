@@ -38,7 +38,7 @@ class CloudRecapEngineTest {
         var refreshed: String? = "jwt-2",
     ) : RecapAuthTokens {
         var refreshes = 0
-        override fun isSignedIn() = token != null
+        override suspend fun isSignedIn() = token != null
         override fun observeSignedIn(): Flow<Boolean> = flowOf(token != null)
         override suspend fun accessToken() = token
         override suspend fun refreshedAccessToken(): String? {

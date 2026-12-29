@@ -10,6 +10,7 @@ import com.retro99.database.api.reader.ReaderSettingsEntity
 import com.retro99.database.api.reader.toReaderSettingsMutation
 import com.retro99.preferences.api.Preferences
 import com.retro99.preferences.api.PreferencesKey
+import com.retro99.server.api.AddressSalt
 import com.retro99.server.api.SyncedDefinitions
 import com.retro99.server.api.SyncedDefinitionSnapshot
 import com.retro99.server.parrotcloud.ParrotCloudReaderSettingsSync
@@ -109,6 +110,16 @@ class AppPreferenceSync(
     suspend fun reconcileAfterChange(): Boolean = settling.withLock {
         val profile = lock.withLock { enter().profile }
         val link = profileLinks.getForLocalProfile(profile) ?: return true
+        // No salt of this account yet: no definition row can be named, and an owner's empty answer would look like removals. Preferences
+        // still sync; the definitions wait, and false asks the initializer to come back once the salt is fetched.
+        if (definitions.isNotEmpty() && AddressSalt.read(preferences, link.cloudUserId) == null) {
+            lock.withLock {
+                val record = enter()
+                if (record.profile == profile && started(profile, link.cloudUserId)) reconcileLocked(record, link.cloudUserId, held = null)
+            }
+            return false
+        }
+        markAccepted(profile, link.cloudUserId)
         val done = applyOwed(profile)
         val held = heldBy(profile) ?: return false
         lock.withLock {
@@ -127,6 +138,26 @@ class AppPreferenceSync(
             withheld = snapshots.flatMapTo(mutableSetOf()) { it.withheld },
         )
         return held.takeIf { userRegistry.getActiveProfileIdOrDefault() == profile }
+    }
+
+    /**
+     * Tells each owner which of its rows the account holds (a row with a revision: this phone's push was accepted, or it came from the account),
+     * before pulled rows are given out: a new setup stays "new" until then, so a push that failed never hides it from another phone's row.
+     * That never clears an edit mark: the mark clears only on the server's word, the pushes it accepted ([ParrotCloudReaderSettingsSync.takeAccepted])
+     * given to the owners as [SyncedDefinitions.pushConfirmed], and on a pulled row of the setup's own with the same values. No local row is read for it.
+     */
+    private suspend fun markAccepted(profile: String, cloudUserId: String) {
+        if (userRegistry.getActiveProfileIdOrDefault() != profile) return
+        val confirmed = readerSettingsSync.takeAccepted(cloudUserId).values.mapNotNull { AppPreferenceSyncPolicy.decodeRow(it) }
+            .filter { (name, value) -> value != null && AppPreferenceSyncPolicy.isDefinitionName(name) }.associate { it.first to it.second!! }
+        for (owner in definitions) owner.pushConfirmed(confirmed.filterKeys { owner.owns(it) })
+        val held = lock.withLock {
+            if (userRegistry.getActiveProfileIdOrDefault() != profile) return
+            prefRows().filter { it.remoteRevision != null }.mapNotNull { AppPreferenceSyncPolicy.decodeRow(it.value) }
+                .filter { (name, value) -> value != null && AppPreferenceSyncPolicy.isDefinitionName(name) }.associate { it.first to it.second!! }
+        }
+        if (held.isEmpty()) return
+        for (owner in definitions) owner.pushAccepted(held.keys.filterTo(mutableSetOf()) { owner.owns(it) }, held)
     }
 
     private class Owed(val name: String, val value: String?, val base: Int?)
@@ -177,12 +208,14 @@ class AppPreferenceSync(
             for (row in owed) {
                 val owner = owner(row.name) ?: continue
                 if (userRegistry.getActiveProfileIdOrDefault() != profile) break
-                if (row.name in local.withheld) {
-                    // The owner has no safe target for this row. Acknowledge it without taking it.
+                val withheld = row.name in local.withheld
+                // A live row of a withheld name goes to its owner: a setup that left its row may join it (QA-BUG-3457). The owner holds nothing for it, so there is no local edit to keep.
+                if (withheld && row.value == null) {
+                    // The owner has no safe target for this removal. Acknowledge it without taking it.
                     taken[row.name] = false
                     continue
                 }
-                if (row.base != null && hash(local.values[row.name]) != row.base && local.values[row.name] != row.value) {
+                if (!withheld && row.base != null && hash(local.values[row.name]) != row.base && local.values[row.name] != row.value) {
                     log.i { "definition ${row.name} was changed here since its last sync: kept over the pulled row" }
                     kept += row.name
                     continue
@@ -291,6 +324,8 @@ class AppPreferenceSync(
             if (live.isNotEmpty() && record.kept.keys.any { it !in live }) record = record.copy(kept = record.kept.filterKeys { it in live })
         }
         if (record != stored) save(record)
+        // QA-BUG-3504: the accepted answers of an account that is no longer the active profile's (switched away, signed out) are not kept.
+        readerSettingsSync.retainAccepted(profileLinks.getForLocalProfile(record.profile)?.cloudUserId)
         return record
     }
 
@@ -407,6 +442,7 @@ class AppPreferenceSync(
                 val existing = current[name]
                 if (existing != null && existing.second == value || !mine(name) || name in notYetApplied) continue
                 val revision = existing?.first?.remoteRevision ?: discarded[AppPreferenceSyncPolicy.rowKey(name)]?.remoteRevision
+                if (AppPreferenceSyncPolicy.isDefinitionName(name)) log.d { "definition row pushed: $name, JSON keys ${definitionKeys(value)} (never the values)" }
                 add(row(name, value, revision).toReaderSettingsMutation(cloudUserId))
             }
             for ((name, existing) in current) {
@@ -423,6 +459,10 @@ class AppPreferenceSync(
         if (mutations.isNotEmpty()) log.i { "preferences: ${mutations.size} queued (${desired.size} synced here, ${rows.size} rows)" }
         if (mutations.isNotEmpty()) readerSettingsDatabase.upsertSettingsWithMutations(mutations)
     }
+
+    /** The keys of a definition row's JSON, for the debug log: a pushed server row must show no `url` or `baseUrl`. */
+    private fun definitionKeys(value: String): String =
+        runCatching { (Json.parseToJsonElement(value) as JsonObject).keys.sorted().joinToString() }.getOrDefault("unreadable")
 
     /** The series keys (`series:<name>`) that a Dropbox book (or its twin) is known to belong to on this phone. */
     private suspend fun dropboxSeriesKeys(): Set<String> {

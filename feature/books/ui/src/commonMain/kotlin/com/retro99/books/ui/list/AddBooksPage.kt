@@ -117,7 +117,10 @@ internal fun AddBooksPage(
     val paste = rememberPasteBookAction(onRead, onClipboard, linksWork, offline, pasteCleared)
     Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
         EmberTopBar(title = stringResource(StringRes.books_add_title), onBack = onBack)
-        messages.forEach { message -> AddBooksMessageLine(message) }
+        // On the page's column like the rows below them, not at the window's edge (QA-BUG-3213).
+        Column(if (wide) Modifier.centredMaxWidth(contentMaxWidth) else Modifier) {
+            messages.forEach { message -> AddBooksMessageLine(message) }
+        }
         Column(
             Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
                 .then(if (wide) Modifier.centredMaxWidth(contentMaxWidth) else Modifier)

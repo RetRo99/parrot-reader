@@ -201,7 +201,8 @@ internal fun NotesHighlightsContent(
             // Scaffold's content padding no longer holds the bar's height; the body takes the other insets as before.
             Column(Modifier.fillMaxSize()) {
                     // The web's wide workspace: the title is a page title like Series' and Settings' (22 below the header), QA-BUG-0115.
-                    val pageTitle = wideNotesLayout != null && LocalWindowWidthClass.current == WindowWidthClass.Expanded && state.bookKey == null
+                    val wideColumn = savedOnWideColumn(wideNotesLayout != null, LocalWindowWidthClass.current)
+                    val pageTitle = wideColumn && state.bookKey == null
                     val titleInsets = savedTitleInsets(pageTitle)
                     Column {
                         EmberTopBar(
@@ -217,7 +218,7 @@ internal fun NotesHighlightsContent(
                             }
                         }
                         SavedSyncStatusLine(state.syncState, onSignIn = onSignIn,
-                            onRetry = { dispatch(NotesHighlightsIntent.RetrySync) })
+                            onRetry = { dispatch(NotesHighlightsIntent.RetrySync) }, wide = wideColumn)
                         if (state.exportFailed) StatusLine(
                             StatusLineSpec(kind = StatusKind.Problem, icon = Icons.Outlined.Info,
                                 headline = StatusText(StringRes.saved_export_failed),
@@ -247,6 +248,8 @@ internal fun NotesHighlightsContent(
                 if (state.bookKey != null) {
                     SavedBookList(
                         items = state.bookItems,
+                        length = state.bookItems.firstOrNull()?.let { state.lengths[it.book.uuid] },
+                        entries = state.positionEntries[state.bookKey],
                         query = state.query,
                         filter = state.filter,
                         onFilter = { dispatch(NotesHighlightsIntent.SetFilter(it)) },
@@ -294,6 +297,8 @@ internal fun NotesHighlightsContent(
                                 }
                                 items(savedItems, key = { it.id }) { item ->
                                     SavedItemRow(item, false,
+                                        length = state.lengths[item.book.uuid],
+                                        entries = state.positionEntries[item.book.key],
                                         onClick = { dispatch(NotesHighlightsIntent.OpenItem(item)) },
                                         onLongClick = { dispatch(NotesHighlightsIntent.ShowDetail(item.id)) },
                                         onDelete = { dispatch(NotesHighlightsIntent.Delete(item)) },
@@ -313,6 +318,8 @@ internal fun NotesHighlightsContent(
         state.detail?.let { item ->
             SavedItemDetailSheet(
                 item = item,
+                length = state.lengths[item.book.uuid],
+                entries = state.positionEntries[item.book.key],
                 onDismiss = { dispatch(NotesHighlightsIntent.CloseDetail) },
                 onColor = { dispatch(NotesHighlightsIntent.SetColor(item.id, it)) },
                 onEditNote = { dispatch(NotesHighlightsIntent.EditNote(item.id)) },
@@ -374,5 +381,9 @@ internal fun NotesHighlightsContent(
 internal data class SavedTitleInsets(val top: Dp, val horizontal: Dp)
 
 /** The web's wide page title is placed like Series' and Settings' (QA-BUG-0115): 24 in from the site column (SiteFrame PAGE_PADDING), centred at y 110; every other Saved screen keeps the plain top bar. */
+/** The wide web workspace is showing: the sync card sits on the site column in All saved and in one book alike (QA-BUG-3270). */
+internal fun savedOnWideColumn(hasWideLayout: Boolean, widthClass: WindowWidthClass): Boolean =
+    hasWideLayout && widthClass == WindowWidthClass.Expanded
+
 internal fun savedTitleInsets(pageTitle: Boolean): SavedTitleInsets =
     if (pageTitle) SavedTitleInsets(top = 17.dp, horizontal = 24.dp) else SavedTitleInsets(top = 0.dp, horizontal = 20.dp)

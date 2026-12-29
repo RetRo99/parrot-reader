@@ -90,7 +90,8 @@ private class AndroidPreparedAacCodec(private val output: File, sampleRate: Int)
     }
 
     override fun inputBuffer(): Int? {
-        inputIndex = codec.dequeueInputBuffer(10_000)
+        // A full input queue can depend on us releasing output buffers before it frees up.
+        inputIndex = codec.dequeueInputBuffer(0)
         if (inputIndex < 0) return null
         val buffer = checkNotNull(codec.getInputBuffer(inputIndex))
         buffer.clear()

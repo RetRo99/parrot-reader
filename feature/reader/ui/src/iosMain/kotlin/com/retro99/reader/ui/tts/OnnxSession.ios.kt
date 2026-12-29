@@ -14,6 +14,7 @@ import com.retro99.onnxruntime.OrtLoggingLevel
 import com.retro99.onnxruntime.OrtMemTypeDefault
 import cnames.structs.OrtMemoryInfo
 import cnames.structs.OrtModelMetadata
+import cnames.structs.OrtRunOptions
 import cnames.structs.OrtSession
 import cnames.structs.OrtSessionOptions
 import cnames.structs.OrtStatus
@@ -44,6 +45,7 @@ import kotlinx.cinterop.toCValues
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import platform.Foundation.NSLock
 import platform.Foundation.NSString
 import platform.Foundation.decomposedStringWithCompatibilityMapping
 import platform.posix.memcpy
@@ -93,6 +95,21 @@ private fun takeString(pointer: CPointer<ByteVar>?): String {
     return text
 }
 
+internal fun <T> withVoiceOnnxOptions(numThreads: Int, use: (CPointer<OrtSessionOptions>) -> T): T = memScoped {
+    val options = alloc<CPointerVar<OrtSessionOptions>>()
+    check(ort.CreateSessionOptions!!(options.ptr))
+    val live = options.value!!
+    try {
+        check(ort.SetIntraOpNumThreads!!(live, numThreads))
+        check(ort.SetSessionGraphOptimizationLevel!!(live, ORT_ENABLE_ALL))
+        // Keep spinning within inference so threads wake quickly for each operator.
+        check(ort.AddSessionConfigEntry!!(live, "session.force_spinning_stop".cstr.ptr, "1".cstr.ptr))
+        use(live)
+    } finally {
+        ort.ReleaseSessionOptions!!(live)
+    }
+}
+
 /**
  * onnxruntime's C API through cinterop, the iPhone twin of Android's Java `OrtOnnxSession`:
  * positional inputs in the model's order, the first output back as floats.
@@ -100,6 +117,8 @@ private fun takeString(pointer: CPointer<ByteVar>?): String {
 private class OrtCOnnxSession(modelPath: String, numThreads: Int) : OnnxSession {
 
     private var session: CPointer<OrtSession>? = createSession(modelPath, numThreads)
+    private val runLock = NSLock()
+    private var running: CPointer<OrtRunOptions>? = null
     private val inputNames: List<String>
     private val outputName: String
     override val metadata: Map<String, String>
@@ -122,24 +141,33 @@ private class OrtCOnnxSession(modelPath: String, numThreads: Int) : OnnxSession 
     override fun run(inputs: List<OnnxTensorData>): OnnxTensorData.Floats = memScoped {
         val memoryInfo = alloc<CPointerVar<OrtMemoryInfo>>()
         check(ort.CreateCpuMemoryInfo!!(OrtArenaAllocator, OrtMemTypeDefault, memoryInfo.ptr))
-        val values = allocArray<CPointerVar<OrtValue>>(inputs.size)
+        val values = allocArray<CPointerVar<OrtValue>>(inputs.size) { value = null }
         val pins = mutableListOf<Pinned<*>>()
         try {
             inputs.forEachIndexed { i, input -> createTensor(input, memoryInfo.value, pins, (values + i)!!) }
             val names = allocArrayOf(inputNames.map { it.cstr.ptr })
             val outputNames = allocArrayOf(outputName.cstr.ptr)
-            val output = alloc<CPointerVar<OrtValue>>()
-            check(ort.Run!!(live(), null, names, values, inputs.size.toULong(), outputNames, 1u, output.ptr))
+            val output = alloc<CPointerVar<OrtValue>>().apply { value = null }
+            val options = alloc<CPointerVar<OrtRunOptions>>()
+            check(ort.CreateRunOptions!!(options.ptr))
+            runLock.locked { running = options.value }
             try {
+                check(ort.Run!!(live(), options.value, names, values, inputs.size.toULong(), outputNames, 1u, output.ptr))
                 readFloats(output.value!!)
             } finally {
-                ort.ReleaseValue!!(output.value)
+                runLock.locked { running = null }
+                ort.ReleaseRunOptions!!(options.value)
+                output.value?.let { ort.ReleaseValue!!(it) }
             }
         } finally {
             for (i in inputs.indices) values[i]?.let { ort.ReleaseValue!!(it) }
             pins.forEach { it.unpin() }
             ort.ReleaseMemoryInfo!!(memoryInfo.value)
         }
+    }
+
+    override fun terminate() {
+        runLock.locked { running?.let { check(ort.RunOptionsSetTerminate!!(it)) } }
     }
 
     override fun close() {
@@ -206,17 +234,11 @@ private class OrtCOnnxSession(modelPath: String, numThreads: Int) : OnnxSession 
     }
 
     private companion object {
-        fun createSession(modelPath: String, numThreads: Int): CPointer<OrtSession> = memScoped {
-            val options = alloc<CPointerVar<OrtSessionOptions>>()
-            check(ort.CreateSessionOptions!!(options.ptr))
-            try {
-                check(ort.SetIntraOpNumThreads!!(options.value, numThreads))
-                check(ort.SetSessionGraphOptimizationLevel!!(options.value, ORT_ENABLE_ALL))
+        fun createSession(modelPath: String, numThreads: Int): CPointer<OrtSession> = withVoiceOnnxOptions(numThreads) { options ->
+            memScoped {
                 val out = alloc<CPointerVar<OrtSession>>()
-                check(ort.CreateSession!!(ortEnv, modelPath.cstr.ptr, options.value, out.ptr))
+                check(ort.CreateSession!!(ortEnv, modelPath.cstr.ptr, options, out.ptr))
                 out.value!!
-            } finally {
-                ort.ReleaseSessionOptions!!(options.value)
             }
         }
 

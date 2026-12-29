@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SpeechEndpointTest {
@@ -89,15 +90,28 @@ class SpeechEndpointTest {
     fun `a plain wav is kept as it is`() {
         val data = ByteArray(480) { (it % 100).toByte() }
         val input = wav(data)
-        assertContentEquals(input, SpeechWav.normalize(input))
+        assertSame(input, SpeechWav.normalize(input))
+        assertContentEquals(wav(data), input)
     }
 
     @Test
-    fun `a stream header with unknown sizes is repaired`() {
+    fun `a 44 byte header still repairs the byte rate and frame alignment`() {
         val data = ByteArray(480) { 7 }
-        for (unknown in listOf(0xFFFFFFFFL, 0L)) {
-            val repaired = SpeechWav.normalize(wav(data, riffSize = unknown, dataSize = unknown))!!
-            assertContentEquals(wav(data), repaired)
+        val input = wav(data)
+        input[28] = 0
+        input[32] = 1
+
+        assertSame(input, SpeechWav.normalize(input))
+        assertContentEquals(wav(data), input)
+    }
+
+    @Test
+    fun `a stream header with unknown sizes is repaired in the received buffer`() {
+        val data = ByteArray(480) { 7 }
+        for (unknown in listOf(0xFFFFFFFFL, 0x7FFFFFFFL, 0L)) {
+            val input = wav(data, riffSize = unknown, dataSize = unknown)
+            assertSame(input, SpeechWav.normalize(input))
+            assertContentEquals(wav(data), input)
         }
     }
 

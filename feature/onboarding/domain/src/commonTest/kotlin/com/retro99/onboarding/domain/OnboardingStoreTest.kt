@@ -164,7 +164,7 @@ class OnboardingStoreTest {
     fun `signing in from the start chooser saves setup as finished and keeps the rest`() {
         val started = store.load(defaults())
         store.save(started)
-        store.markFinishedBySignIn(1234L)
+        store.markFinishedWithoutSteps(1234L)
         assertEquals(true, store.peekFinished())
         val after = store.load(defaults())
         assertEquals(1234L, after.finishedAtMs)
@@ -174,14 +174,14 @@ class OnboardingStoreTest {
 
     @Test
     fun `signing in with no saved setup still saves it as finished`() {
-        store.markFinishedBySignIn(5L)
+        store.markFinishedWithoutSteps(5L)
         assertEquals(true, store.peekFinished())
     }
 
     @Test
     fun `signing in after a finished setup changes nothing`() {
         store.save(store.load(defaults()).copy(finished = true, finishedAtMs = 9L))
-        store.markFinishedBySignIn(5L)
+        store.markFinishedWithoutSteps(5L)
         assertEquals(9L, store.load(defaults()).finishedAtMs)
     }
 }

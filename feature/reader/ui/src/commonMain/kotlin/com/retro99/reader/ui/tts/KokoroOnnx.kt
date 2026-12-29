@@ -1,7 +1,12 @@
 package com.retro99.reader.ui.tts
 
+import com.retro99.base.file.systemFileSystem
 import com.retro99.g2p.KokoroG2p
 import com.retro99.g2p.KokoroTokens
+import okio.EOFException
+import okio.FileHandle
+import okio.FileSystem
+import okio.Path
 
 /**
  * Kokoro v1.0 on a bare [OnnxSession], no sherpa-onnx and no espeak-ng
@@ -12,13 +17,26 @@ import com.retro99.g2p.KokoroTokens
  *
  * Not thread safe: the synthesizer runs one generation at a time.
  */
-class KokoroOnnx(
+class KokoroOnnx private constructor(
     private val session: OnnxSession,
-    voicesBin: ByteArray,
+    private val styles: StyleTable,
     private val tokens: KokoroTokens,
     /** Loads the front end for one accent; slow (two dictionaries), so call it off the main thread. */
     private val loadG2p: (british: Boolean) -> KokoroG2p,
 ) : AutoCloseable {
+
+    /** The browser supplies the downloaded table, whose bytes stay immutable while the model uses it. */
+    constructor(
+        session: OnnxSession,
+        voicesBin: ByteArray,
+        tokens: KokoroTokens,
+        loadG2p: (british: Boolean) -> KokoroG2p,
+    ) : this(
+        session,
+        StyleTable(voicesBin.size.toLong(), { offset, count -> voicesBin.littleEndianFloats(offset.toInt(), count) }),
+        tokens,
+        loadG2p,
+    )
 
     val sampleRate: Int = session.metadata["sample_rate"]?.toIntOrNull() ?: DEFAULT_SAMPLE_RATE
     private val numSpeakers: Int = session.metadata["n_speakers"]?.toIntOrNull() ?: 0
@@ -28,11 +46,11 @@ class KokoroOnnx(
         .split(',').map { it.trim().toInt() }
     private val maxTokens = styleDims[0]
     private val styleWidth = styleDims[2]
-    private val styles: FloatArray = voicesBin.littleEndianFloats()
 
     init {
-        require(styles.size == numSpeakers * maxTokens * styleWidth) {
-            "voices.bin holds ${styles.size} floats, the model expects $numSpeakers x $maxTokens x $styleWidth"
+        val floats = styles.bytes / 4
+        require(floats == numSpeakers.toLong() * maxTokens * styleWidth) {
+            "voices.bin holds $floats floats, the model expects $numSpeakers x $maxTokens x $styleWidth"
         }
     }
 
@@ -83,12 +101,7 @@ class KokoroOnnx(
         for (chunk in chunkIds(ids, maxTokens - 2, spaceId = tokens.ids(" ").firstOrNull())) {
             pieces += playableRun { runPiece(chunk, sid) } ?: return null
         }
-        val joined = FloatArray(pieces.sumOf { it.size })
-        var at = 0
-        for (piece in pieces) {
-            piece.copyInto(joined, at)
-            at += piece.size
-        }
+        val joined = joinPcm(pieces)
         return scaleSilence(joined, sampleRate).takeIf { it.isNotEmpty() } ?: nothingToSaySilence(sampleRate)
     }
 
@@ -98,8 +111,8 @@ class KokoroOnnx(
     private fun inputs(ids: IntArray, sid: Int, speed: Float): List<OnnxTensorData> {
         val x = LongArray(ids.size + 2)
         for (i in ids.indices) x[i + 1] = ids[i].toLong()
-        val rowStart = (sid * maxTokens + ids.size) * styleWidth
-        val style = styles.copyOfRange(rowStart, rowStart + styleWidth)
+        val byteOffset = (sid.toLong() * maxTokens + ids.size) * styleWidth * 4
+        val style = styles.read(byteOffset, styleWidth)
         return listOf(
             OnnxTensorData.Longs(x, longArrayOf(1, x.size.toLong())),
             OnnxTensorData.Floats(style, longArrayOf(1, styleWidth.toLong())),
@@ -109,12 +122,58 @@ class KokoroOnnx(
 
     fun terminate() = session.terminate()
 
-    override fun close() = session.close()
+    override fun close() {
+        try {
+            session.close()
+        } finally {
+            styles.close()
+        }
+    }
+
+    private class StyleTable(
+        val bytes: Long,
+        val read: (offset: Long, count: Int) -> FloatArray,
+        val close: () -> Unit = {},
+    )
 
     companion object {
         const val DEFAULT_SAMPLE_RATE = 24_000
         const val MAX_TOKENS = 510
         const val STYLE_WIDTH = 256
+
+        /** Takes ownership of [file], including a failure to initialize the style table. */
+        internal fun withStyleFile(
+            session: OnnxSession,
+            file: FileHandle,
+            tokens: KokoroTokens,
+            loadG2p: (british: Boolean) -> KokoroG2p,
+        ): KokoroOnnx = try {
+            val styles = StyleTable(file.size(), { offset, count ->
+                val bytes = ByteArray(count * 4)
+                if (file.read(offset, bytes, 0, bytes.size) != bytes.size) {
+                    throw EOFException("Incomplete Kokoro voice style row")
+                }
+                bytes.littleEndianFloats()
+            }, file::close)
+            KokoroOnnx(session, styles, tokens, loadG2p)
+        } catch (error: Throwable) {
+            runCatching { file.close() }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
+    }
+}
+
+/** Kokoro from an installed pack. Keep the table open so only the selected style rows are read. */
+internal fun openKokoroOnnx(dir: Path, fs: FileSystem = systemFileSystem, numThreads: Int = 4): KokoroOnnx {
+    val session = openOnnxSession((dir / "model.int8.onnx").toString(), numThreads)
+    return try {
+        val tokens = KokoroTokens(fs.read(dir / "tokens.txt") { readUtf8() })
+        KokoroOnnx.withStyleFile(session, fs.openReadOnly(dir / "voices.bin"), tokens) { british ->
+            KokoroG2p.load(dir, british, fs = fs)
+        }
+    } catch (error: Throwable) {
+        runCatching { session.close() }.exceptionOrNull()?.let(error::addSuppressed)
+        throw error
     }
 }
 

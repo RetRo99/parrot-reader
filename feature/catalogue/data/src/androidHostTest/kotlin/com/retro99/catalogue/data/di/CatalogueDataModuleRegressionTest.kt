@@ -3,6 +3,7 @@ package com.retro99.catalogue.data.di
 import com.retro99.catalogue.data.CatalogueAcquisitionQueue
 import com.retro99.catalogue.data.CatalogueStagingFiles
 import com.retro99.books.domain.StagedAudiobookImportManager
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.StagedBookImportManager
 import com.retro99.catalogue.domain.CatalogueAcquisitionManager
 import com.retro99.catalogue.domain.CatalogueLibraryLookup
@@ -77,6 +78,7 @@ class CatalogueDataModuleRegressionTest {
                     stub()
                 }
                 single<StagedAudiobookImportManager> { stub() }
+                single<DownloadedBookPreparer> { stub() }
                 single<UserRegistry> { stub() }
                 single<ProfileWorkRegistry> { stub() }
                 single<EpubFileChecker> { stub() }

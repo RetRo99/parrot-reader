@@ -111,8 +111,16 @@ internal class LibraryLocalDataSource(
         }
     }
 
-    override suspend fun findBookWithDeviceFile(algorithm: String, hash: String): String? =
-        findDeviceFileByHash(algorithm, hash)?.libraryBookId
+    override suspend fun findBookWithDeviceFile(algorithm: String, hash: String): String? {
+        findDeviceFileByHash(algorithm, hash)?.let { return it.libraryBookId }
+        if (algorithm != CONTENT_HASH_ALGORITHM) return null
+
+        // Two conversions of the same source can have different EPUB bytes.
+        val book = libraryBooksDatabase.findLibraryBookBySourceHash(algorithm, hash)
+            ?.takeIf { it.deletedAt == null } ?: return null
+        val file = deviceFilesDatabase.getDeviceFile(book.libraryBookId, BookType.EBOOK.value) ?: return null
+        return book.libraryBookId.takeIf { fileStore.exists(file.filePath) }
+    }
 
     /**
      * Must hold [importMutex], so no import of this process is between its journal entry and

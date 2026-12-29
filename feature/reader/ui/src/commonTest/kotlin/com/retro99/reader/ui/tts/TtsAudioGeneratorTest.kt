@@ -12,6 +12,12 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -110,6 +116,73 @@ class TtsAudioGeneratorTest {
         assertEquals(1_000L, second.durationMs, "the duration comes from the cached WAV header")
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a word cache lookup waits for the sentence WAV to finish`() = runTest {
+        val finishWrite = CompletableDeferred<Unit>()
+        val synthesizer = PartialWriteSynthesizer(Outcome.SUCCESS, finishWrite = finishWrite)
+        val generator = TtsAudioGeneratorCore(
+            synthesizer = synthesizer,
+            cache = store,
+            ioContext = StandardTestDispatcher(testScheduler),
+        )
+
+        val sentence = async { generator.synthesize(TEXT, VOICE_ID, 1f, 1f, language = null) }
+        runCurrent()
+        val file = assertNotNull(synthesizer.writtenFile)
+        val prefixSize = assertNotNull(systemFileSystem.metadata(file).size)
+        val lookup = async { generator.findCached(TEXT, VOICE_ID, 1f, 1f) }
+        runCurrent()
+
+        assertFalse(lookup.isCompleted, "the word preview must not read an incomplete sentence")
+        finishWrite.complete(Unit)
+        assertEquals(TtsSynthesisStatus.SUCCESS, sentence.await().status)
+        assertEquals(file, lookup.await())
+        assertTrue(assertNotNull(systemFileSystem.metadata(file).size) > prefixSize)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a cancelled word lookup waits to release its cache lock reference`() = runTest {
+        val finishWrite = CompletableDeferred<Unit>()
+        val registryMutex = Mutex()
+        val generator = TtsAudioGeneratorCore(
+            synthesizer = PartialWriteSynthesizer(Outcome.SUCCESS, finishWrite = finishWrite),
+            cache = store,
+            ioContext = StandardTestDispatcher(testScheduler),
+            lockRegistryMutex = registryMutex,
+        )
+        val sentence = async { generator.synthesize(TEXT, VOICE_ID, 1f, 1f, language = null) }
+        runCurrent()
+        val lookup = async { generator.findCached(TEXT, VOICE_ID, 1f, 1f) }
+        runCurrent()
+        assertFalse(lookup.isCompleted)
+
+        registryMutex.lock()
+        try {
+            lookup.cancel()
+            runCurrent()
+            assertFalse(lookup.isCompleted, "the lookup must release its registry reference before finishing")
+        } finally {
+            registryMutex.unlock()
+            finishWrite.complete(Unit)
+        }
+
+        lookup.join()
+        assertEquals(TtsSynthesisStatus.SUCCESS, sentence.await().status)
+    }
+
+    @Test
+    fun `a playback request reads the model version once even with two pitches`() = runTest {
+        val synthesizer = PartialWriteSynthesizer(outcome = Outcome.SUCCESS)
+        val generator = TtsAudioGeneratorCore(synthesizer = synthesizer, cache = store)
+
+        val result = generator.synthesizeForPlayback(TEXT, VOICE_ID, 1f, 1f, 1.2f, language = null)
+
+        assertEquals(TtsSynthesisStatus.SUCCESS, result.status)
+        assertEquals(1, synthesizer.versionLookups)
+    }
+
     @Test
     fun `silent neural audio an old build cached is made again`() = runTest {
         val synthesizer = PartialWriteSynthesizer(outcome = Outcome.SUCCESS, silent = true)
@@ -205,9 +278,17 @@ class TtsAudioGeneratorTest {
      * Writes to the output file the way a neural engine does — the file is the cache entry —
      * and only then reports its outcome.
      */
-    private class PartialWriteSynthesizer(private val outcome: Outcome, private val silent: Boolean = false, private val dataBytes: Int = 88_200) : TtsSynthesizer {
+    private class PartialWriteSynthesizer(
+        private val outcome: Outcome,
+        private val silent: Boolean = false,
+        private val dataBytes: Int = 88_200,
+        private val finishWrite: CompletableDeferred<Unit>? = null,
+    ) : TtsSynthesizer {
 
         var calls: Int = 0
+            private set
+
+        var versionLookups = 0
             private set
 
         var writtenFile: Path? = null
@@ -224,6 +305,11 @@ class TtsAudioGeneratorTest {
 
         override fun defaultVoice(): TtsVoice? = null
 
+        override fun activeModelVersion(voiceId: String?): String? {
+            versionLookups++
+            return null
+        }
+
         override suspend fun synthesize(
             text: String,
             voiceId: String?,
@@ -236,7 +322,12 @@ class TtsAudioGeneratorTest {
             lastRate = rate
             writtenFile = outputFile
             if (outcome == Outcome.SUCCESS) {
-                outputFile.writeBytes(wavBytes(data = ByteArray(dataBytes) { if (silent) 0 else 1 }))
+                val wav = wavBytes(data = ByteArray(dataBytes) { if (silent) 0 else 1 })
+                if (finishWrite != null) {
+                    outputFile.writeBytes(wav.copyOf(wav.size / 2))
+                    finishWrite.await()
+                }
+                outputFile.writeBytes(wav)
                 return TtsSynthesisResult(status = TtsSynthesisStatus.SUCCESS, file = outputFile)
             }
             outputFile.writeBytes(byteArrayOf(1, 2, 3, 4))

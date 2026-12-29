@@ -1,5 +1,6 @@
 package com.retro99.catalogue.ui.browse
 
+import com.retro99.base.ui.compose.CentredPage
 import com.retro99.base.ui.replay.noSessionReplay
 import com.retro99.base.ui.compose.timeAgoText
 import com.retro99.base.ui.compose.columnStart
@@ -9,6 +10,7 @@ import com.retro99.base.ui.compose.CredentialInput
 import com.retro99.base.ui.compose.EmberTooltip
 import com.retro99.base.ui.compose.LocalWindowWidthClass
 import com.retro99.base.ui.compose.WindowWidthClass
+import com.retro99.base.ui.compose.centredMaxWidth
 import com.retro99.base.ui.compose.contentMaxWidth
 import com.retro99.base.ui.compose.rememberCredentialForm
 import androidx.compose.foundation.background
@@ -263,90 +265,101 @@ fun CatalogueBrowseContentScreen(
     val catalogue = state.catalogueName
     val searchFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
-        if (state.searchQuery != null) {
-            SearchTopBar(state.searchText, catalogue, actions)
-        } else {
-            EmberTopBar(
-                title = state.title ?: catalogue,
-                onBack = actions.onBack,
-                subtitle = catalogue.takeIf { state.title != null },
-                titleMaxLines = 2,
-                actions = {
-                    val settings = stringResource(StringRes.catalogue_catalogue_settings)
-                    if (state.canOpenSettings) EmberTooltip(settings) {
-                        IconButton(onClick = actions.onCatalogueSettings, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Outlined.Settings, contentDescription = settings, tint = Ember.colors.ink)
+    val wide = LocalWindowWidthClass.current != WindowWidthClass.Compact
+    // Wide web: Save catalogue is the top bar's action, and the search bar stays in the page's column (QA-BUG-3216).
+    val saveInBar = wide && state.isPublicPreview && state.searchQuery == null
+    val saveCatalogue: @Composable () -> Unit = {
+        EmberButton(stringResource(StringRes.catalogue_save_public), actions.onSaveCatalogue,
+            style = EmberButtonStyle.Text, loading = state.savingCatalogue)
+    }
+    CentredPage {
+        Column(modifier.fillMaxSize().background(Ember.colors.bg)) {
+            if (state.searchQuery != null) {
+                SearchTopBar(state.searchText, catalogue, actions, if (wide) Modifier.centredMaxWidth(contentMaxWidth) else Modifier)
+            } else {
+                EmberTopBar(
+                    title = state.title ?: catalogue,
+                    onBack = actions.onBack,
+                    subtitle = catalogue.takeIf { state.title != null },
+                    titleMaxLines = 2,
+                    actions = {
+                        val settings = stringResource(StringRes.catalogue_catalogue_settings)
+                        if (state.canOpenSettings) EmberTooltip(settings) {
+                            IconButton(onClick = actions.onCatalogueSettings, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Outlined.Settings, contentDescription = settings, tint = Ember.colors.ink)
+                            }
                         }
-                    }
-                },
-            )
-        }
-        if (state.isPublicPreview) {
-            EmberButton(stringResource(StringRes.catalogue_save_public), actions.onSaveCatalogue,
-                modifier = Modifier.padding(horizontal = 16.dp), style = EmberButtonStyle.Text, loading = state.savingCatalogue)
-            if (state.saveFailed) Text(stringResource(StringRes.catalogue_add_error_save_failed), modifier = Modifier.padding(horizontal = 16.dp), color = Ember.colors.error)
-        }
-        when (val content = state.content) {
-            CatalogueBrowseContent.FirstLoad, CatalogueBrowseContent.SignInNeeded -> FirstLoad(catalogue)
-            is CatalogueBrowseContent.Loaded -> LoadedPage(state, content, actions, listState, nowEpochMillis, searchFocus)
-            CatalogueBrowseContent.EmptyFolder -> Message(
-                icon = Icons.Outlined.FolderOpen,
-                title = stringResource(StringRes.catalogue_empty_folder_title),
-                body = stringResource(StringRes.catalogue_empty_folder_body),
-                button = stringResource(StringRes.catalogue_go_back),
-                onButton = actions.onBack,
-            )
-            is CatalogueBrowseContent.NoResults -> Message(
-                icon = Icons.Outlined.Search,
-                title = stringResource(StringRes.catalogue_search_no_results_title, content.query),
-                body = stringResource(StringRes.catalogue_search_no_results_body),
-                button = stringResource(StringRes.catalogue_clear_search),
-                onButton = actions.onClearSearch,
-            )
-            CatalogueBrowseContent.OfflineNone -> Message(
-                icon = Icons.Outlined.WifiOff,
-                title = stringResource(StringRes.catalogue_offline_none_title),
-                body = stringResource(StringRes.catalogue_offline_none_body),
-                button = stringResource(StringRes.catalogue_try_again),
-                buttonLabel = stringResource(StringRes.catalogue_a11y_try_loading_again),
-                onButton = actions.onRetry,
-            )
-            CatalogueBrowseContent.RateLimited -> Message(
-                icon = Icons.Outlined.Schedule,
-                title = stringResource(StringRes.catalogue_rate_limited_title),
-                body = stringResource(StringRes.catalogue_rate_limited_body, catalogue),
-                button = stringResource(StringRes.catalogue_try_again),
-                buttonLabel = stringResource(StringRes.catalogue_a11y_try_loading_again),
-                onButton = actions.onRetry,
-            )
-            is CatalogueBrowseContent.Failed -> Message(
-                icon = Icons.Outlined.ErrorOutline,
-                title = stringResource(
-                    when (content.reason) {
-                        CataloguePageFailure.ServerUnreachable -> StringRes.catalogue_page_failed_unreachable_title
-                        CataloguePageFailure.SearchUnsupported -> StringRes.catalogue_page_failed_search_unsupported_title
-                        else -> StringRes.catalogue_page_failed_title
+                        if (saveInBar) saveCatalogue()
                     },
-                ),
-                body = pageFailureBody(content.reason, catalogue),
-                // "You can still browse its pages": the way out is the same move as No results, Clear search.
-                button = stringResource(when {
-                    content.reason == CataloguePageFailure.SearchUnsupported -> StringRes.catalogue_clear_search
-                    content.reason.canRetry -> StringRes.catalogue_try_again
-                    else -> StringRes.catalogue_go_back
-                }),
-                buttonLabel = if (content.reason.canRetry) stringResource(StringRes.catalogue_a11y_try_loading_again) else null,
-                onButton = when {
-                    content.reason == CataloguePageFailure.SearchUnsupported -> actions.onClearSearch
-                    content.reason.canRetry -> actions.onRetry
-                    else -> actions.onBack
-                },
-                link = stringResource(StringRes.catalogue_catalogue_settings).takeIf { content.reason.offersSettings && state.canOpenSettings },
-                linkLabel = stringResource(StringRes.catalogue_a11y_open_settings, catalogue),
-                onLink = actions.onCatalogueSettings,
-                extra = if (content.reason == CataloguePageFailure.NeedsConnector) ({ GetConnectorButton(Modifier.padding(top = 6.dp)) }) else null,
-            )
+                )
+            }
+            if (state.isPublicPreview) {
+                if (!saveInBar) Box(if (wide) Modifier.centredMaxWidth(contentMaxWidth) else Modifier, contentAlignment = if (wide) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Box(Modifier.padding(horizontal = 16.dp)) { saveCatalogue() }
+                }
+                if (state.saveFailed) Text(stringResource(StringRes.catalogue_add_error_save_failed), modifier = Modifier.padding(horizontal = 16.dp), color = Ember.colors.error)
+            }
+            when (val content = state.content) {
+                CatalogueBrowseContent.FirstLoad, CatalogueBrowseContent.SignInNeeded -> FirstLoad(catalogue)
+                is CatalogueBrowseContent.Loaded -> LoadedPage(state, content, actions, listState, nowEpochMillis, searchFocus)
+                CatalogueBrowseContent.EmptyFolder -> Message(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = stringResource(StringRes.catalogue_empty_folder_title),
+                    body = stringResource(StringRes.catalogue_empty_folder_body),
+                    button = stringResource(StringRes.catalogue_go_back),
+                    onButton = actions.onBack,
+                )
+                is CatalogueBrowseContent.NoResults -> Message(
+                    icon = Icons.Outlined.Search,
+                    title = stringResource(StringRes.catalogue_search_no_results_title, content.query),
+                    body = stringResource(StringRes.catalogue_search_no_results_body),
+                    button = stringResource(StringRes.catalogue_clear_search),
+                    onButton = actions.onClearSearch,
+                )
+                CatalogueBrowseContent.OfflineNone -> Message(
+                    icon = Icons.Outlined.WifiOff,
+                    title = stringResource(StringRes.catalogue_offline_none_title),
+                    body = stringResource(StringRes.catalogue_offline_none_body),
+                    button = stringResource(StringRes.catalogue_try_again),
+                    buttonLabel = stringResource(StringRes.catalogue_a11y_try_loading_again),
+                    onButton = actions.onRetry,
+                )
+                CatalogueBrowseContent.RateLimited -> Message(
+                    icon = Icons.Outlined.Schedule,
+                    title = stringResource(StringRes.catalogue_rate_limited_title),
+                    body = stringResource(StringRes.catalogue_rate_limited_body, catalogue),
+                    button = stringResource(StringRes.catalogue_try_again),
+                    buttonLabel = stringResource(StringRes.catalogue_a11y_try_loading_again),
+                    onButton = actions.onRetry,
+                )
+                is CatalogueBrowseContent.Failed -> Message(
+                    icon = Icons.Outlined.ErrorOutline,
+                    title = stringResource(
+                        when (content.reason) {
+                            CataloguePageFailure.ServerUnreachable -> StringRes.catalogue_page_failed_unreachable_title
+                            CataloguePageFailure.SearchUnsupported -> StringRes.catalogue_page_failed_search_unsupported_title
+                            else -> StringRes.catalogue_page_failed_title
+                        },
+                    ),
+                    body = pageFailureBody(content.reason, catalogue),
+                    // "You can still browse its pages": the way out is the same move as No results, Clear search.
+                    button = stringResource(when {
+                        content.reason == CataloguePageFailure.SearchUnsupported -> StringRes.catalogue_clear_search
+                        content.reason.canRetry -> StringRes.catalogue_try_again
+                        else -> StringRes.catalogue_go_back
+                    }),
+                    buttonLabel = if (content.reason.canRetry) stringResource(StringRes.catalogue_a11y_try_loading_again) else null,
+                    onButton = when {
+                        content.reason == CataloguePageFailure.SearchUnsupported -> actions.onClearSearch
+                        content.reason.canRetry -> actions.onRetry
+                        else -> actions.onBack
+                    },
+                    link = stringResource(StringRes.catalogue_catalogue_settings).takeIf { content.reason.offersSettings && state.canOpenSettings },
+                    linkLabel = stringResource(StringRes.catalogue_a11y_open_settings, catalogue),
+                    onLink = actions.onCatalogueSettings,
+                    extra = if (content.reason == CataloguePageFailure.NeedsConnector) ({ GetConnectorButton(Modifier.padding(top = 6.dp)) }) else null,
+                )
+            }
         }
     }
 
@@ -393,9 +406,9 @@ private fun pageFailureBody(reason: CataloguePageFailure, catalogue: String): St
 private val Side = 20.dp
 
 @Composable
-private fun SearchTopBar(text: String, catalogue: String, actions: CatalogueBrowseActions) {
+private fun SearchTopBar(text: String, catalogue: String, actions: CatalogueBrowseActions, column: Modifier) {
     Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = Side),
+        modifier = column.fillMaxWidth().statusBarsPadding().height(64.dp).padding(horizontal = Side),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val backLabel = stringResource(StringRes.general_back)

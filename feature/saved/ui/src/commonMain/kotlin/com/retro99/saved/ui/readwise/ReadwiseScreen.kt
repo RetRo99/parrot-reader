@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.retro99.base.ui.compose.verticalScrollOnPage
 import com.retro99.base.ui.compose.Ember
 import com.retro99.base.ui.compose.EmberButton
 import com.retro99.base.ui.compose.EmberButtonStyle
@@ -185,7 +186,7 @@ fun ReadwiseScreen(
             horizontalPadding = if (Ember.dense) 12.dp else 8.dp,
             titleStartPadding = if (Ember.dense) 4.dp else 0.dp,
         )
-        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.weight(1f).fillMaxWidth().verticalScrollOnPage(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),

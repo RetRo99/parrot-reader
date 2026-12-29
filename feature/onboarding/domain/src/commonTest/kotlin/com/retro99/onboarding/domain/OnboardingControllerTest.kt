@@ -213,7 +213,7 @@ class OnboardingControllerTest {
         events.clear()
         c.finish()
         assertEquals(
-            listOf(OnboardingEvent.Finish, OnboardingEvent.Step(StepId.Home)),
+            listOf(OnboardingEvent.Finish(), OnboardingEvent.Step(StepId.Home)),
             events,
         )
         val again = controller()
@@ -242,6 +242,16 @@ class OnboardingControllerTest {
     }
 
     @Test
+    fun `leaving by skip emits one finish with exit skipped`() {
+        val c = controller()
+        c.start()
+        c.confirmSkip()
+        events.clear()
+        c.leftBySkip()
+        assertEquals(listOf<OnboardingEvent>(OnboardingEvent.Finish(OnboardingEvent.Finish.EXIT_SKIPPED)), events)
+    }
+
+    @Test
     fun `finish does not restart a running or finished download`() {
         val c = controller()
         c.start()
@@ -252,7 +262,7 @@ class OnboardingControllerTest {
         events.clear()
         c.finish()
         assertEquals(VoiceDownloadState.Downloading(50), c.state.value.voiceDownloads[VoiceId.Ava])
-        assertEquals(listOf<OnboardingEvent>(OnboardingEvent.Finish, OnboardingEvent.Step(StepId.Home)), events)
+        assertEquals(listOf<OnboardingEvent>(OnboardingEvent.Finish(), OnboardingEvent.Step(StepId.Home)), events)
         val d = controller()
         d.commitVoice()
         d.downloadFinished(VoiceId.Ava)

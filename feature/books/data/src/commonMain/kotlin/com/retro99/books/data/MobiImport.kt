@@ -16,7 +16,11 @@ import com.retro99.mobi.api.MobiConverter
 import com.retro99.mobi.api.MobiFailure
 import com.retro99.mobi.api.MobiFile
 import com.retro99.mobi.api.MobiLimits
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
+
+private val conversionLock = Mutex()
 
 /** What the reader is told for [failure]. */
 internal fun refusalFor(failure: MobiFailure): Throwable = when (failure) {
@@ -81,6 +85,7 @@ internal suspend fun stageMobiAsEpub(
     read: (String) -> ByteArray?,
     write: (String, ByteArray) -> Unit,
     fileName: String? = null,
+    epubPath: String = convertedEpubPath(stagedPath),
 ): AppResult<String> {
     val head = epubFileChecker.readHead(stagedPath, MobiFile.HEADER_BYTES) ?: return Ok(stagedPath)
     if (!MobiFile.isMobiFamily(head.header)) {
@@ -91,15 +96,16 @@ internal suspend fun stageMobiAsEpub(
         // A file nothing recognises is damaged, unless its name says a document format, which the converter then judges by content.
         if (!DocumentFile.isNamed(fileName) && !DocumentFile.isNamed(stagedPath)) return refused(MobiFailure.Corrupt)
     }
-    val size = fileSizeBytes(stagedPath)
-    if (size > MobiLimits.MAX_INPUT_BYTES || !fits(size)) return refused(MobiFailure.TooLarge)
-    val input = read(stagedPath) ?: return refused(MobiFailure.TooLarge)
-    return when (val conversion = converter.convert(input, fileName ?: stagedPath.substringAfterLast('/'))) {
-        is MobiConversion.Failed -> refused(conversion.failure)
-        is MobiConversion.Converted -> {
-            val epubPath = convertedEpubPath(stagedPath)
-            write(epubPath, conversion.epub)
-            Ok(epubPath)
+    return conversionLock.withLock {
+        val size = fileSizeBytes(stagedPath)
+        if (size > MobiLimits.MAX_INPUT_BYTES || !fits(size)) return@withLock refused(MobiFailure.TooLarge)
+        val input = read(stagedPath) ?: return@withLock refused(MobiFailure.TooLarge)
+        when (val conversion = converter.convert(input, fileName ?: stagedPath.substringAfterLast('/'))) {
+            is MobiConversion.Failed -> refused(conversion.failure)
+            is MobiConversion.Converted -> {
+                write(epubPath, conversion.epub)
+                Ok(epubPath)
+            }
         }
     }
 }

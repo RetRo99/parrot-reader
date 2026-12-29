@@ -4,6 +4,10 @@ package com.retro99.dictionary
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import co.touchlab.sqliter.JournalMode
+import com.retro99.base.file.systemFileSystem
+import com.retro99.dictionary.resources.Res
+import okio.Path.Companion.toPath
+import okio.use
 import org.koin.core.annotation.Module
 import org.koin.core.annotation.Single
 import platform.Foundation.NSFileManager
@@ -26,5 +30,13 @@ actual class PlatformDictionaryModule {
             onConfiguration = { config -> config.copy(journalMode = JournalMode.DELETE,
                 extendedConfig = config.extendedConfig.copy(basePath = path.substringBeforeLast('/'))) },
         )
+        override suspend fun installBundled(path: String, size: Long, sha256: String): Boolean {
+            val bundlePath = NSURL.URLWithString(Res.getUri("files/english.sqlite"))?.path?.toPath() ?: return false
+            if (!systemFileSystem.exists(bundlePath)) return false
+            systemFileSystem.source(bundlePath).use { source ->
+                streamVerifiedFile(source, path.toPath(), size, sha256)
+            }
+            return true
+        }
     }
 }

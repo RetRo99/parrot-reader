@@ -1,5 +1,7 @@
 package com.retro99.reader.ui.reader
 
+import com.retro99.reader.ui.navigator.FOLLOW_TAG
+import co.touchlab.kermit.Logger
 import com.retro99.reader.ui.di.ReaderScope
 import com.retro99.reader.ui.model.AudioLocatorState
 import com.retro99.reader.ui.model.LocatorState
@@ -57,6 +59,12 @@ class ReaderSyncCoordinator(
     private var chapterChangeJob: Job? = null
     private var recordedInputs: Job? = null
     private var recordedPlayback: Job? = null
+
+    /** The sentence recorded narration starts at for a double-tapped one ([NarrationSentence]); the reader sets it. */
+    /** A double tap that starts recorded narration also switches the reader into listening, as Listen does (QA-BUG-NEW-tap-listen-1). */
+    var onNarrationDoubleTap: () -> Unit = {}
+
+    var narrationSentence: suspend (fragmentId: String, chapterHref: String?) -> String = { fragmentId, _ -> fragmentId }
 
     private val _recordedAway = MutableStateFlow(false)
     val recordedAway = _recordedAway.asStateFlow()
@@ -223,6 +231,18 @@ class ReaderSyncCoordinator(
     private var bookFinished = false
     private var narration: NarrationController? = null
 
+    /**
+     * The next audio locator is the first since the reader opened, and may be the retained transport's place before any Play,
+     * which must not move the page. A play the reader asks for (a double tap, Listen on a selection) clears it: its first
+     * sentence came before the player said it was playing and was skipped, so the page jumped one sentence late
+     * (QA-BUG-NEW-tap-first-1).
+     */
+    private var firstLocator = true
+
+    fun notePlayRequested() {
+        firstLocator = false
+    }
+
     /** Asked at a chapter's end: true stops there ("End of ch.", RA-39) and the page shows the next chapter. */
     var pauseAtChapterEnd: () -> Boolean = { false }
 
@@ -259,17 +279,22 @@ class ReaderSyncCoordinator(
         // The first (or replayed) one is the reader opening; later ones are its view rebuilt.
         pageReloadJob = bookController.pageReloads.drop(1).onEach { audioController.onPageReload() }.launchIn(scope)
 
-        var firstLocator = true
+        firstLocator = true
         audioToBookJob = audioController.currentAudioLocator
             .filterNotNull()
             .onEach { audioLocator ->
-                if (!recordedActive) return@onEach
+                if (!recordedActive) {
+                    runCatching { Logger.d(tag = FOLLOW_TAG) { "audio ignored: recorded follow not active" } }
+                    return@onEach
+                }
                 val generation = recordedGeneration
                 val page = shownPage
                 val restoringPausedLocator = firstLocator && !recordedPlaying && audioController.hasRetainedPlayback()
                 firstLocator = false
+                val sentence = audioLocator.locator.fragments?.firstOrNull()
                 if (restoringPausedLocator && (page == null || recordedOffPage(page, audioLocator.locator) != false)) {
                     // A reopened reader receives the retained transport's current locator before any Play.
+                    runCatching { Logger.d(tag = FOLLOW_TAG) { "audio $sentence skipped: first locator while paused with retained playback" } }
                     return@onEach
                 }
                 val turn = armedTurn
@@ -289,12 +314,22 @@ class ReaderSyncCoordinator(
                 recordedNavigation.withLock {
                     if (generation != recordedGeneration || !recordedActive ||
                         recordedController?.currentAudioLocator?.value != audioLocator
-                    ) return@withLock
+                    ) {
+                        runCatching { Logger.d(tag = FOLLOW_TAG) { "audio $sentence dropped: superseded" } }
+                        return@withLock
+                    }
                     val waitingTurn = armedTurn?.takeUnless { it.anchorVisible }
                     if (waitingTurn != null) {
+                        runCatching { Logger.d(tag = FOLLOW_TAG) { "audio $sentence held: a page turn is waiting" } }
                         waitingTurn.suppressedAudio = audioLocator
                     } else if (!_recordedAway.value) {
+                        runCatching { Logger.d(tag = FOLLOW_TAG) { "audio $sentence followed" } }
                         applyRecordedFollow(audioLocator)
+                    } else {
+                        runCatching { Logger.d(tag = FOLLOW_TAG) { "audio $sentence lit without moving: the reader moved away" } }
+                        // Lit where it is: else the page left keeps a stale highlight and paging back lights nothing
+                        // until the next sentence (QA-BUG-NEW-swipe-back-1, -2).
+                        bookController.drawSentenceHighlight(audioLocator.locator)
                     }
                 }
                 if (generation != recordedGeneration || !recordedActive) return@onEach
@@ -315,11 +350,16 @@ class ReaderSyncCoordinator(
         sentencePlaybackJob?.cancel()
         sentencePlaybackJob = bookController.sentenceDoubleTapEvents
             .onEach { event ->
+                notePlayRequested()
                 if (recordedActive) clearRecordedAway()
                 if (playFromSentence != null) {
                     playFromSentence(event)
                 } else {
-                    narrationController.playFromSentence(event.fragmentId, event.chapterHref)
+                    val fragmentId = if (narrationController is AudioController) {
+                        narrationSentence(event.fragmentId, event.chapterHref)
+                    } else event.fragmentId
+                    if (narrationController is AudioController) onNarrationDoubleTap()
+                    narrationController.playFromSentence(fragmentId, event.chapterHref)
                 }
             }
             .launchIn(scope)

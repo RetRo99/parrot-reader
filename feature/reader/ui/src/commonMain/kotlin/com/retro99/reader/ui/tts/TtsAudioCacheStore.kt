@@ -5,7 +5,6 @@ import kotlin.time.Clock
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import okio.ByteString.Companion.encodeUtf8
-import okio.FileSystem
 import okio.IOException
 import okio.Path
 
@@ -107,7 +106,9 @@ internal class TtsAudioCacheStore(
         val owners = pins[path] ?: return
         if (owners == 1) {
             pins.remove(path)
-            trim()
+            // A recent WAV still cannot be evicted. Let the scheduled trim check the rest.
+            val modifiedAt = systemFileSystem.metadataOrNull(file)?.lastModifiedAtMillis ?: return
+            if (modifiedAt < now() - RECENTLY_USED_WINDOW_MS) trim()
         } else {
             pins[path] = owners - 1
         }

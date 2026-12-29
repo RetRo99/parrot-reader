@@ -22,8 +22,6 @@ data class SettingsViewState(
     val undoRequestId: Int = 0,
     val settingSaveFailureRequestId: Int? = null,
     val customFonts: List<FontFamilyUiModel> = emptyList(),
-    val expandedSections: Set<SettingsSection> = emptySet(),
-    val isFontsExpanded: Boolean = false,
     /** Total prepared chapter audio on this device; 0 when there is none. */
     val preparedAudioBytes: Long = 0,
     val preparedAudioManualBytes: Long = 0,
@@ -76,14 +74,4 @@ data class SettingsViewState(
     val ttsEnabled: Boolean get() = readerSettings.ttsEnabled
     val saveAudioWhileListening: Boolean get() = readerSettings.saveAudioWhileListening
     val prepareUpcomingWhileCharging: Boolean get() = readerSettings.prepareUpcomingWhileCharging
-
-    fun isSectionExpanded(section: SettingsSection): Boolean = section in expandedSections
-}
-
-enum class SettingsSection {
-    TYPOGRAPHY,
-    LAYOUT,
-    PROGRESS,
-    NAVIGATION,
-    READALOUD,
 }

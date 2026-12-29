@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -46,6 +47,9 @@ interface TtsSentenceAudioSource {
         language: String?,
         offlineOnly: Boolean = false,
     ): TtsSynthesisResult = synthesize(text, voiceId, rate, synthesisPitch, language)
+
+    /** Whether the whole [text] is already in the sentence cache (made earlier): such a sentence is played as it is, never cut into parts. */
+    suspend fun isCached(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?, preparedPitch: Float = pitch): Boolean = false
 
     fun preparedKeyOrNull(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?): String? = null
 
@@ -224,8 +228,11 @@ class TtsAudioGenerator(
         offlineOnly = offlineOnly,
     )
 
-    /** The cached WAV for identical text and parameters, or null. Skips the synthesis gate. */
-    fun findCached(
+    override suspend fun isCached(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?, preparedPitch: Float): Boolean =
+        core.isCached(text, voiceId, rate, pitch, language, preparedPitch)
+
+    /** Waits for any writer of this cache key without taking the synthesis permit. */
+    suspend fun findCached(
         text: String,
         voiceId: String?,
         rate: Float,
@@ -243,6 +250,7 @@ internal class TtsAudioGeneratorCore(
     private val prepared: TtsPreparedAudioFiles? = null,
     private val encoder: TtsPreparedAudioEncoder? = null,
     private val ioContext: CoroutineContext = Dispatchers.IO,
+    private val lockRegistryMutex: Mutex = Mutex(),
     private val nanoTime: () -> Long = monotonicNanos,
 ) : TtsSentenceAudioSource {
 
@@ -283,6 +291,10 @@ internal class TtsAudioGeneratorCore(
         return withContext(ioContext) {
             if (!wav.isNonEmptyFile()) return@withContext PreparedAudioEncoding.Failure
             val output = createTempFile("live-encode-", ".$PREPARED_AUDIO_EXTENSION", checkNotNull(wav.parent))
+            val traced = TtsTrace.enabled
+            val startedMs = if (traced) TtsTrace.clock() else 0L
+            val cpuStartMs = if (traced) TtsTrace.threadCpuMs() else 0L
+            if (traced) TtsTrace.Encode.begin()
             try {
                 check(output.deleteQuietly())
                 encoder.encode(wav, output).also { result ->
@@ -294,6 +306,11 @@ internal class TtsAudioGeneratorCore(
             } catch (error: Exception) {
                 output.deleteQuietly()
                 throw error
+            } finally {
+                if (traced) {
+                    TtsTrace.Encode.end()
+                    TtsTrace.log("encode.job", "wallMs" to TtsTrace.clock() - startedMs, "threadCpuMs" to TtsTrace.threadCpuMs() - cpuStartMs)
+                }
             }
         }
     }
@@ -608,7 +625,6 @@ internal class TtsAudioGeneratorCore(
         audio.playbackResult()
     }
 
-    private val lockRegistryMutex = Mutex()
     private val synthesisLocks = mutableMapOf<String, LockEntry>()
     private val synthesisGate = TtsSynthesisPriorityGate()
     internal val liveSynthesisActive get() = synthesisGate.liveActive
@@ -660,11 +676,15 @@ internal class TtsAudioGeneratorCore(
         expectedSystemVoiceIdentity: TtsSystemVoiceIdentity? = null,
     ): GeneratedAudio {
         val effectiveRate = TtsSpeechRate.synthesisRate(voiceId, rate)
-        val key = cacheKey(text, voiceId, effectiveRate, pitch, language)
-        val preparedKey = cacheKey(text, voiceId, effectiveRate, preparedPitch, language)
         return withContext(ioContext) {
-            if (!preparation) prepared?.findAudio(preparedKey)?.let { audio ->
-                return@withContext GeneratedAudio(audio.playbackResult())
+            val modelVersion = synthesizer.activeModelVersion(voiceId)
+            val key = cacheKey(text, voiceId, effectiveRate, pitch, language, modelVersion)
+            if (!preparation && prepared != null) {
+                val preparedKey = if (preparedPitch == pitch) key
+                else cacheKey(text, voiceId, effectiveRate, preparedPitch, language, modelVersion)
+                prepared.findAudio(preparedKey)?.let { audio ->
+                    return@withContext GeneratedAudio(audio.playbackResult())
+                }
             }
             // A preparation holds the key's lock only for the cache check: it writes to a private
             // file, so a live request for the same sentence must not queue behind its whole
@@ -719,6 +739,7 @@ internal class TtsAudioGeneratorCore(
                         status = TtsSynthesisStatus.SUCCESS,
                         file = cachedFile,
                         durationMs = cache.durationMs(cachedFile),
+                        cached = true,
                     ))
                 }
             if (preparation) withSynthesisLock(key) { cacheHit() } ?: synthesizeNow()
@@ -726,19 +747,31 @@ internal class TtsAudioGeneratorCore(
         }
     }
 
-    fun findCached(
+    /** Answered without synthesis: the cache or the prepared store holds it (what [generate] would return flagged cached). */
+    override suspend fun isCached(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?, preparedPitch: Float): Boolean =
+        // The store reads manifests from disk: off the caller's (main) thread, as generate() does.
+        withContext(ioContext) {
+            val preparedKey = cacheKey(text, voiceId, TtsSpeechRate.synthesisRate(voiceId, rate), preparedPitch, language)
+            prepared?.findAudio(preparedKey, markUsed = false) != null || findCached(text, voiceId, rate, pitch, language) != null
+        }
+
+    suspend fun findCached(
         text: String,
         voiceId: String?,
         rate: Float,
         pitch: Float,
-    ): Path? = cachedAudio(cacheKey(text, voiceId, TtsSpeechRate.synthesisRate(voiceId, rate), pitch, language = null), text, voiceId, delete = false)
+        language: String? = null,
+    ): Path? {
+        val key = cacheKey(text, voiceId, TtsSpeechRate.synthesisRate(voiceId, rate), pitch, language = language)
+        return withSynthesisLock(key) { cachedAudio(key, text, voiceId, delete = false) }
+    }
 
     /**
      * The cached file, unless it is the full-length silence a build before the NaN fix saved for a
      * neural voice: that one goes, so the sentence is made again. A sentence with nothing to say
-     * is silent on purpose, and so is the short silence a text with no tokens gets. [delete] only
-     * under the key's lock: a synthesizer writes straight to this path, so an unlocked read
-     * ([findCached]) reports a miss and leaves the file.
+     * is silent on purpose, and so is the short silence a text with no tokens gets. The caller
+     * holds the key's lock because live synthesis writes directly to this path. [findCached]
+     * reports a miss for stale silence and leaves removal to the next synthesis.
      */
     private fun cachedAudio(key: String, text: String, voiceId: String?, delete: Boolean = true): Path? {
         val file = cache.get(key) ?: return null
@@ -748,10 +781,17 @@ internal class TtsAudioGeneratorCore(
         return null
     }
 
-    private fun cacheKey(text: String, voiceId: String?, rate: Float, pitch: Float, language: String?): String =
+    private fun cacheKey(
+        text: String,
+        voiceId: String?,
+        rate: Float,
+        pitch: Float,
+        language: String?,
+        modelVersion: String? = synthesizer.activeModelVersion(voiceId),
+    ): String =
         cache.key(
             voiceId = voiceId.orEmpty(),
-            modelVersion = synthesizer.activeModelVersion(voiceId),
+            modelVersion = modelVersion,
             rate = rate,
             pitch = pitch,
             text = text,
@@ -768,10 +808,13 @@ internal class TtsAudioGeneratorCore(
         return try {
             entry.mutex.withLock { block() }
         } finally {
-            lockRegistryMutex.withLock {
-                entry.users--
-                if (entry.users == 0) {
-                    synthesisLocks.remove(key)
+            // A cancelled waiter still owns its registry reference until it is decremented.
+            withContext(NonCancellable) {
+                lockRegistryMutex.withLock {
+                    entry.users--
+                    if (entry.users == 0) {
+                        synthesisLocks.remove(key)
+                    }
                 }
             }
         }

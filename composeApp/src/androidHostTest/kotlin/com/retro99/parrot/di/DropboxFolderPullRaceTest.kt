@@ -61,7 +61,10 @@ class DropboxFolderPullRaceTest {
                     val serverId = assertIs<DropboxConnectOutcome.Connected>(
                         connection.connect(DropboxTokenGrant("initial-access", "fixture-refresh", 14_400, "dbid:fixture")),
                     ).serverId
-                    val registry = koin.get<ServerRegistry>()
+                    val real = koin.get<ServerRegistry>()
+                    val registry = object : ServerRegistry by real {
+                        override suspend fun addressSalt() = ByteArray(16) { it.toByte() }
+                    }
                     val config = assertNotNull(registry.getServer(serverId))
                     val states = koin.get<DropboxStateStore>()
                     val extras = DropboxSourceExtras(states)

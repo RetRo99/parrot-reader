@@ -38,7 +38,7 @@ interface LibraryLocalSource {
      */
     suspend fun reconcileInterruptedImports()
 
-    /** The book that has a file on this device with exactly this content, if any. */
+    /** The book kept on this device with this file hash or converted ebook source hash, if any. */
     suspend fun findBookWithDeviceFile(algorithm: String, hash: String): String?
 
     fun observeLibrary(): Flow<List<LibraryBookRecord>>

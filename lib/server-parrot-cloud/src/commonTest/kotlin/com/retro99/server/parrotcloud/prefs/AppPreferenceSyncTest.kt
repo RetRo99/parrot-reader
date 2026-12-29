@@ -17,6 +17,7 @@ import com.retro99.preferences.api.PreferencesKey
 import com.retro99.preferences.api.SettingsWriteException
 import com.retro99.preferences.api.putStringsOrRestore
 import com.retro99.preferences.testing.InMemoryPreferences
+import com.retro99.server.api.AddressSalt
 import com.retro99.server.api.SyncedDefinitionSnapshot
 import com.retro99.server.api.SyncedDefinitions
 import com.retro99.server.parrotcloud.ParrotCloudReaderSettingsSync
@@ -51,7 +52,12 @@ class AppPreferenceSyncTest {
     private val database = Rows(registry)
     private val outbox = Outbox(registry).also { database.outbox = it }
     private val defs = Defs()
-    private val sync = AppPreferenceSync(prefs, registry, links, books, database, ParrotCloudReaderSettingsSync(database, outbox), listOf(defs), NoSession, { it in books.dropboxTwins || it in books.namedTwins })
+    private val readerSync = ParrotCloudReaderSettingsSync(database, outbox)
+    private val sync = AppPreferenceSync(prefs, registry, links, books, database, readerSync, listOf(defs), NoSession, { it in books.dropboxTwins || it in books.namedTwins })
+
+    init {
+        AddressSalt.store(prefs, "cloud-user", ByteArray(16) { it.toByte() })
+            }
 
     private fun named(name: String) = PreferencesKey.Named(name)
 
@@ -64,6 +70,33 @@ class AppPreferenceSyncTest {
     )
 
     private fun queuedNames() = outbox.entries.mapNotNull { AppPreferenceSyncPolicy.decodeRow(it.payload) }
+
+    private suspend fun acceptedFor(user: String, row: String) =
+        readerSync.onAccepted(
+            SyncOutboxEntry("m-$row", user, SyncOutboxEntry.ENTITY_TYPE_READER_SETTINGS, row, SyncOutboxEntry.OPERATION_UPSERT, "p-$row", null, "2026-12-13T00:00:00Z", 0, null, null),
+            SyncMutationResponse("m-$row", "accepted", null, null, null),
+        )
+
+    @Test
+    fun signingOutBeforeMarkAcceptedLeavesNoAcceptedAnswerOfThatProfile() = runTest {
+        sync.restoreProfile()
+        acceptedFor("cloud-user", "row-1")
+        links.linked.remove("default") // signed out: the profile has no link
+        sync.restoreProfile()
+        assertEquals(emptyMap(), readerSync.takeAccepted())
+    }
+
+    @Test
+    fun aSwitchOfProfileBeforeMarkAcceptedDropsTheLeftProfilesAnswersAndKeepsTheNewOnes() = runTest {
+        links.linked["p2"] = "other-user"
+        sync.restoreProfile()
+        acceptedFor("cloud-user", "row-1")
+        registry.active.value = "p2"
+        acceptedFor("other-user", "row-2")
+        sync.restoreProfile()
+        assertEquals(emptyMap(), readerSync.takeAccepted("cloud-user"), "the left profile's answer is gone")
+        assertEquals(mapOf("row-2" to "p-row-2"), readerSync.takeAccepted("other-user"), "the new profile's answer stays for its own pass")
+    }
 
     @Test
     fun aChangedAppPreferenceBecomesOneQueuedRowAndAnUnchangedOneNoSecondRow() = runTest {
@@ -162,11 +195,13 @@ class AppPreferenceSyncTest {
                 pulled("SelectionMenuShortcuts", "[]") to 4L,
                 pulled("SelectionMenuOpening", "lookup") to 2L,
                 pulled("SelectionMenuPreview", "definition") to 3L,
+                pulled("SelectionMenuXRay", "off") to 5L,
             ),
             "cloud-user",
         )
         sync.reconcile("cloud-user")
 
+        assertEquals("off", prefs.getStringOrNull(PreferencesKey.SelectionMenuXRay))
         assertEquals("[]", prefs.getStringOrNull(PreferencesKey.SelectionMenuShortcuts))
         assertEquals("lookup", prefs.getStringOrNull(PreferencesKey.SelectionMenuOpening))
         assertEquals("definition", prefs.getStringOrNull(PreferencesKey.SelectionMenuPreview))
@@ -294,8 +329,8 @@ class AppPreferenceSyncTest {
         sync.applyRemote(pulled("AudioVolumeBoostDb", "loud"), 1, "cloud-user")
         sync.applyRemote(pulled("AudioSkipSilence", "maybe"), 1, "cloud-user")
 
-        // Only the sync's own local record is stored.
-        assertEquals(setOf(PreferencesKey.AppPreferenceSyncProvenance.name), prefs.keyNames())
+        // Only the sync's own local record and the account's address salt (seeded in init) are stored.
+        assertEquals(setOf(PreferencesKey.AppPreferenceSyncProvenance.name, "AddressSalt"), prefs.keyNames())
         sync.reconcile("cloud-user")
         assertEquals(emptyList(), outbox.entries)
         assertEquals(emptyList(), database.rows)
@@ -1267,6 +1302,36 @@ class AppPreferenceSyncTest {
 
     private fun src(n: Int) = "src:audiobookshelf:" + n.toString().padStart(16, '0') to "{\"type\":\"audiobookshelf\",\"name\":\"S$n\",\"url\":\"https://s$n.example.org\"}"
 
+    /**
+     * Fix 6 (server-fingerprint-sync): a row name is made with the account's secret salt. Before this phone has the salt, no definition row is
+     * pushed (never one named without it) and nothing looks removed; the pass answers false so the initializer tries again.
+     */
+    @Test
+    fun withoutTheAccountsSaltNoDefinitionRowIsPushedOrRemovedAndTheNextTryIsAsked() = runTest {
+        prefs.remove(named("AddressSalt"))
+        defs.held += src(1)
+        sync.reconcile("cloud-user")
+        val answer = sync.reconcileAfterChange()
+        assertEquals(emptyList(), queuedNames().filter { it.first.startsWith("src:") }, "no definition row without the salt")
+        assertFalse(answer, "false asks the initializer to come back")
+        assertEquals(0, defs.calls, "the owner is not asked while there is no salt")
+        AddressSalt.store(prefs, "cloud-user", ByteArray(16) { it.toByte() })
+        assertTrue(sync.reconcileAfterChange(), "with the salt the pass runs")
+        sync.reconcile("cloud-user")
+        sync.reconcileAfterChange()
+        assertEquals(setOf(src(1).first), queuedNames().filter { it.first.startsWith("src:") }.map { it.first }.toSet())
+    }
+
+    /** The salt of another account is not this account's salt. */
+    @Test
+    fun aSaltKeptForAnotherAccountDoesNotUnlockThisOnesDefinitionRows() = runTest {
+        AddressSalt.store(prefs, "someone-else", ByteArray(16) { 9 })
+        defs.held += src(1)
+        sync.reconcile("cloud-user")
+        assertFalse(sync.reconcileAfterChange())
+        assertEquals(emptyList(), queuedNames().filter { it.first.startsWith("src:") })
+    }
+
     /** What the initializer does half a second after a change and after a pass that asked for it: the only place an owner is called. */
     private suspend fun settle() = sync.reconcileAfterChange()
 
@@ -1281,6 +1346,31 @@ class AppPreferenceSyncTest {
         sync.reconcile("cloud-user")
         settle()
         assertEquals(emptyList(), outbox.entries)
+    }
+
+    /**
+     * Fix 5 (server-fingerprint-sync): an app from before this change pushes its definition row WITH the address; the server's guard strips
+     * it and the stripped row comes back in the change feed. The old app keeps its own value (apply leaves its address alone), so what it
+     * holds never equals the account's row. The question: does it push again on every sync? Rounds: reconcile, collect what was queued,
+     * let the server answer with the stripped row (a new revision), and count. It LOOPS (QA-BUG-3403): one push per sync for every row with an
+     * address. The old app's reconcile is the same comparison as this one (develop has `existing.second == value`), so the count holds for it.
+     * This pins today's behaviour; when the loop is fixed the expected list becomes [1, 0, 0, 0, 0, 0].
+     */
+    @Test
+    fun anOldAppsRowWithAnAddressIsPushedAgainOnEverySyncBecauseTheServerStripsIt() = runTest {
+        defs.held += src(1)
+        defs.localOnly += src(1).first // the old app's apply keeps its own address, as the two-phone gate shows
+        val stripped = "{\"type\":\"audiobookshelf\",\"name\":\"S1\"}"
+        var revision = 1L
+        val pushesPerSync = (1..6).map {
+            sync.reconcile("cloud-user")
+            settle()
+            val pushed = queuedNames().filter { it.first == src(1).first }
+            outbox.entries.clear()
+            if (pushed.isNotEmpty()) sync.applyRemote(pulled(src(1).first, stripped), ++revision, "cloud-user")
+            pushed.size
+        }
+        assertEquals(listOf(1, 1, 1, 1, 1, 1), pushesPerSync, "pushes of the one row in 6 syncs (QA-BUG-3403)")
     }
 
     /** QA-BUG-0652 across versions: a row an update withholds (the server is still here) is neither removed nor rewritten on the account. */
@@ -1345,6 +1435,39 @@ class AppPreferenceSyncTest {
         sync.reconcile("cloud-user")
         settle()
         assertEquals(emptyList(), outbox.entries, "the phone took it, so it holds it: nothing to send")
+    }
+
+    /** QA-BUG-3457: a live row of a name the owner withholds (a setup that left its row) goes to the owner, which may join it. */
+    @Test
+    fun aLiveRowOfAWithheldNameGoesToTheOwner() = runTest {
+        defs.withheld += src(5).first
+        sync.applyRemote(pulled(src(5).first, src(5).second), 2, "cloud-user")
+        assertTrue(settle())
+        assertEquals(listOf<Pair<String, String?>>(src(5).first to src(5).second), defs.applied, "the owner got the live row")
+    }
+
+    /** The removal of a withheld name is acknowledged, never taken: the setup keeps everything. */
+    @Test
+    fun theRemovalOfAWithheldNameIsAcknowledgedAndNotTaken() = runTest {
+        defs.held += src(6)
+        defs.withheld += src(6).first
+        sync.applyRemote(pulled(src(6).first, null), 2, "cloud-user")
+        assertTrue(settle(), "acknowledged: nothing stays noted")
+        assertEquals(emptyList(), defs.applied, "not taken")
+        assertEquals(src(6).second, defs.held[src(6).first], "the owner still holds it")
+    }
+
+    /** A live row of a withheld name that the owner does not take (it holds nothing for it) is not counted as held and is never answered with a removal. */
+    @Test
+    fun aLiveRowOfAWithheldNameTheOwnerDoesNotTakeIsNotHeldNorAnsweredWithARemoval() = runTest {
+        defs.withheld += src(7).first
+        defs.localOnly += src(7).first
+        sync.applyRemote(pulled(src(7).first, src(7).second), 2, "cloud-user")
+        settle()
+        sync.reconcile("cloud-user")
+        settle()
+        assertEquals(emptyList(), defs.applied, "the owner did not take it")
+        assertEquals(emptyList(), queuedNames().filter { it.first == src(7).first }, "no removal of a row this phone never held")
     }
 
     @Test
@@ -1852,5 +1975,12 @@ class AppPreferenceSyncTest {
         assertFalse(AppPreferenceSyncPolicy.isCandidate("user_p1_HardcoverToken"))
         assertFalse(AppPreferenceSyncPolicy.isCandidate("HardcoverToken"))
         assertFalse(AppPreferenceSyncPolicy.accepts("user_default_HardcoverToken", "secret"))
+    }
+
+    @Test
+    fun theStoredListsOfServersAskAndSpeechAreSyncCandidatesSoATypedAddressTakesItsWaitingRow() {
+        listOf("RegisteredServers", "CatalogueSources", "AskService", "SpeechEndpoint").forEach {
+            assertTrue(AppPreferenceSyncPolicy.isCandidate("user_p1_$it"), it)
+        }
     }
 }

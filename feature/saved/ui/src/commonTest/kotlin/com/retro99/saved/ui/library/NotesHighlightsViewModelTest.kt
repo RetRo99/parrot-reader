@@ -95,7 +95,7 @@ class NotesHighlightsViewModelTest {
     private class FakeCloudAccountRepository : CloudAccountRepository {
         val auth = MutableStateFlow<CloudAuthState>(CloudAuthState.SignedOut)
         override fun observeAuthState(): Flow<CloudAuthState> = auth
-        override fun currentAuthState(): CloudAuthState = auth.value
+        override suspend fun currentAuthState(): CloudAuthState = auth.value
         override suspend fun <T> withProfileSession(localProfileId: String, operation: suspend () -> T): T = operation()
         override suspend fun register(localProfileId: String, email: String, password: String): CloudRegistrationResult = error("unused")
         override suspend fun signIn(localProfileId: String, email: String, password: String): CloudAccount = error("unused")
@@ -134,18 +134,31 @@ class NotesHighlightsViewModelTest {
         override suspend fun decide(first: CopyKey, second: CopyKey, decision: LinkDecisionType): CompletableResult = error("unused")
     }
 
-    private class FakeReaderSettingsRepository : ReaderSettingsRepository {
+    private class FakeReaderSettingsRepository(private val cachedPath: String? = null) : ReaderSettingsRepository {
         override suspend fun prepareEbook(bookUuid: String, ebookFilePath: String, bookType: BookType): AppResult<String> = error("unused")
-        override fun getReaderSettings(): Flow<ReaderSettingsDomainModel> = error("unused")
+        override fun getReaderSettings(): Flow<ReaderSettingsDomainModel> = flowOf(ReaderSettingsDomainModel())
         override suspend fun saveReaderSettings(settings: ReaderSettingsDomainModel): CompletableResult = error("unused")
         override fun getCustomFonts(): Flow<List<CustomReaderFontDomainModel>> = flowOf(emptyList())
         override suspend fun saveCustomFonts(fonts: List<CustomReaderFontDomainModel>): CompletableResult = error("unused")
+        override suspend fun getCachedMediaPath(bookUuid: String, bookType: BookType): String? = cachedPath
         override suspend fun isEbookCached(bookUuid: String, bookType: BookType): Boolean = false
         override suspend fun deleteEbookCache(bookUuid: String, bookType: BookType): Boolean = false
         override fun getCurrentlyReading(): CurrentlyReadingDomainModel? = null
         override fun observeCurrentlyReading(): Flow<CurrentlyReadingDomainModel?> = flowOf(null)
         override fun setCurrentlyReading(currentlyReading: CurrentlyReadingDomainModel) = Unit
         override fun clearCurrentlyReading() = Unit
+    }
+
+    private class FakeSpine(private val entries: List<Pair<String, Long>> = emptyList()) : com.retro99.epub.api.EpubSpineReader {
+        val paths = mutableListOf<String>()
+        override suspend fun readSpineHrefs(filePath: String) = Ok(emptyList<String>())
+        override suspend fun readReadingOrderHrefs(filePath: String) = Ok(emptyList<String>())
+        override suspend fun readReadingOrderEntryLengths(filePath: String): AppResult<List<Pair<String, Long>>> {
+            paths += filePath
+            return Ok(entries)
+        }
+        override suspend fun readChapterSource(filePath: String, href: String) = Ok(null)
+        override suspend fun readTableOfContents(filePath: String) = Ok(emptyList<com.retro99.epub.api.EpubTocEntry>())
     }
 
     private class FakeFileSharer(private val failing: Boolean = false) : FileSharer {
@@ -162,6 +175,8 @@ class NotesHighlightsViewModelTest {
         repositoryProvider: AuthenticatedRepositoryProvider = FakeRepositoryProvider(),
         onOpenReader: (String, String, BookType) -> Unit = { _, _, _ -> },
         fileSharer: FileSharer = FakeFileSharer(),
+        epubSpine: FakeSpine = FakeSpine(),
+        readerSettings: FakeReaderSettingsRepository = FakeReaderSettingsRepository(),
         body: suspend TestScope.(FakeSavedItemsRepository, NotesHighlightsViewModel) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -184,6 +199,14 @@ class NotesHighlightsViewModelTest {
             saveSavedItems = SaveSavedItemsUseCase(repository),
             setSavedItemTag = SetSavedItemTagUseCase(repository),
             syncNow = SyncNowUseCase(syncRepository),
+            epubSpine = epubSpine,
+            readerSettings = readerSettings,
+            bookLengths = object : com.retro99.books.domain.BookLengthsRepository {
+                override fun observeAll() = flowOf(emptyMap<String, com.retro99.books.domain.BookLength>())
+                override suspend fun save(bookUuid: String, length: com.retro99.books.domain.BookLength) = Unit
+                override suspend fun savePositions(bookUuid: String, positions: Int) = Unit
+                override suspend fun delete(bookUuid: String) = Unit
+            },
         )
         val store = ViewModelStore().also { it.put("notes-highlights", viewModel) }
         try {
@@ -191,6 +214,23 @@ class NotesHighlightsViewModelTest {
         } finally {
             store.clear()
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun savedPositionMetadataLoadsFromTheCachedBook() {
+        if (!com.retro99.saved.ui.usesReadiumPositionProgression()) return
+        val entries = listOf("chapter.xhtml" to 1024L, "next.xhtml" to 2048L)
+        val spine = FakeSpine(entries)
+        test(epubSpine = spine, readerSettings = FakeReaderSettingsRepository("/cached/book.epub")) { repository, viewModel ->
+            val item = bookmark("book")
+            repository.items.emit(listOf(item))
+            runCurrent()
+            assertEquals(entries, viewModel.viewState.value.positionEntries[item.book.key])
+            assertEquals(listOf("/cached/book.epub"), spine.paths)
+            repository.items.emit(emptyList())
+            runCurrent()
+            assertTrue(viewModel.viewState.value.positionEntries.isEmpty())
         }
     }
 

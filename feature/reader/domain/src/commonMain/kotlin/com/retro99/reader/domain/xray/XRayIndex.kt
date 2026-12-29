@@ -10,8 +10,8 @@ class XRayChapter(val href: String, val start: Int, val length: Int)
 /** Where in the book something is: the file and how far through it (0..1). */
 data class XRayPlace(val href: String, val progression: Double, val offset: Int)
 
-/** A short earlier sentence with the name in it. [start]..[end] are offsets in the book text and never pass the bound. */
-data class XRayQuote(val text: String, val start: Int, val end: Int)
+/** A short earlier sentence with the name in it. [start]..[end] are offsets in the book text and never pass the bound; [place] says where it sits. */
+data class XRayQuote(val text: String, val start: Int, val end: Int, val place: XRayPlace)
 
 /**
  * What the book has said about a name up to the reading position, and nothing past it.

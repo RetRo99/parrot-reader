@@ -141,11 +141,8 @@ class ObserveAllBooksWithProgressUseCase(
         if (books.isEmpty()) return
 
         coroutineScope {
-            books.map { bookWithProgress ->
-                async {
-                    val book = bookWithProgress.book
-                    remotePositionStore.refresh(serverId = book.serverId, bookUuid = book.uuid)
-                }
+            books.map { it.book }.groupBy { book -> book.serverId }.map { (serverId, serverBooks) ->
+                async { remotePositionStore.refresh(serverId = serverId, bookUuids = serverBooks.map { book -> book.uuid }) }
             }.awaitAll()
         }
     }

@@ -584,8 +584,10 @@ class MediaPlaybackService : MediaLibraryService() {
         coverArtwork: ByteArray?,
     ) {
         releaseCarPlayback(keepSpeech = carSpeech.ownsEngine)
+        // Every sentence start prepares again, and setMediaButtonPreferences below publishes the session at once: with the timeline
+        // gone it published the raw item position (5121 ms for a moment, QA-BUG-3038). Read aloud's own update follows with the new one.
+        if (playbackContentType != PlaybackContentType.TTS) ttsSessionTimeline = null
         playbackContentType = PlaybackContentType.TTS
-        ttsSessionTimeline = null
         clearScheduledClips()
         currentChapterClips = emptyList()
         currentAudioHref = null

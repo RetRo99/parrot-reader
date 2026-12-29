@@ -16,10 +16,13 @@ internal suspend fun goAcrossResources(
     target: String,
     current: String?,
     arrivals: Flow<String>,
-    go: () -> Unit,
+    settle: suspend () -> Unit = {},
+    go: suspend () -> Unit,
 ) {
     go()
-    if (current == target) return
-    withTimeoutOrNull(ARRIVAL_TIMEOUT_MS) { arrivals.first { it == target } } ?: return
-    go()
+    if (current != target) {
+        withTimeoutOrNull(ARRIVAL_TIMEOUT_MS) { arrivals.first { it == target } } ?: return
+        go()
+    }
+    settle()
 }

@@ -59,6 +59,8 @@ object IncomingBookBridge {
                     name = name,
                     importFile = { koin.get<ImportEpubUseCase>()(PlatformFile(NSURL.fileURLWithPath(it))) },
                     onImported = { imported ->
+                        koin.get<com.retro99.analytics.api.Analytics>()
+                            .logEvent(com.retro99.analytics.api.BookAnalyticsEvent.BookImported(bookUuid = imported.libraryBookId))
                         koin.get<AutoBackupCoordinator>().onBookImported(imported.libraryBookId, imported.mediaType)
                         koin.get<DeepLinkHandler>().handleDeepLinkWhenObserved(
                             DeepLinkUriBuilder.buildReaderUri(LOCAL_SERVER_ID, imported.libraryBookId, BookType.EBOOK.value),

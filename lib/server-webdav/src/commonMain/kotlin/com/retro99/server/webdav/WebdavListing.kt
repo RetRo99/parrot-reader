@@ -1,25 +1,19 @@
 package com.retro99.server.webdav
 
-import com.retro99.books.domain.model.BookKind
+import com.retro99.books.domain.AUDIOBOOK_MEDIA_TYPES
 import com.retro99.books.domain.model.ReaderCapabilities
+import com.retro99.books.domain.model.ebookImportMediaType
 import com.retro99.opds.api.OpdsUrlResolver
 import com.retro99.server.api.*
 import io.ktor.http.decodeURLPart
 
-/** What kind of book file a WebDAV file name is, or null for a file Parrot cannot add (a picture, a document, an unknown extension). */
+/** What kind of importable book a WebDAV file name is. */
 internal fun webdavMediaType(fileName: String): CatalogueMediaType? {
     val extension = fileName.substringAfterLast('.', "").lowercase()
-    val (type, subtype) = when (extension) {
-        "epub" -> if (BookKind.EPUB in ReaderCapabilities.readableKinds) "application" to "epub+zip" else return null
-        "pdf" -> if (BookKind.PDF in ReaderCapabilities.readableKinds) "application" to "pdf" else return null
-        "cbz" -> if (BookKind.COMIC in ReaderCapabilities.readableKinds) "application" to "vnd.comicbook+zip" else return null
-        "m4b", "m4a" -> if (ReaderCapabilities.importsAudiobooks) "audio" to "mp4" else return null
-        "mp3" -> if (ReaderCapabilities.importsAudiobooks) "audio" to "mpeg" else return null
-        "ogg", "oga", "opus" -> if (ReaderCapabilities.importsAudiobooks) "audio" to "ogg" else return null
-        "flac" -> if (ReaderCapabilities.importsAudiobooks) "audio" to "flac" else return null
-        else -> return null
-    }
-    return CatalogueMediaType(type, subtype, emptyMap())
+    val type = ebookImportMediaType(extension, ReaderCapabilities.readableKinds)
+        ?: AUDIOBOOK_MEDIA_TYPES[extension]?.takeIf { ReaderCapabilities.importsAudiobooks }
+        ?: return null
+    return CatalogueMediaType(type.substringBefore('/'), type.substringAfter('/'), emptyMap())
 }
 
 /** A folder, or a file Parrot can add: the entries a page lists. */
@@ -29,8 +23,13 @@ internal fun isListed(entry: WebdavEntry): Boolean = entry.isCollection || webda
 private fun hrefName(entry: WebdavEntry): String =
     entry.href.substringBefore('?').trimEnd('/').substringAfterLast('/').let { runCatching { it.decodeURLPart() }.getOrDefault(it) }
 
-/** A file name Parrot reads as an ebook: a folder holding one of these is not an audiobook folder. */
-private fun isEbookName(fileName: String): Boolean = fileName.substringAfterLast('.', "").lowercase() in setOf("epub", "pdf", "cbz")
+/** Audio directories often contain text notes and other extras alongside their tracks. */
+private fun isEbookName(fileName: String): Boolean {
+    val extension = fileName.substringAfterLast('.', "").lowercase()
+    if (extension == "zip" && !fileName.endsWith(".fb2.zip", ignoreCase = true)) return false
+    return extension !in setOf("txt", "html", "htm", "xhtml") &&
+        ebookImportMediaType(extension, ReaderCapabilities.readableKinds) != null
+}
 
 /** One audio file of a folder, as the folder's audiobook plays it. */
 internal class WebdavTrack(val url: String, val name: String, val size: Long?, val mediaType: CatalogueMediaType)
@@ -116,7 +115,7 @@ internal class WebdavListingMapper(
         val tracks = tracks(requestUrl, entries)
         // An .m4b is a whole audiobook already: a folder of them (an author's) is a shelf, not one book.
         val isAudiobook = tracks.size >= 2 && tracks.none { it.name.endsWith(".m4b", ignoreCase = true) } &&
-            entries.none { !it.isCollection && isEbookName(hrefName(it)) }
+            files.none { (name, _) -> isEbookName(name) }
         // A server may leave the folder's own response out: its address then names the page.
         val pageTitle = if (isRoot) serverName else title ?: nameOf(requestUrl).takeIf { it.isNotBlank() } ?: serverName
         if (isAudiobook) {

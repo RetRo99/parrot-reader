@@ -90,8 +90,6 @@ class SettingsViewModel(
         when (intent) {
             SettingsIntent.OnDeleteAllPreparedAudio -> deleteAllPreparedAudio()
             SettingsIntent.OnOpenChapterAudioQueue -> chapterAudioQueue.requestOpen()
-            is SettingsIntent.OnSectionToggled -> toggleSection(intent.section)
-            is SettingsIntent.OnFontsToggled -> toggleFonts()
             SettingsIntent.OnUndoSettingsChange -> undoSettingsChange()
             SettingsIntent.OnDismissSettingsUndo -> dismissSettingsUndo()
             SettingsIntent.OnRetrySettingsSave -> retryFailedSettingsSave()
@@ -399,39 +397,6 @@ class SettingsViewModel(
                 )
             }
 
-        }
-    }
-
-    private fun toggleSection(section: SettingsSection) {
-        val isCurrentlyExpanded = section in viewState.value.expandedSections
-        if (isCurrentlyExpanded) {
-            analytics.logEvent(
-                ReaderAnalyticsEvent.ReaderSettingsSectionCollapsed(
-                    sectionName = section.name.lowercase(),
-                ),
-            )
-        } else {
-            analytics.logEvent(
-                ReaderAnalyticsEvent.SettingsSectionExpanded(
-                    sectionName = section.name.lowercase(),
-                )
-            )
-        }
-        updateState { state ->
-            val newExpandedSections = if (section in state.expandedSections) {
-                state.expandedSections - section
-            } else {
-                state.expandedSections + section
-            }
-            state.copy(expandedSections = newExpandedSections)
-        }
-    }
-
-    private fun toggleFonts() {
-        val willExpand = !viewState.value.isFontsExpanded
-        analytics.logEvent(ReaderAnalyticsEvent.ReaderSettingsFontsToggled(willExpand))
-        updateState { state ->
-            state.copy(isFontsExpanded = willExpand)
         }
     }
 

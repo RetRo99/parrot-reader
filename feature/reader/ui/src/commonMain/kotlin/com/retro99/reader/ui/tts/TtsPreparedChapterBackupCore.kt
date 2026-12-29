@@ -18,9 +18,11 @@ import com.retro99.reader.ui.reader.PreparedChapterBackupState
 import com.retro99.reader.ui.reader.PreparedChapterCloudAudio
 import com.retro99.reader.ui.reader.PreparedChapterDownloadState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,9 +70,8 @@ open class TtsPreparedChapterBackupCore internal constructor(
     private val backupSwitch: PreparedAudioBackupSwitch? = null,
     /** Sending prepared chapters to the user's own Dropbox; null where the platform does not (yet). */
     private val dropbox: DropboxPreparedSendWiring? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : AppInitializer, PreparedAudioBackupHold, DropboxDeleteHolds, DropboxPreparedAudioAvailability {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val settledCount = MutableStateFlow(0)
     private val mutableCloudPreparationProgress = MutableStateFlow<PreparedChapterCloudProgress?>(null)
@@ -82,29 +83,34 @@ open class TtsPreparedChapterBackupCore internal constructor(
             writes = writes,
             bookOnDevice = bookOnDevice,
             save = save@{ item, isCurrent, writeIfCurrent ->
-                if (!isCurrent()) return@save
+                // Says why a heard sentence was not saved (QA-BUG-3066).
+                fun skip(why: String) = TtsTrace.log("save.skip", "idx" to item.sentenceIndex, "why" to why)
+                if (!isCurrent()) return@save skip("not-current")
                 val state = preparedStore().state(item.id, item.settings)
-                if (!liveAudioSaveAllowed(state)) return@save
+                if (!liveAudioSaveAllowed(state)) return@save skip("state-${state::class.simpleName}")
+                val keys = item.keys.value ?: return@save skip("keys-not-ready")
+                val key = item.key ?: return@save skip("no-key")
+                if (!isCurrent()) return@save skip("not-current-2")
                 val needsEncoding = state !is PreparedChapterState.Partial ||
-                    preparedStore().lookup(item.id, item.key) == null
+                    preparedStore().lookup(item.id, key) == null
                 val encoded = if (needsEncoding) {
-                    audioGenerator.encodeLiveAudio(item.wav) as? PreparedAudioEncoding.Success ?: return@save
+                    audioGenerator.encodeLiveAudio(item.wav) as? PreparedAudioEncoding.Success ?: return@save skip("encode-failed")
                 } else {
                     null
                 }
                 try {
-                    if (!isCurrent()) return@save
+                    if (!isCurrent()) return@save skip("not-current-3")
                     var completed = false
                     val written = writeIfCurrent {
-                        preparedStore().beginAutomatic(item.id, item.settings, item.keys)
-                        if (preparedStore().lookup(item.id, item.key) == null) {
+                        preparedStore().beginAutomatic(item.id, item.settings, keys)
+                        if (preparedStore().lookup(item.id, key) == null) {
                             val saved = preparedStore().addLiveEncoded(
-                                item.id, item.key, checkNotNull(encoded),
+                                item.id, key, checkNotNull(encoded),
                                 readAloudEngine.currentlyPlayingChapter(), item.id.chapterHref,
                             )
                             if (!saved) return@writeIfCurrent
                         }
-                        if (item.keys.all { key -> preparedStore().lookup(item.id, key) != null }) {
+                        if (keys.all { preparedKey -> preparedStore().lookup(item.id, preparedKey) != null }) {
                             preparedStore().markComplete(item.id)
                             preparedStore().markPreparedAutomatically(item.id)
                             preparedStore().markFullyHeard(item.id)
@@ -112,7 +118,8 @@ open class TtsPreparedChapterBackupCore internal constructor(
                             completed = true
                         }
                     }
-                    if (!written) return@save
+                    if (!written) return@save skip("not-written")
+                    TtsTrace.log("save.done", "idx" to item.sentenceIndex, "encoded" to (encoded != null), "completed" to completed)
                     onTransferChanged()
                     if (completed) backUpWhenPrepared(item.id, item.settings)
                 } finally {
@@ -302,6 +309,17 @@ open class TtsPreparedChapterBackupCore internal constructor(
 
     /** At app start, for every chapter prepared earlier. */
     override fun initialize() {
+        // Home's hidden reader closes as soon as the engine starts playing.
+        val finishedAudio = MutableSharedFlow<Pair<TtsPreparedLiveAudioSave, TtsPreparedChapterWriteCoordinator.Token>>(
+            extraBufferCapacity = 8,
+        )
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            finishedAudio.collect { (audio, token) -> enqueueLiveAudio(audio, token) }
+        }
+        readAloudEngine.onLiveAudioFinished = { audio ->
+            // Take the token before dispatching so an intervening delete invalidates the save.
+            finishedAudio.tryEmit(audio to writes.token(audio.id))
+        }
         scope.launch {
             try {
                 var voiceSettings: Triple<String?, Float, Float>? = null
@@ -410,10 +428,13 @@ open class TtsPreparedChapterBackupCore internal constructor(
         onTransferChanged()
     }
 
-    internal fun enqueueLiveAudio(save: TtsPreparedLiveAudioSave): Boolean {
+    private fun enqueueLiveAudio(save: TtsPreparedLiveAudioSave, token: TtsPreparedChapterWriteCoordinator.Token) {
         val settings = save.settings
-        if (currentLiveVoiceSettings != Triple(settings.voiceId, settings.rate, settings.pitch)) return false
-        return liveSaves.tryEnqueue(save)
+        val settingsMatch = currentLiveVoiceSettings == Triple(settings.voiceId, settings.rate, settings.pitch)
+        val admitted = settingsMatch && !TtsTrace.liveSaveOff() && liveSaves.tryEnqueue(save, token)
+        if (TtsTrace.enabled) {
+            TtsTrace.log("save.offered", "idx" to save.sentenceIndex, "settingsMatch" to settingsMatch, "admitted" to admitted)
+        }
     }
 
     internal fun deleteLocal(id: PreparedChapterId) {

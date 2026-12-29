@@ -1,6 +1,9 @@
 package com.retro99.server.opds
 
+import com.retro99.books.domain.AUDIOBOOK_MEDIA_TYPES
+import com.retro99.books.domain.model.BookKind
 import com.retro99.books.domain.model.ReaderCapabilities
+import com.retro99.books.domain.model.convertibleEbookMediaTypes
 import com.retro99.opds.api.*
 import com.retro99.opds.api.model.*
 import com.retro99.opds.implementation.acquisition.DefaultAcquisitionClassifier
@@ -8,9 +11,16 @@ import com.retro99.server.api.*
 
 internal class OpdsCatalogueMapper(
     private val target: (String) -> CatalogueTarget,
-    // Only kinds this platform's reader opens are offered as downloads.
-    private val capabilities: OpdsClientCapabilities =
-        OpdsClientCapabilities(ReaderCapabilities.readableKinds.flatMap { it.mimeTypes }.toSet()),
+    private val capabilities: OpdsClientCapabilities = OpdsClientCapabilities(buildSet {
+        ReaderCapabilities.readableKinds.forEach { addAll(it.mimeTypes) }
+        if (BookKind.EPUB in ReaderCapabilities.readableKinds) addAll(convertibleEbookMediaTypes)
+        if (ReaderCapabilities.importsAudiobooks) {
+            addAll(AUDIOBOOK_MEDIA_TYPES.values)
+            addAll(listOf("audio/mp3", "audio/x-m4b", "audio/x-m4a", "audio/m4b", "audio/m4a", "audio/x-ogg",
+                "audio/opus", "audio/x-opus", "audio/vorbis", "audio/x-flac", "audio/x-aac", "audio/aacp",
+                "audio/x-wav", "audio/vnd.wave", "audio/wave", "audio/x-aiff"))
+        }
+    }),
 ) {
     private val classifier = DefaultAcquisitionClassifier()
     private fun OpdsText.map() = CatalogueText(translations.toMap())

@@ -6,7 +6,7 @@ import { ModuleLibrary, Peripherals } from "@readium/navigator-html-injectables"
 import { bookFetch, bookFile, canonical, releaseBookBlobs, pageScriptNonce, POLICY, pictureFor } from "./book-files.mjs";
 import { findMatches, context } from "./book-search.mjs";
 import { fileRange } from "./reader-progress.mjs";
-import { settleWait, turnEndsHold } from "./reader-turn.mjs";
+import { settleWait, sizeChanged, turnEndsHold } from "./reader-turn.mjs";
 import { installParrotSpeech } from "./speech-glue.mjs";
 import { installParrotVoices } from "./voice-pack.mjs";
 import "./reader-fit.mjs"; // fonts, keys, a share of the book: installs globalThis.parrotReaderFit
@@ -809,6 +809,7 @@ const reader = {
                     const selection = frame?.iframe?.contentWindow?.getSelection();
                     if (selection) snapToWords(selection);
                 }
+                note("text selected, reported to the app: " + !!onSelection);
                 if (onSelection) onSelection(true);
             },
             positionChanged: (locator) => {
@@ -902,9 +903,9 @@ const reader = {
             if (navigator !== mine) return sizes.disconnect();
             if (!container.isConnected) return; // off the screen while Display is open
             fitSpread(mine);
-            const now = host.clientWidth + "x" + host.clientHeight;
+            const now = [host.clientWidth, host.clientHeight];
             const first = size === null;
-            if (now === size) return;
+            if (!sizeChanged(size, now)) return; // a pixel of layout rounding is no resize (it cleared a mouse selection)
             size = now;
             // Closing a panel as the reader jumps must not restore the page they left.
             if (first || readerMove) return;

@@ -6,7 +6,6 @@ import androidx.compose.runtime.withFrameNanos
 
 
 import com.retro99.base.ui.replay.noSessionReplay
-import com.retro99.reader.ui.tts.showsAutoPrepareNotice
 import resources.translations.ask_tile
 import resources.translations.ask_tile_description
 import com.retro99.base.ui.compose.LocalCloudBookStorageEnabled
@@ -141,6 +140,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -356,6 +356,8 @@ internal fun ReaderOverlayContent(
     val firstJourney = viewState.hasTextLayer
     val wideBars = wideReaderBars()
     val persistentControls = firstJourney && wideBars != null
+    val screenReaderOn = rememberScreenReaderOn()
+    val guideControlsPersistent = persistentControls || screenReaderOn
     val dockedListen = persistentControls && viewState.isListenSheetVisible
     val readingReturn = viewState.visibleReadingReturn
     val returned = viewState.returnedReadingPlace.takeUnless {
@@ -366,9 +368,14 @@ internal fun ReaderOverlayContent(
     // The first-time guide teaches the tap zones itself; the older footer hint then stays away for this open.
     val guideTeachesZones = remember(bookUuid) { firstJourney && guide.willTeach("rd-zones") }
     LaunchedEffect(bookUuid) { if (firstJourney) { guide.event("open:book"); guide.event("enter:reader") } }
+    val playbackReadyForGuide = firstJourney && viewState.playbackReadyForGuide
+    DisposableEffect(guide, bookUuid) { onDispose { guide.readerPlaybackReady(false) } }
+    LaunchedEffect(guide, bookUuid, playbackReadyForGuide, guideControlsPersistent) {
+        guide.readerPlaybackReady(playbackReadyForGuide, guideControlsPersistent)
+    }
     var guideControlsSeen by remember(bookUuid) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(controlsVisible) {
-        if (firstJourney) guideControlsEvents(guideControlsSeen, controlsVisible).forEach { guide.event(it) }
+    LaunchedEffect(bookUuid, controlsVisible) {
+        if (firstJourney) guideControlsEvents(guideControlsSeen, controlsVisible, guideControlsPersistent).forEach { guide.event(it) }
         guideControlsSeen = controlsVisible
     }
     LaunchedEffect(viewState.pageTurns) { if (firstJourney && viewState.pageTurns > 0) guide.event("page") }
@@ -394,7 +401,6 @@ internal fun ReaderOverlayContent(
 
     // With TalkBack on, page taps never reach the tap zones, so hidden controls could not come
     // back: show them and never hide them. Otherwise keep the user's "Time to take action".
-    val screenReaderOn = rememberScreenReaderOn()
     LaunchedEffect(screenReaderOn) { if (screenReaderOn) controlsVisible = true }
     val accessibilityManager = LocalAccessibilityManager.current
     val hideAfterMs = if (screenReaderOn) Long.MAX_VALUE else accessibilityManager?.calculateRecommendedTimeoutMillis(
@@ -798,6 +804,13 @@ internal fun ReaderOverlayContent(
     val verifiedChapter = viewState.journeyChapterInfo != null
     val journeyPositionLine = progressWords.chapterPageLabel().takeIf { verifiedChapter }
         ?: chapterTitle.takeIf { it.isNotBlank() }
+    val scrubIndex = remember(viewState.tableOfContents, viewState.bookSearchReadingOrder, viewState.chapterStartProgressions) {
+        buildScrubIndex(viewState.tableOfContents, viewState.bookSearchReadingOrder, viewState.chapterStartProgressions)
+    }
+    // The audio line shows only with read-aloud on: a narration's own length, else the book's words at the voice speed.
+    val scrubAudioMs = if (!viewState.isListening) null
+    else if (isNarrationSource) viewState.totalDurationMs
+    else audioTotalMs(viewState.bookLength?.words, settings.ttsRate)
     val scrubberUi = currentPosition?.totalProgression?.takeIf { firstJourney && it.isFinite() }?.let { value ->
         ScrubberUi(
             progress = value.toFloat(),
@@ -806,6 +819,8 @@ internal fun ReaderOverlayContent(
             state = stringResource(StringRes.reader_contents_book_percent, (value.coerceIn(0.0, 1.0) * 100).toInt()),
             returnDot = readingReturn?.position?.totalProgression?.toFloat(),
             chapterTicks = viewState.journeyChapterProgressions,
+            partTicks = viewState.journeyPartProgressions,
+            drag = ScrubDragInfo(scrubIndex, scrubAudioMs),
         )
     }
     val hidePhoneToolsAfterJump: () -> Unit = {
@@ -815,7 +830,11 @@ internal fun ReaderOverlayContent(
         hidePhoneToolsAfterJump()
         intentDispatcher(ReaderIntent.SeekToBookProgress(it.toDouble()))
     }
-    val openAudioSheet = { intentDispatcher(ReaderIntent.ToggleListenSheet) }
+    // QA-BUG-3046: every ask for the Listening sheet says who asked, in the trace.
+    fun openAudioSheetBy(by: String) {
+        com.retro99.reader.ui.tts.TtsTrace.log("ui.sheet.ask", "by" to by, "visible" to viewState.isListenSheetVisible)
+        intentDispatcher(ReaderIntent.ToggleListenSheet)
+    }
     // RA-49: a card the reader opened with (a paused voice on reopen) is not dismissed by the first tap.
     var sheetSeenWithCard by remember { mutableStateOf(false) }
     LaunchedEffect(nowPlaying != null, viewState.isListenSheetVisible) {
@@ -829,23 +848,24 @@ internal fun ReaderOverlayContent(
         }
         when (listenTap(nowPlaying != null, viewState.isTransportOn, canStartListening, sheetSeenWithCard)) {
             ListenTap.DISMISS_CARD -> intentDispatcher(ReaderIntent.StopListening)
-            ListenTap.OPEN_SHEET -> openAudioSheet()
+            ListenTap.OPEN_SHEET -> openAudioSheetBy("listenTap")
             ListenTap.START_IN_SHEET -> {
                 intentDispatcher(ReaderIntent.StartListening(source, autoPlay = false))
-                if (!viewState.isListenSheetVisible) openAudioSheet()
+                if (!viewState.isListenSheetVisible) openAudioSheetBy("listenTapStart")
             }
         }
     }
     val docked = docksReaderPanels()
     val band = !isWebPlatform() && bandChrome(windowSize().height)
     val onJourneyListen = {
+        guide.event("listen")
         if (!viewState.isListenSheetVisible) {
             showQuickDisplay = false
             if (viewState.isBookSearchVisible) intentDispatcher(ReaderIntent.CloseBookSearch)
             if (viewState.isContentsVisible) intentDispatcher(ReaderIntent.ToggleToc)
             if (!persistentControls && !screenReaderOn) controlsVisible = false
         }
-        openAudioSheet()
+        openAudioSheetBy("journeyListen")
     }
     val readingPanelVisible = controlsVisible && !searchActive && !penActive && wideBars == null // the wide top bar has the buttons
     val dockFocus = remember { FocusRequester() }
@@ -883,7 +903,7 @@ internal fun ReaderOverlayContent(
                     // Swap the open sheet for the audio sheet; playback is untouched either way.
                     if (viewState.isContentsVisible) intentDispatcher(ReaderIntent.ToggleToc)
                     if (viewState.isBookSearchVisible) intentDispatcher(ReaderIntent.ToggleBookSearch)
-                    openAudioSheet()
+                    openAudioSheetBy("sheetMiniPlayer")
                 },
                 onPlayPause = { intentDispatcher(ReaderIntent.TogglePlayback) },
                 onBackToVoice = { intentDispatcher(ReaderIntent.BackToVoice) },
@@ -907,6 +927,8 @@ internal fun ReaderOverlayContent(
     var readingPanelPx by remember { mutableIntStateOf(-1) } // the phone bottom controls' height as their animation shows it; 0 once gone
     var bottomStripPx by remember { mutableIntStateOf(0) }
     var journeyFooterPx by remember { mutableIntStateOf(0) }
+    // Window y of the journey mini player card's top: the scrubber's drag label sits above it (QA-BUG-3493).
+    var miniPlayerTopPx by remember { mutableStateOf<Float?>(null) }
     var bottomControlsTopPx by remember { mutableStateOf<Float?>(null) }
     var readerBottomPx by remember { mutableStateOf<Float?>(null) }
     val density = LocalDensity.current
@@ -969,6 +991,8 @@ internal fun ReaderOverlayContent(
     }
     val listenPage: @Composable () -> Unit = {
         val isNarration = viewState.listenSource == ListenSource.NARRATION
+        val preparationOffer = viewState.visibleChapterPreparationOffer
+        val preparationFeedback = viewState.visibleChapterPreparationFeedback
         // The range words with markers in place of the two names, filled in by preparedChapterLabel.
         val rangeWords = stringResource(StringRes.reader_tts_chapter_range, LABEL_FIRST, LABEL_SECOND)
         val moreWords = stringResource(StringRes.reader_tts_chapter_range_more, LABEL_FIRST, LABEL_SECOND)
@@ -999,6 +1023,8 @@ internal fun ReaderOverlayContent(
                 isLoading = viewState.isAwaitingAudio,
                 positionMs = viewState.currentAudioPositionMs,
                 totalMs = viewState.totalDurationMs,
+                chapterBeforeMs = if (isNarration) viewState.narrationChapterBeforeMs else 0L,
+                chapterAfterMs = if (isNarration) viewState.narrationChapterAfterMs else 0L,
                 sentencePosition = ttsSentencePosition(
                     sentenceNumber = viewState.ttsSentenceNumber,
                     sentenceCount = viewState.ttsSentenceCount,
@@ -1019,7 +1045,9 @@ internal fun ReaderOverlayContent(
                 sleepCustomMinutes = viewState.sleepCustomMinutes,
                 isAudioOnly = viewState.isAudioOnlyMode,
                 isEink = isEink,
-                showPrepareAutoOnNotice = showsAutoPrepareNotice(isNarration, settings.showsPrepareAutoOnNotice, viewState.selectedTtsVoiceId),
+                showChapterPreparationOffer = preparationOffer != null,
+                chapterPreparationFeedback = preparationFeedback?.reason,
+                canRetryChapterPreparation = preparationFeedback?.canRetry(viewState.chapterAudioQueue.size) == true,
                 pronunciationCount = viewState.pronunciation.rules.size.takeIf { !isNarration },
                 languageModeOn = saved.languageMode != com.retro99.base.ui.translate.LanguageMode.Off,
                 languageTarget = saved.languageTarget,
@@ -1109,6 +1137,7 @@ internal fun ReaderOverlayContent(
                     }
                 },
                 onSeek = { position -> intentDispatcher(ReaderIntent.SeekTo(position)) },
+                onSeekInChapter = { chapterMs -> intentDispatcher(ReaderIntent.SeekInNarrationChapter(chapterMs)) },
                 onSkipBack = { intentDispatcher(ReaderIntent.SkipBackward()) },
                 onSkipForward = { intentDispatcher(ReaderIntent.SkipForward()) },
                 onPreviousChapter = { intentDispatcher(ReaderIntent.GoToPreviousChapter) },
@@ -1119,12 +1148,11 @@ internal fun ReaderOverlayContent(
                 onRetryPlayback = { intentDispatcher(ReaderIntent.RetryTtsPlayback) },
                 onChangeVoice = { intentDispatcher(ReaderIntent.OpenVoiceSettings) },
                 onSwitchToSupertonic = { switch -> intentDispatcher(switch.intent) },
-                onPrepareAutoOnNoticeOk = {
-                    intentDispatcher(ReaderIntent.DismissPrepareAutoOnNotice(openSettings = false))
+                onAnswerChapterPreparationOffer = { prepare ->
+                    preparationOffer?.let { intentDispatcher(ReaderIntent.AnswerChapterPreparationOffer(it, prepare)) }
                 },
-                onPrepareAutoOnNoticeSettings = {
-                    intentDispatcher(ReaderIntent.ToggleListenSheet)
-                    intentDispatcher(ReaderIntent.DismissPrepareAutoOnNotice(openSettings = true))
+                onRetryChapterPreparation = {
+                    preparationFeedback?.let { intentDispatcher(ReaderIntent.RetryOfferedChapterPreparation(it.offer)) }
                 },
                 onStartSleepTimer = { durationMs -> intentDispatcher(ReaderIntent.StartSleepTimer(durationMs)) },
                 onCancelSleepTimer = { intentDispatcher(ReaderIntent.CancelSleepTimer) },
@@ -1326,6 +1354,7 @@ internal fun ReaderOverlayContent(
                         }
                     }
                     if (readerSize.height != 0 && readerSize.height != it.height && nowPlaying != null) intentDispatcher(ReaderIntent.ViewportResized)
+                    if (readerSize != androidx.compose.ui.unit.IntSize.Zero && readerSize != it) intentDispatcher(ReaderIntent.SavedPageViewportChanged)
                     readerSize = it
                 }
                 .onGloballyPositioned { readerBottomPx = it.boundsInRoot().bottom },
@@ -1436,7 +1465,7 @@ internal fun ReaderOverlayContent(
                 SelectionToolbar(
                     selection = selection,
                     definition = saved.definition,
-                    xray = saved.xray,
+                    xray = saved.xray.takeIf { saved.menuConfig.xray }, // hiding it in Customize menu takes effect at once
                     speakWord = saved.speakWord.toSpeakUi(),
                     pageTopDp = settings.marginVertical.toFloat(),
                     bottomObstructionDp = with(density) { controlsLiftPx(readerBottomPx, bottomControlsTopPx).toDp().value },
@@ -1590,7 +1619,7 @@ internal fun ReaderOverlayContent(
                         }
                     },
                     onOpenListen = if (firstJourney) onJourneyListen else {
-                        { if (nowPlaying != null) openAudioSheet() else onListen() }
+                        { if (nowPlaying != null) openAudioSheetBy("onOpenListen") else onListen() }
                     },
                     onFix = { phoneVoice?.let { intentDispatcher(ReaderIntent.SelectTtsVoice(it.id)) } },
                     onDisplay = onDisplay,
@@ -1602,6 +1631,7 @@ internal fun ReaderOverlayContent(
                     hasTextLayer = viewState.hasTextLayer,
                     onInteraction = onInteraction,
                     onScrubbing = { scrubbing = it },
+                    miniPlayerTop = { miniPlayerTopPx.takeIf { nowPlaying != null && showJourneyMini && !bookSheetOwnsMini } },
                     band = band,
                 )
             }
@@ -1615,11 +1645,12 @@ internal fun ReaderOverlayContent(
                 ) {
                     ReaderMiniPlayer(
                         nowPlaying = nowPlaying,
-                        onOpen = openAudioSheet,
+                        onOpen = { openAudioSheetBy("miniPlayerBar") },
                         onPlayPause = { intentDispatcher(ReaderIntent.TogglePlayback) },
                         onBackToVoice = { intentDispatcher(ReaderIntent.BackToVoice) },
                         journey = true,
                         openFocus = miniPlayerFocus,
+                        modifier = Modifier.onGloballyPositioned { miniPlayerTopPx = it.positionInWindow().y },
                     )
                 }
             } else if (isWebPlatform() && !firstJourney) {
@@ -1631,7 +1662,7 @@ internal fun ReaderOverlayContent(
                             onPrevious = { intentDispatcher(ReaderIntent.SkipBackward()) },
                             onPlayPause = { intentDispatcher(ReaderIntent.TogglePlayback) },
                             onNext = { intentDispatcher(ReaderIntent.SkipForward()) },
-                            onOpen = openAudioSheet,
+                            onOpen = { openAudioSheetBy("listenBar") },
                             onVoices = { intentDispatcher(ReaderIntent.OpenVoiceSettings) },
                             onStop = { intentDispatcher(ReaderIntent.StopListening) },
                             onBackToVoice = { intentDispatcher(ReaderIntent.BackToVoice) },
@@ -1670,7 +1701,7 @@ internal fun ReaderOverlayContent(
                         if (nowPlaying != null && player == ListenPlayer.MINI && !findBarOpen) {
                             ReaderMiniPlayer(
                                 nowPlaying = nowPlaying,
-                                onOpen = openAudioSheet,
+                                onOpen = { openAudioSheetBy("miniPlayerSheetless") },
                                 onPlayPause = { intentDispatcher(ReaderIntent.TogglePlayback) },
                                 onStop = { intentDispatcher(ReaderIntent.StopListening) },
                                 onBackToVoice = { intentDispatcher(ReaderIntent.BackToVoice) },
@@ -1719,7 +1750,8 @@ internal fun ReaderOverlayContent(
                                 scrubberUi.progress, scrubberUi.start, scrubberUi.end, scrubberUi.state, onSeekBook,
                                 modifier = Modifier.centredMaxWidth(contentMaxWidth).align(Alignment.CenterHorizontally),
                                 onInteraction = onInteraction, onScrubbing = { scrubbing = it },
-                                returnDot = scrubberUi.returnDot, chapterTicks = scrubberUi.chapterTicks,
+                                returnDot = scrubberUi.returnDot, chapterTicks = scrubberUi.chapterTicks, partTicks = scrubberUi.partTicks,
+                                scrub = scrubberUi.drag,
                             )
                         }
                         ReaderJourneyFooter(
@@ -1790,6 +1822,8 @@ internal fun ReaderOverlayContent(
         bookAuthor = viewState.bookAuthor,
         bookCoverUrl = viewState.bookCoverUrl,
         bookLanguage = viewState.bookLanguage,
+        bookLength = viewState.bookLength,
+        positionEntries = com.retro99.saved.ui.savedPositionEntries(viewState.bookSearchReadingOrder, viewState.chapterStartProgressions, viewState.bookLength?.positions),
         clipRequest = com.retro99.saved.ui.QuoteClipRequest(
             text = "",
             voiceId = viewState.selectedTtsVoiceId,
@@ -1974,6 +2008,8 @@ internal data class ScrubberUi(
     val state: String,
     val returnDot: Float? = null,
     val chapterTicks: List<Double> = emptyList(),
+    val partTicks: List<Double> = emptyList(),
+    val drag: ScrubDragInfo? = null,
 )
 
 /**
@@ -2002,6 +2038,8 @@ internal fun ReaderReadingPanel(
     /** True while a finger is on the scrubber: the controls stay up. */
     onScrubbing: (Boolean) -> Unit = {},
     dockFocus: FocusRequester? = null,
+    /** Window y of a mini player card above the scrubber (the journey one), when showing; the dock's own top is measured here. */
+    miniPlayerTop: () -> Float? = { null },
     /** The return dot's history (R3): "Back to page N" under the scrubber after a jump. */
     returnHistory: ReturnHistory = ReturnHistory(),
     bookLength: com.retro99.books.domain.BookLength? = null,
@@ -2013,6 +2051,7 @@ internal fun ReaderReadingPanel(
 ) {
     val colors = Ember.colors
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    var dockTop by remember { mutableStateOf<Float?>(null) }
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -2038,10 +2077,10 @@ internal fun ReaderReadingPanel(
                 return@Column
             }
             if (dock != null && hasTextLayer) {
-                ListenDock(dock, isEink = isEink, onPlay = onPlay, onOpen = onOpenListen, onFix = onFix, onInteraction = onInteraction, openFocus = dockFocus)
+                ListenDock(dock, isEink = isEink, onPlay = onPlay, onOpen = onOpenListen, onFix = onFix, onInteraction = onInteraction, openFocus = dockFocus, modifier = Modifier.onGloballyPositioned { dockTop = it.positionInWindow().y })
             }
             if (scrubber != null && hasTextLayer) {
-                ReaderScrubber(scrubber.progress, scrubber.start, scrubber.end, scrubber.state, onSeek, onInteraction = onInteraction, onScrubbing = onScrubbing, returnDot = scrubber.returnDot, chapterTicks = scrubber.chapterTicks)
+                ReaderScrubber(scrubber.progress, scrubber.start, scrubber.end, scrubber.state, onSeek, onInteraction = onInteraction, onScrubbing = onScrubbing, returnDot = scrubber.returnDot, chapterTicks = scrubber.chapterTicks, partTicks = scrubber.partTicks, scrub = scrubber.drag, playerTop = { dockTop.takeIf { dock != null } ?: miniPlayerTop() })
             }
             if (hasTextLayer && !firstJourney) {
                 ReturnChips(returnHistory, bookLength, onBack = onReturnBack, onForward = onReturnForward, onInteraction = onInteraction)
@@ -2083,7 +2122,7 @@ internal fun ReaderReadingPanel(
                     if (firstJourney) ReaderToolTile(
                         label = stringResource(StringRes.reader_overlay_listen),
                         icon = { Icon(Icons.Default.Headphones, null) },
-                        onClick = { guideEvents.event("listen"); onOpenListen() },
+                        onClick = onOpenListen,
                         isEink = isEink,
                         modifier = Modifier.weight(1f).tipAnchor("listen").then(dockFocus?.let { Modifier.focusRequester(it) } ?: Modifier),
                     )

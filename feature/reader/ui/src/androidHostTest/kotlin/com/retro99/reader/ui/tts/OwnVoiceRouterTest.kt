@@ -5,6 +5,7 @@ import okio.Path
 import okio.Path.Companion.toPath
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OwnVoiceRouterTest {
@@ -15,6 +16,10 @@ class OwnVoiceRouterTest {
         override suspend fun awaitReady(timeoutMs: Long): Boolean { calls += "awaitReady"; return true }
         override fun availableVoices() = voices
         override fun defaultVoice(): TtsVoice? = null
+        override suspend fun resolveSystemVoiceIdentity(voiceId: String?): TtsSystemVoiceIdentity? {
+            calls += "systemVoiceIdentity"
+            return TtsSystemVoiceIdentity("engine", "system:en", "en-US")
+        }
         override suspend fun prepareVoice(voiceId: String?, updateToLatest: Boolean, onProgress: (TtsPreparationProgress) -> Unit): Boolean { calls += "prepare"; return true }
         override suspend fun synthesize(text: String, voiceId: String?, rate: Float, pitch: Float, outputFile: Path, language: String?) = ok("synthesize")
         override suspend fun synthesizeIfDownloaded(text: String, voiceId: String?, rate: Float, pitch: Float, outputFile: Path, language: String?) = ok("synthesizeIfDownloaded")
@@ -66,6 +71,14 @@ class OwnVoiceRouterTest {
         assertEquals(listOf("synthesize"), own.calls)
         assertEquals(emptyList(), system.calls)
         assertEquals(emptyList(), kokoro.calls)
+    }
+
+    @Test
+    fun `an own voice start does not query the Android system engine`() = runTest {
+        assertNull(router.resolveSystemVoiceIdentity(OWN_VOICE_ID))
+        assertTrue(system.calls.isEmpty())
+        assertEquals("system:en", router.resolveSystemVoiceIdentity("system:en")?.voiceName)
+        assertEquals(listOf("systemVoiceIdentity"), system.calls)
     }
 
     @Test

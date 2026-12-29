@@ -277,7 +277,7 @@ class AndroidOwnVoiceFeature(
     }
 
     /** A change made on this phone is not in the cloud yet and the cloud can be reached for it (decides the background retry). */
-    fun waitingForCloud(): Boolean =
+    suspend fun waitingForCloud(): Boolean =
         shouldScheduleOwnVoiceSync(OWN_VOICE, signedIn = cloud.accountId() != null, local = environment.samples.state())
 
     /** The background retry's pass (SyncWorker): true when the work is done, false to run again with backoff. */

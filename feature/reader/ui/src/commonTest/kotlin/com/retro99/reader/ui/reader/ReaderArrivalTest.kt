@@ -147,8 +147,14 @@ class ReaderArrivalTest {
         assertFalse(readerArrivalMovesOpenReader(state, earlyRead, fromKoreader(0.3, 301, "2026-10-01T11:00:00Z"), OpenActivity()))
     }
 
-    @Test fun `a place from another destination keeps the old rule and never moves the screen`() {
-        assertFalse(readerArrivalMovesOpenReader(state, earlyRead, place(0.6, 600, "2026-10-01T11:00:00Z"), OpenActivity()))
+    @Test fun `a place from any other server moves a reader the person has not touched`() {
+        assertTrue(readerArrivalMovesOpenReader(state, earlyRead, place(0.6, 600, "2026-10-01T11:00:00Z"), OpenActivity()))
+    }
+
+    @Test fun `a place that beats a first open with no place moves the untouched reader`() {
+        val arrived = place(0.57, 570, "2026-10-01T11:00:00Z")
+        assertTrue(readerArrivalMovesOpenReader(state, null, arrived, OpenActivity()))
+        assertFalse(readerArrivalMovesOpenReader(state, null, arrived, OpenActivity(pageTurned = true)))
     }
 
     @Test fun `a waiting prompt or a choice being written is never moved under`() {

@@ -67,6 +67,9 @@ import com.retro99.base.ui.replay.noSessionReplay
 interface GuideEvents {
     fun event(name: String)
     fun voiceReady(ready: Boolean)
+    fun readerPlaybackReady(ready: Boolean, controlsPersistent: Boolean = false) = Unit
+    @Composable fun inlinePlayerTipShowing(): Boolean = false
+    @Composable fun InlinePlayerTip() = Unit
     /** Whether read-aloud is playing right now (the player tips only teach Play while it is not). */
     fun playing(playing: Boolean) = Unit
     /** True while the guide means to teach [id] itself (tips on, not yet seen). */
@@ -118,7 +121,7 @@ class TipAnchors {
 val LocalTipAnchors = staticCompositionLocalOf<TipAnchors?> { null }
 
 /** Marks this control as the target of tip [id]. Does nothing where no guide is provided. */
-fun Modifier.tipAnchor(id: String): Modifier = composed {
+fun Modifier.tipAnchor(id: String, fullyVisible: Boolean = false): Modifier = composed {
     val anchors = LocalTipAnchors.current
     if (anchors == null) Modifier else {
         val focus = remember { FocusRequester() }
@@ -126,7 +129,11 @@ fun Modifier.tipAnchor(id: String): Modifier = composed {
         Modifier.focusRequester(focus).onGloballyPositioned { c ->
             val r = c.boundsInWindow()
             // Scrolled out of sight: the control is not on screen, so its tip waits.
-            if (r.isEmpty) anchors.remove(id, focus) else anchors.put(id, TipAnchor(IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()), focus))
+            if (r.isEmpty || (fullyVisible && (r.width + 1 < c.size.width || r.height + 1 < c.size.height))) {
+                anchors.remove(id, focus)
+            } else {
+                anchors.put(id, TipAnchor(IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()), focus))
+            }
         }
     }
 }
@@ -153,10 +160,10 @@ private fun Modifier.escapeCloses(onEsc: () -> Unit): Modifier = onPreviewKeyEve
 }
 
 @Composable
-private fun TipCross(label: String, onClose: () -> Unit) {
+private fun TipCross(label: String, onClose: () -> Unit, size: Dp = 44.dp) {
     val colors = Ember.colors
     Box(
-        Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = label },
+        Modifier.size(size).clickable(role = Role.Button, onClick = onClose).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Filled.Close, null, tint = colors.ink2, modifier = Modifier.size(18.dp)) }
 }
@@ -223,6 +230,7 @@ fun HintLine(
     onClose: () -> Unit,
     onEsc: () -> Unit,
     modifier: Modifier = Modifier,
+    dismissSize: Dp = 44.dp,
 ) {
     val colors = Ember.colors
     val size = guideTextSize(Ember.style.isEink, mark = false)
@@ -235,7 +243,7 @@ fun HintLine(
             text, Modifier.weight(1f).padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             color = colors.ink, fontSize = size, lineHeight = size * 1.35f,
         )
-        TipCross(dismissLabel, onClose)
+        TipCross(dismissLabel, onClose, dismissSize)
     }
 }
 

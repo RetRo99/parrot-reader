@@ -46,7 +46,7 @@ kotlin {
             implementation(libs.supabase.auth)
             implementation(libs.ktor.client.core)
             implementation(projects.lib.epub.implementation)
-            implementation("com.squareup.okio:okio:3.16.2")
+            implementation(libs.okio)
             implementation(libs.atomicfu)
         }
 

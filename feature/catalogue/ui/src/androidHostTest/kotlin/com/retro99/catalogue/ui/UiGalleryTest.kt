@@ -167,6 +167,25 @@ class UiGalleryTest {
     }
 
     @Test
+    fun catalogueConversionLimit() {
+        val publication = book("Catalogue Conversion Sample")
+        val failure = downloadFixture(AcquisitionState.Failed(AcquisitionFailureReason.ConversionTooLarge))
+            .copy(title = "Catalogue Conversion Sample", catalogueName = "MOBI test catalogue", expectedSizeBytes = 130L shl 20)
+        for (shot in listOf(Shot.PhoneDay, Shot.PhoneNight)) {
+            captureGallery("catalogue-conversion-limit-book", shot) {
+                CatalogueBookContentScreen("test-source", CatalogueBookState(
+                    catalogueName = failure.catalogueName,
+                    book = publication,
+                    action = BookMainAction.Failed(failure),
+                ))
+            }
+            captureGallery("catalogue-conversion-limit-downloads", shot) {
+                CatalogueDownloadsContent(downloadsRows(listOf(failure)))
+            }
+        }
+    }
+
+    @Test
     fun catalogueDownloads() = captureGallery("82") {
         val rows = listOf(
             downloadFixture(AcquisitionState.Done, "done"), downloadFixture(AcquisitionState.Downloading, "running"),

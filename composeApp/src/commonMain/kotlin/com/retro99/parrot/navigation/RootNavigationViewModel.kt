@@ -1,5 +1,15 @@
 package com.retro99.parrot.navigation
 
+import co.touchlab.kermit.Logger
+import com.retro99.home.ui.deeplink.DeepLinkDestination
+import com.retro99.home.ui.deeplink.DeepLinkHandler
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import com.retro99.base.server.ServerType
 import androidx.lifecycle.viewModelScope
 import com.retro99.analytics.api.Analytics
@@ -31,6 +41,7 @@ class RootNavigationViewModel(
     @Provided private val preferences: Preferences,
     @Provided private val buildConfig: BuildConfig,
     @Provided private val voiceDownloads: VoiceDownloadHub,
+    @Provided private val deepLinkHandler: DeepLinkHandler,
 ) : BaseViewModel<RootNavigationState, RootNavigationIntent>(RootNavigationState()) {
 
     private var nextHomeEntryId = 0L
@@ -43,6 +54,25 @@ class RootNavigationViewModel(
         productUsage.appLaunched()
         voiceDownloads.resumeOnLaunch()
         checkAuthState()
+        takeBooksOpenedDuringSetup()
+    }
+
+    /**
+     * Only Home listens for a book opened from another app; during setup this does, so the book opens now (QA-BUG-NEW-setup-open-1).
+     * Listening stops once setup is gone, so Home alone gets the next one.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun takeBooksOpenedDuringSetup() {
+        viewState.map { it.backStack.setupShowing() }.distinctUntilChanged()
+            .flatMapLatest { showing -> if (showing) deepLinkHandler.navigationEvents else emptyFlow() }
+            .onEach { destination ->
+                if (destination !is DeepLinkDestination.Reader) return@onEach
+                Logger.d(tag = "ParrotOnboarding") { "book opened during setup: ${destination.bookUuid}; setup ends, the reader opens" }
+                // Owner, 2026-12-10: a user who opens a book before finishing setup has set up enough.
+                OnboardingStore(preferences).markFinishedWithoutSteps(com.retro99.base.nowMillis())
+                handleOnboardingStartReading(destination.bookUuid)
+            }
+            .launchIn(viewModelScope)
     }
 
     override fun onIntent(intent: RootNavigationIntent) {
@@ -262,21 +292,17 @@ class RootNavigationViewModel(
             )
             val debugForce = DebugOnboarding.forBuild(buildConfig.isDebug, preferences.getStringOrNull(DebugOnboardingKey)).force
             val onboarding = shouldShowOnboarding(preferences, resolution.shouldOpenLibrary, debugForce)
-            val destination = when {
-                onboarding -> RootDestination.Onboarding
-                resolution.shouldOpenLibrary -> RootDestination.Home
-                else -> RootDestination.Login(true)
-            }
+            val destination = launchDestination(onboarding)
             analytics.logEvent(
                 NavigationAnalyticsEvent.AppLaunchRouteResolved(
-                    destination = if (resolution.shouldOpenLibrary) "home" else "welcome",
+                    destination = launchRouteScreen(onboarding),
                     outcome = if (resolution.usedFallback) "fallback" else "success",
                     reasonCode = if (resolution.usedFallback) "auth_state_check_failed" else null,
                 ),
             )
             analytics.logBreadcrumb(
                 DiagnosticContext(
-                    screen = if (resolution.shouldOpenLibrary) "home" else "welcome",
+                    screen = launchRouteScreen(onboarding),
                     sourceScreen = "splash",
                     entryPoint = "app_launch",
                     action = "resolve_startup_route",
@@ -387,8 +413,9 @@ class RootNavigationViewModel(
 
     private fun handleCloudAccountAuthenticated() {
         // Signed in from onboarding's start chooser: the cloud brings setup back, so onboarding must not show again.
+        logLeftStartByCloudAuth(analytics, viewState.value.backStack)
         if (RootDestination.Onboarding in viewState.value.backStack) {
-            OnboardingStore(preferences).markFinishedBySignIn(com.retro99.base.nowMillis())
+            OnboardingStore(preferences).markFinishedWithoutSteps(com.retro99.base.nowMillis())
         }
         updateState { state ->
             state.copy(

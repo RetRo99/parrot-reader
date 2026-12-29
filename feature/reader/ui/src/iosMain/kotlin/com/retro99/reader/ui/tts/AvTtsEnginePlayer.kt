@@ -107,6 +107,9 @@ class AvTtsEnginePlayer internal constructor(
     val currentPositionMs: Long
         get() = currentFile()?.let { currentFrame() * 1000 / it.processingFormat.sampleRate.toLong() } ?: 0L
 
+    /** The raw speech before the current item when it is a later part of a sentence (see [TtsEnginePlayerItem.partStartMs]). */
+    val currentPartStartMs: Long? get() = items.getOrNull(index)?.partStartMs
+
     override val currentMediaId: String? get() = items.getOrNull(index)?.mediaId
 
     override val itemCount: Int get() = items.size

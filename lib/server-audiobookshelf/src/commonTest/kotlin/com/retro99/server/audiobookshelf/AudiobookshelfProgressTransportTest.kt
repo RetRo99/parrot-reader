@@ -327,6 +327,36 @@ class AudiobookshelfProgressTransportTest {
     }
 
     @Test
+    fun `refreshing many books is one request and maps like the per-book request`() = runTest {
+        val first = AudiobookshelfMediaProgressApiModel(
+            libraryItemId = "book-1", duration = 36_000.0, progress = 0.5125, currentTime = 18_450.0,
+            ebookLocation = "epubcfi(/6/6!/4)", ebookProgress = 0.18, isFinished = true, lastUpdate = 42L, finishedAt = 40L,
+        )
+        val second = AudiobookshelfMediaProgressApiModel(libraryItemId = "book-2", currentTime = 60.0, lastUpdate = 7L)
+        val perBook = AudiobookshelfProgressTransport(RecordingNetworkClient(getResult = Ok(first)), trackDurationsMs = { _ -> FORTY_FILES })
+            .fetchProgress(setOf("book-1")).getValue("book-1")
+
+        val client = RecordingNetworkClient(
+            getResult = Ok(
+                AudiobookshelfMeApiModel(
+                    mediaProgress = listOf(
+                        first,
+                        second,
+                        AudiobookshelfMediaProgressApiModel(libraryItemId = "not-asked", currentTime = 1.0),
+                    ),
+                ),
+            ),
+        )
+        // book-3 has no progress yet: absent, as the per-book 404 was.
+        val result = AudiobookshelfProgressTransport(client, trackDurationsMs = { _ -> FORTY_FILES })
+            .fetchProgress(setOf("book-1", "book-2", "book-3"))
+
+        assertEquals(listOf("GET:/api/me"), client.calls)
+        assertEquals(setOf("book-1", "book-2"), result.keys)
+        assertEquals(perBook, result.getValue("book-1"))
+    }
+
+    @Test
     fun failedPatchIsReturnedAsRetryableRejection() = runTest {
         val client = RecordingNetworkClient(
             patchResult = Err(AppError.NetworkError(IllegalStateException("offline"))),

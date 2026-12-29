@@ -20,7 +20,8 @@ class CachedEbookReadingOrder(
 ) : EbookReadingOrderSource {
     override suspend fun readingOrderHrefs(bookUuid: String): List<String>? {
         val path = readerSettingsRepository.getCachedMediaPath(bookUuid, BookType.EBOOK)
-            ?: return null
+        co.touchlab.kermit.Logger.d(tag = "BookOpenSync") { "Reading order for $bookUuid: cached file ${if (path == null) "missing" else "found"}" }
+        if (path == null) return null
         return spineReader.readSpineHrefs(path).get()
     }
 }

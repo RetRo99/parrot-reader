@@ -150,7 +150,60 @@ class ReaderListeningStartTest {
         assertEquals(listOf("enable", "listen", "play"), calls, "a slow phone lost the press")
     }
 
+    @Test
+    fun `starting device voice that needs download enables read aloud and opens voice settings without playing`() {
+        val calls = mutableListOf<String>()
+        starter(calls).start(
+            source = ListenSource.DEVICE_VOICE,
+            hasNarration = false,
+            readAloudAvailable = true,
+            voicesLoaded = true,
+            readAloudEnabled = false,
+            isPlaying = false,
+            autoPlay = true,
+            voiceNeedsSetup = true,
+        )
+        assertEquals(listOf("enable", "voiceSettings"), calls)
+    }
+
+    @Test
+    fun `starting already enabled device voice that needs download opens voice settings without playing`() {
+        val calls = mutableListOf<String>()
+        starter(calls).start(
+            source = ListenSource.DEVICE_VOICE,
+            hasNarration = false,
+            readAloudAvailable = true,
+            voicesLoaded = true,
+            readAloudEnabled = true,
+            isPlaying = false,
+            autoPlay = true,
+            voiceNeedsSetup = true,
+        )
+        assertEquals(listOf("voiceSettings"), calls)
+    }
+
+    @Test
+    fun `an early Play whose voice needs download opens voice settings when setup completes`() {
+        val calls = mutableListOf<String>()
+        val start = starter(calls)
+        clock = 100
+        start.start(ListenSource.DEVICE_VOICE, false, false, false, false, false, true)
+
+        clock = 500
+        start.ready(
+            source = ListenSource.DEVICE_VOICE,
+            hasNarration = false,
+            readAloudAvailable = true,
+            voicesLoaded = true,
+            readAloudEnabled = false,
+            isPlaying = false,
+            voiceNeedsSetup = true,
+        )
+        assertEquals(listOf("enable", "voiceSettings"), calls)
+    }
+
     private fun starter(calls: MutableList<String>) = ReaderListeningStart(
         { calls += "enable" }, { calls += "listen" }, { calls += "play" }, nowMs = { clock },
+        openVoiceSettings = { calls += "voiceSettings" },
     )
 }

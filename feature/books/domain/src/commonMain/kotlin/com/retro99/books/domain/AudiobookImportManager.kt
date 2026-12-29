@@ -6,6 +6,21 @@ import io.github.vinceglb.filekit.PlatformFile
 val AUDIO_EXTENSIONS: List<String> =
     listOf("mp3", "m4b", "m4a", "mp4", "aac", "opus", "ogg", "oga", "flac", "wav", "aiff", "aif")
 
+val AUDIOBOOK_MEDIA_TYPES = mapOf(
+    "mp3" to "audio/mpeg",
+    "m4b" to "audio/mp4",
+    "m4a" to "audio/mp4",
+    "mp4" to "audio/mp4",
+    "aac" to "audio/aac",
+    "opus" to "audio/ogg",
+    "ogg" to "audio/ogg",
+    "oga" to "audio/ogg",
+    "flac" to "audio/flac",
+    "wav" to "audio/wav",
+    "aiff" to "audio/aiff",
+    "aif" to "audio/aiff",
+)
+
 fun isAudioFileName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS
 
 /** One audiobook an import would add: shown on the confirm sheet before anything is copied. */

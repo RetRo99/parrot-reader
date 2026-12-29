@@ -90,6 +90,21 @@ class PiperEngineHolderTest {
     }
 
     @Test
+    fun `cold playback uses the first inference for its sentence`() = runBlocking {
+        val entered = CountDownLatch(1)
+        val holder = PiperEngineHolder { FakeSession(entered = entered).also(sessions::add) }
+        try {
+            val engine = holder.load("m", warmUp = false) { voiceJson }
+            assertEquals(1L, entered.count)
+
+            assertTrue(engine.generate("a", 1f)!!.isNotEmpty())
+            assertEquals(0L, entered.count)
+        } finally {
+            holder.close()
+        }
+    }
+
+    @Test
     fun `a voice file that cannot be read closes the session`() = runBlocking {
         val holder = PiperEngineHolder { FakeSession().also(sessions::add) }
         assertFailsWith<IllegalStateException> { holder.load("m") { error("no json") } }

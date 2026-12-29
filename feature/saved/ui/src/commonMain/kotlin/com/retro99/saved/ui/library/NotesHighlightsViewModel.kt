@@ -1,5 +1,11 @@
 package com.retro99.saved.ui.library
 
+import com.retro99.books.domain.BookLength
+import com.retro99.books.domain.BookLengthsRepository
+import com.retro99.epub.api.EpubSpineReader
+import com.retro99.reader.domain.ReaderSettingsRepository
+import com.github.michaelbull.result.getOrElse
+
 import androidx.lifecycle.viewModelScope
 import com.retro99.base.ui.BaseIntent
 import com.retro99.base.ui.BaseViewModel
@@ -27,8 +33,14 @@ import com.retro99.sync.domain.usecase.SyncNowUseCase
 import com.retro99.saved.ui.hasSavedTag
 import com.retro99.saved.ui.matchesQuery
 import com.retro99.saved.ui.savedTagCounts
+import com.retro99.saved.ui.usesReadiumPositionProgression
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -49,6 +61,8 @@ data class NotesHighlightsViewState(
     val items: List<SavedItem> = emptyList(),
     val isLoading: Boolean = false,
     val books: Map<String, SavedBookInfo> = emptyMap(),
+    val lengths: Map<String, BookLength> = emptyMap(),
+    val positionEntries: Map<String, List<Pair<String, Long>>> = emptyMap(),
     val query: String = "",
     val filter: SavedFilter = SavedFilter.All,
     /** A book's own list, full screen. */
@@ -181,6 +195,9 @@ class NotesHighlightsViewModel(
     @Provided private val saveSavedItems: SaveSavedItemsUseCase,
     @Provided private val setSavedItemTag: SetSavedItemTagUseCase,
     @Provided private val syncNow: SyncNowUseCase,
+    @Provided private val bookLengths: BookLengthsRepository,
+    @Provided private val epubSpine: EpubSpineReader,
+    @Provided private val readerSettings: ReaderSettingsRepository,
 ) : BaseViewModel<NotesHighlightsViewState, NotesHighlightsIntent>(
     NotesHighlightsViewState(bookKey = initialBookKey, isLoading = true),
 ) {
@@ -188,6 +205,30 @@ class NotesHighlightsViewModel(
     private var openItemJob: Job? = null
 
     init {
+        readerSettings.getReaderSettings().onEach { com.retro99.saved.ui.savedPagePercentages.settings(it) }.launchIn(viewModelScope)
+        viewModelScope.launch {
+            if (!usesReadiumPositionProgression()) return@launch
+            combine(
+                viewState.map { state -> state.items.map { it.book.key to it.book.uuid }.distinct().sortedBy { it.first } }.distinctUntilChanged(),
+                viewState.map { it.books }.distinctUntilChanged(),
+            ) { items, books -> items to books }.collectLatest { (items, books) ->
+                val entries = buildMap<String, List<Pair<String, Long>>> {
+                    for ((key, uuid) in items) {
+                        try {
+                            val path = books[key]?.filePath ?: readerSettings.getCachedMediaPath(uuid, BookType.EBOOK)
+                                ?: readerSettings.getCachedMediaPath(uuid, BookType.READALOUD) ?: continue
+                            epubSpine.readReadingOrderEntryLengths(path).getOrElse { null }?.let { put(key, it) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // A missing file leaves the saved item's existing fraction in place.
+                        }
+                    }
+                }
+                updateState { it.copy(positionEntries = entries) }
+            }
+        }
+        bookLengths.observeAll().onEach { lengths -> updateState { it.copy(lengths = lengths) } }.launchIn(viewModelScope)
         observeAllSavedItems().onEach { items -> updateState { it.copy(items = items, isLoading = false) } }.launchIn(viewModelScope)
         observeSyncState().onEach { sync -> updateState { it.copy(syncState = sync) } }.launchIn(viewModelScope)
         resolveBookOpen.observeBookInfo().onEach { books -> updateState { it.copy(books = books) } }.launchIn(viewModelScope)

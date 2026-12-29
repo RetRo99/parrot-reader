@@ -48,7 +48,7 @@ class DownloadsPageTest {
                 AcquisitionState.Interrupted -> assertEquals("startAgain:request", queue.actions.last())
                 is AcquisitionState.Failed -> when (state.reason) {
                     AcquisitionFailureReason.SignIn -> assertEquals(SOURCE, page.state.value.signInSourceId)
-                    AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> assertEquals("dismiss:request", queue.actions.last())
+                    AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> assertEquals("dismiss:request", queue.actions.last())
                     else -> assertEquals("retry:request", queue.actions.last())
                 }
             }

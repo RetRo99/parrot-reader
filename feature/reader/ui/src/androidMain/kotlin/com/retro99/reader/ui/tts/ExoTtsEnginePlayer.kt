@@ -2,6 +2,7 @@ package com.retro99.reader.ui.tts
 
 import android.content.Context
 import android.net.Uri
+import android.os.Bundle
 import android.os.PowerManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -234,6 +235,7 @@ internal fun ttsMediaItem(item: TtsEnginePlayerItem): MediaItem {
         .setArtist(item.artist)
         .setDisplayTitle(item.displayTitle)
         .apply {
+            item.partStartMs?.let { start -> setExtras(Bundle().apply { putLong(PART_START_KEY, start) }) }
             setArtworkDataIfSmall(item.artworkData, TAG)
         }
         .build()
@@ -249,6 +251,9 @@ internal fun ttsMediaItem(item: TtsEnginePlayerItem): MediaItem {
         }
         .build()
 }
+
+/** The media item's extra that carries [TtsEnginePlayerItem.partStartMs] to the session player. */
+internal const val PART_START_KEY = "partStartMs"
 
 /** Kept as the engine's tag so the artwork size warning logs where it always did. */
 private const val TAG = "TtsReadAloudEngine"

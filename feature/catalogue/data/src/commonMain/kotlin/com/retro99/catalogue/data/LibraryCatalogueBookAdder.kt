@@ -4,12 +4,14 @@ import com.github.michaelbull.result.mapBoth
 import com.retro99.base.result.AppError
 import com.retro99.books.domain.BookFileOrigin
 import com.retro99.books.domain.BookFileProvenance
+import com.retro99.books.domain.ImportRefusal
 import com.retro99.books.domain.StagedAudiobookImportManager
 import com.retro99.books.domain.StagedBookFile
 import com.retro99.books.domain.StagedTrackFingerprint
 import com.retro99.books.domain.StagedBookImportOutcome
 import com.retro99.books.domain.StagedBookImportManager
 import com.retro99.books.domain.StagedBookNotReadable
+import com.retro99.books.domain.StagedBookProtected
 import com.retro99.books.domain.StagedBookRefused
 import com.retro99.catalogue.domain.AcquisitionFailureReason
 import com.retro99.catalogue.domain.CatalogueBookAddResult
@@ -45,10 +47,11 @@ internal class LibraryCatalogueBookAdder(
                 origin = BookFileOrigin.CatalogueDownload,
                 provenance = BookFileProvenance(book.sourceId, book.publicationKey, book.representationKey),
                 title = book.title,
+                originalContentHash = book.originalContentHash,
             ),
         ).mapBoth(
             success = { imported -> CatalogueBookAddResult.Added(imported.libraryBookId, imported.outcome == StagedBookImportOutcome.NewBook) },
-            failure = { error -> CatalogueBookAddResult.Failed(error.failureReason()) },
+            failure = { error -> CatalogueBookAddResult.Failed(error.acquisitionFailureReason()) },
         )
     }
 
@@ -83,12 +86,16 @@ internal class LibraryCatalogueBookAdder(
     private fun requireOpen(profileId: String) {
         if (activeProfileId() != profileId) throw CancellationException("Profile is no longer open")
     }
-
-    /** The file passed Parrot's own check, so anything but "the library cannot read it" is this device. */
-    private fun AppError.failureReason(): AcquisitionFailureReason =
-        if ((this as? AppError.UnknownError)?.throwable.let { it is StagedBookNotReadable || it is StagedBookRefused }) {
-            AcquisitionFailureReason.Invalid
-        } else {
-            AcquisitionFailureReason.Storage
-        }
 }
+
+internal fun AppError.acquisitionFailureReason(): AcquisitionFailureReason =
+    when (val cause = (this as? AppError.UnknownError)?.throwable) {
+        is StagedBookProtected -> AcquisitionFailureReason.Protected
+        is StagedBookNotReadable -> AcquisitionFailureReason.Invalid
+        is StagedBookRefused -> when (cause.reason) {
+            ImportRefusal.TooLarge -> AcquisitionFailureReason.ConversionTooLarge
+            ImportRefusal.ConverterFailed, ImportRefusal.NotReadable -> AcquisitionFailureReason.Storage
+            else -> AcquisitionFailureReason.Invalid
+        }
+        else -> AcquisitionFailureReason.Storage
+    }

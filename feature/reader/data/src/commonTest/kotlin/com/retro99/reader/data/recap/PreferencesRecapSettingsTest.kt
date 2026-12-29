@@ -41,7 +41,7 @@ class PreferencesRecapSettingsTest {
     private val auth = object : RecapAuthTokens {
         override fun accountId() = account.value
         override fun observeAccountId() = account
-        override fun isSignedIn() = account.value != null
+        override suspend fun isSignedIn() = account.value != null
         override fun observeSignedIn() = account.map { it != null }
         override suspend fun accessToken() = "test-token"
         override suspend fun refreshedAccessToken() = "test-token"

@@ -280,6 +280,11 @@ internal fun SelectionMenuEditorHost(
                                     Modifier.semantics { disabled() },
                                 )
                             }
+                            EmberRowDivider()
+                            EmberSwitchRow(
+                                stringResource(StringRes.xray_title), stringResource(StringRes.selection_menu_xray_hint), menu.xray,
+                                { if (applyChange(menu.copy(xray = it))) showMenu = true },
+                            )
                         }
                         SelectionShortcutList(menu.shortcuts, capabilities, translationPreview, syncedShortcut, onReplace = { target = it; page = Page.Replace },
                             onChange = {

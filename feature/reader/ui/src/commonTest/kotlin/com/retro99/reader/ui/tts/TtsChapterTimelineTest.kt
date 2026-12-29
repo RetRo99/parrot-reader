@@ -2,6 +2,7 @@ package com.retro99.reader.ui.tts
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class TtsChapterTimelineTest {
 
@@ -92,6 +93,23 @@ class TtsChapterTimelineTest {
                 sentenceDurationMs = 750L,
             ),
         )
+    }
+
+    @Test
+    fun `duration corrections retain the previous timeline and skip empty clips when seeking`() {
+        val initial = TtsChapterTimeline.fromDurations(listOf(0L, 2_000L, -10L, 500L, 0L))
+        val updated = initial.withSentenceDuration(1, 1_000L)
+
+        assertEquals(2_500L, initial.durationMs)
+        assertEquals(TtsChapterPosition(1, 0.5), initial.locate(1_000L))
+        assertEquals(1_500L, updated.durationMs)
+        assertEquals(TtsChapterPosition(1, 0.0), updated.locate(-10L))
+        assertEquals(TtsChapterPosition(3, 0.0), updated.locate(1_000L))
+        assertEquals(1_000L, updated.chapterPositionMs(3, 0L, 500L))
+        assertEquals(TtsChapterPosition(4, 1.0), updated.locate(Long.MAX_VALUE))
+        assertSame(updated, updated.withSentenceDuration(1, 1_000L))
+        assertSame(updated, updated.withSentenceDuration(2, 0L))
+        assertSame(updated, updated.withSentenceDuration(5, 500L))
     }
 
     @Test

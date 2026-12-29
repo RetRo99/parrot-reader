@@ -94,7 +94,8 @@ open class TtsSynthesizerRouter(
         }
 
     override suspend fun resolveSystemVoiceIdentity(voiceId: String?): TtsSystemVoiceIdentity? =
-        systemSynthesizer.resolveSystemVoiceIdentity(voiceId)
+        if (voiceId.isOwnVoice() || voiceId.neuralVoicePackage() != null) null
+        else systemSynthesizer.resolveSystemVoiceIdentity(voiceId)
 
     override suspend fun synthesizeExactSystem(
         text: String,
@@ -142,7 +143,7 @@ open class TtsSynthesizerRouter(
 
     /** One line for every generated sentence, whoever asked, so "nothing was generated" can be shown. */
     private fun logSynthesize(voiceId: String?) {
-        val engineName = if (voiceId.isOwnVoice()) "OWN_VOICE" else voiceId.neuralVoicePackage()?.name ?: "SYSTEM"
+        val engineName = voiceId.traceEngineName()
         Logger.i(tag = "TtsRouter") { "synthesize voice=$voiceId engine=$engineName" }
     }
 

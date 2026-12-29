@@ -1,5 +1,8 @@
 package com.retro99.server.parrotcloud
 
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.retro99.server.api.SyncJson
 import com.retro99.books.domain.BookFinishMarks
 import com.retro99.database.api.reader.ReaderSettingsDatabase
@@ -198,7 +201,33 @@ class ParrotCloudReaderSettingsSync(
         if (written.isNotEmpty()) readerSettingsDatabase.upsertSettings(written.values.toList())
     }
 
+    /** Setting keys whose local edit the account has not answered yet: a queued row carries the new value under the old revision. */
+    private val acceptedLock = Mutex()
+    /** Account -> (row key -> payload), oldest first: an answer is only ever given to a pass of its own account. */
+    private val accepted = mutableMapOf<String, LinkedHashMap<String, String>>()
+
+    /**
+     * What the server accepted since the last call: row key -> the row exactly as that push sent it. This is the only word of the
+     * server about an edit ([SyncedDefinitions.pushConfirmed]); nothing is inferred from local rows. Kept in memory: lost with the
+     * process, the mark then stays until the account's own row comes back.
+     */
+    suspend fun takeAccepted(cloudUserId: String? = null): Map<String, String> = acceptedLock.withLock {
+        if (cloudUserId == null) accepted.values.flatMap { it.entries }.associate { it.key to it.value }.also { accepted.clear() }
+        else accepted.remove(cloudUserId)?.toMap().orEmpty()
+    }
+
+    /** Drops the accepted answers of every account but [cloudUserId] (null: of all): sign-out, or a switch to another profile (QA-BUG-3504). */
+    suspend fun retainAccepted(cloudUserId: String?) = acceptedLock.withLock { accepted.keys.retainAll(setOfNotNull(cloudUserId)) }
+
     suspend fun onAccepted(entry: SyncOutboxEntry, response: SyncMutationResponse) {
+        // The answer is "accepted" with or without a revision: either way the server holds the row as sent.
+        acceptedLock.withLock {
+            val rows = accepted.getOrPut(entry.cloudUserId.orEmpty()) { LinkedHashMap() }
+            rows.remove(entry.entityId) // re-inserted last: the oldest answer is the one dropped at the cap (its mark then waits for the own row)
+            rows[entry.entityId] = entry.payload
+            if (rows.size > ACCEPTED_MAX_SIZE) rows.remove(rows.keys.first())
+            if (rows.size >= ACCEPTED_WARN_SIZE) Logger.withTag("ReaderSettingsSync").d { "accepted answers waiting for markAccepted: ${rows.size}" }
+        }
         val revision = response.revision ?: return
         val local = readerSettingsDatabase.getAll().firstOrNull { it.key == entry.entityId } ?: return
         readerSettingsDatabase.upsertSettings(listOf(local.copy(remoteRevision = revision)))
@@ -271,6 +300,8 @@ class ParrotCloudReaderSettingsSync(
         SERVER_KEY.matches(this) && ReaderSettingSync.isPortable(this, json.encodeToString(value))
 
     private companion object {
+        const val ACCEPTED_WARN_SIZE = 20
+        const val ACCEPTED_MAX_SIZE = 256
         val SERVER_KEY = Regex("^[A-Za-z][A-Za-z0-9_]{0,127}$")
     }
 }

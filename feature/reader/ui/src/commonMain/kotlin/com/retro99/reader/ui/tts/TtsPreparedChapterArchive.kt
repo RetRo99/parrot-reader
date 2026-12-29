@@ -275,7 +275,7 @@ internal class TtsPreparedChapterArchive(
                         return rejected(PreparedArchiveRejection.CHAPTER_INCOMPLETE)
                     }
                     if (parsed.sentences.any {
-                            !it.key.matches(Regex("[a-f0-9]{64}")) || it.bytes <= 0 ||
+                            !isPreparedSentenceKey(it.key) || it.bytes <= 0 ||
                                 (it.durationMs ?: 0) <= 0
                         }
                     ) {

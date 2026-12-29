@@ -87,8 +87,11 @@ import resources.translations.guide_pl_follow_web
 import resources.translations.guide_pl_play
 import resources.translations.guide_pl_play_web
 import resources.translations.guide_pl_sleep
+import resources.translations.guide_pl_sleep_inline
 import resources.translations.guide_pl_speed
+import resources.translations.guide_pl_speed_inline
 import resources.translations.guide_pl_voice
+import resources.translations.guide_pl_voice_inline
 import resources.translations.guide_rd_highlight
 import resources.translations.guide_rd_highlight_web
 import resources.translations.guide_rd_listen
@@ -105,7 +108,12 @@ import resources.translations.guide_turn_off
 import resources.translations.guide_turned_off_toast
 
 /** Which tip text to use: the pointer text on the web, the touch text everywhere else (E-ink included). */
-fun guideTextRes(id: String, web: Boolean, screenReader: Boolean = false): StringResource = when (id) {
+fun guideTextRes(
+    id: String,
+    web: Boolean,
+    screenReader: Boolean = false,
+    inlinePlayer: Boolean = false,
+): StringResource = when (id) {
     "lib-open" -> if (web) StringRes.guide_lib_open_web else StringRes.guide_lib_open
     "lib-voice" -> if (web) StringRes.guide_lib_voice_web else StringRes.guide_lib_voice
     "lib-add" -> StringRes.guide_lib_add
@@ -119,9 +127,9 @@ fun guideTextRes(id: String, web: Boolean, screenReader: Boolean = false): Strin
     "pl-play" -> if (web) StringRes.guide_pl_play_web else StringRes.guide_pl_play
     "pl-follow" -> if (web) StringRes.guide_pl_follow_web else StringRes.guide_pl_follow
     "pl-back" -> if (web) StringRes.guide_pl_back_web else StringRes.guide_pl_back
-    "pl-speed" -> StringRes.guide_pl_speed
-    "pl-voice" -> StringRes.guide_pl_voice
-    "pl-sleep" -> StringRes.guide_pl_sleep
+    "pl-speed" -> if (inlinePlayer) StringRes.guide_pl_speed_inline else StringRes.guide_pl_speed
+    "pl-voice" -> if (inlinePlayer) StringRes.guide_pl_voice_inline else StringRes.guide_pl_voice
+    "pl-sleep" -> if (inlinePlayer) StringRes.guide_pl_sleep_inline else StringRes.guide_pl_sleep
     else -> StringRes.guide_cn_done
 }
 
@@ -137,6 +145,25 @@ private class EngineGuideSettings(private val engine: GuideEngine, private val o
 private class HubGuideEvents(private val engine: GuideEngine) : GuideEvents {
     override fun event(name: String) = engine.event(name)
     override fun voiceReady(ready: Boolean) = engine.setVoiceReady(ready)
+    override fun readerPlaybackReady(ready: Boolean, controlsPersistent: Boolean) =
+        engine.setReaderPlaybackReady(ready, controlsPersistent)
+
+    @Composable
+    override fun inlinePlayerTipShowing(): Boolean = engine.current.collectAsState().value?.tip?.usesInlinePlayerNote == true
+
+    @Composable
+    override fun InlinePlayerTip() {
+        val active by engine.current.collectAsState()
+        val tip = active?.tip?.takeIf { it.usesInlinePlayerNote } ?: return
+        HintLine(
+            text = stringResource(guideTextRes(tip.id, isWebPlatform(), inlinePlayer = true)),
+            dismissLabel = stringResource(StringRes.guide_dismiss),
+            onClose = { engine.dismiss(DismissHow.Close) },
+            onEsc = { engine.dismiss(DismissHow.Esc) },
+            dismissSize = 48.dp,
+        )
+    }
+
     override fun playing(playing: Boolean) = engine.setPlaying(playing)
     override fun willTeach(id: String) = engine.willTeach(id)
 
@@ -198,11 +225,12 @@ fun GuideHost(engine: GuideEngine, modifier: Modifier = Modifier, content: @Comp
     }
     LaunchedEffect(anchors) { androidx.compose.runtime.snapshotFlow { anchors.ids }.collect { engine.setAnchors(it) } }
     LaunchedEffect(toast) { if (toast) { delay(5000); toast = false } }
-    // Focus goes back to the control when its tip closes.
+    val inlinePlayerTip = widthClass == WindowWidthClass.Compact && active?.tip?.usesInlinePlayerNote == true
+    // Inline player tips leave focus on the control the listener is using.
     var lastAnchor by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(active) {
+    LaunchedEffect(active, inlinePlayerTip) {
         val now = active
-        if (now != null) lastAnchor = now.tip.anchor
+        if (now != null) lastAnchor = now.tip.anchor.takeUnless { inlinePlayerTip }
         else lastAnchor?.let { id -> runCatching { anchors[id]?.focus?.requestFocus() }; lastAnchor = null }
     }
 
@@ -238,23 +266,30 @@ fun GuideHost(engine: GuideEngine, modifier: Modifier = Modifier, content: @Comp
                 var below by remember { mutableStateOf(true) }
                 Layout(
                     content = {
-                        CoachMark(
-                            text = text, paneTitle = pane, gotItLabel = gotIt, turnOffLabel = turnOff, dismissLabel = dismiss,
-                            onGotIt = { engine.dismiss(DismissHow.GotIt) },
-                            onTurnOff = { engine.turnOffFromTip(); toast = true },
-                            onClose = { engine.dismiss(DismissHow.Close) },
-                            onEsc = { engine.dismiss(DismissHow.Esc) },
-                            modifier = Modifier.testTag("guide-card"),
-                        )
-                        TipCaret(up = below, Modifier.testTag("guide-caret"))
                         TipRing(Modifier.testTag("guide-ring"))
+                        if (!inlinePlayerTip) {
+                            CoachMark(
+                                text = text, paneTitle = pane, gotItLabel = gotIt, turnOffLabel = turnOff, dismissLabel = dismiss,
+                                onGotIt = { engine.dismiss(DismissHow.GotIt) },
+                                onTurnOff = { engine.turnOffFromTip(); toast = true },
+                                onClose = { engine.dismiss(DismissHow.Close) },
+                                onEsc = { engine.dismiss(DismissHow.Esc) },
+                                modifier = Modifier.testTag("guide-card"),
+                            )
+                            TipCaret(up = below, Modifier.testTag("guide-caret"))
+                        }
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) { measurables, constraints ->
-                    val p = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
-                    val caret = measurables[1].measure(Constraints())
                     val ringRect = IntRect(rel.left - ringGap, rel.top - ringGap, rel.right + ringGap, rel.bottom + ringGap)
-                    val ring = measurables[2].measure(Constraints.fixed(ringRect.width, ringRect.height))
+                    val ring = measurables[0].measure(Constraints.fixed(ringRect.width, ringRect.height))
+                    if (inlinePlayerTip) {
+                        return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
+                            ring.place(ringRect.left, ringRect.top)
+                        }
+                    }
+                    val p = measurables[1].measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    val caret = measurables[2].measure(Constraints())
                     val at = anchoredPopupOffset(rel, IntSize(p.width, p.height), IntSize(constraints.maxWidth, constraints.maxHeight), gap, margin)
                     val isBelow = at.y >= rel.bottom
                     if (isBelow != below) below = isBelow

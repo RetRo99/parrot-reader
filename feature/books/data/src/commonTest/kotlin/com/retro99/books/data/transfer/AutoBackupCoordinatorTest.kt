@@ -493,7 +493,7 @@ class AutoBackupCoordinatorTest {
     private class FakeCloudAccountRepository : CloudAccountRepository {
         var authState: CloudAuthState = CloudAuthState.SignedIn(CloudAccount(CLOUD_USER_ID, "a@b.c"))
         override fun observeAuthState(): Flow<CloudAuthState> = flowOf(authState)
-        override fun currentAuthState(): CloudAuthState = authState
+        override suspend fun currentAuthState(): CloudAuthState = authState
         override suspend fun <T> withProfileSession(
             localProfileId: String,
             operation: suspend () -> T,

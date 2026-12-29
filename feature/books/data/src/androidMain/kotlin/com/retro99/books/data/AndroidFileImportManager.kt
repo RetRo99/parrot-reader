@@ -10,6 +10,7 @@ import com.retro99.base.result.AppError
 import com.retro99.base.result.AppResult
 import com.retro99.books.data.source.LibraryLocalSource
 import com.retro99.books.domain.BookFileOrigin
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.FileImportManager
 import com.retro99.books.domain.ImportedBookFile
 import com.retro99.books.domain.model.BookKind
@@ -39,18 +40,33 @@ import kotlin.coroutines.cancellation.CancellationException
  * Android implementation of [FileImportManager]. Copies the picked file into the cache and
  * hands the copy to [StagedBookImporter].
  */
-@Single(binds = [FileImportManager::class])
+@Single(binds = [FileImportManager::class, DownloadedBookPreparer::class])
 class AndroidFileImportManager(
     @Provided private val context: Context,
     @Provided private val metadataExtractor: EpubMetadataExtractor,
     @Provided private val libraryLocalSource: LibraryLocalSource,
     @Provided private val epubFileChecker: EpubFileChecker,
     @Provided private val analytics: Analytics,
-) : FileImportManager {
+) : FileImportManager, DownloadedBookPreparer {
 
     private val stagedBookImporter = StagedBookImporter(metadataExtractor, libraryLocalSource, epubFileChecker)
 
     internal var mobiConverter: MobiConverter = MobiConverterImpl()
+
+    override suspend fun prepareDownloadedBook(path: String, epubPath: String, fileName: String): AppResult<String> =
+        withContext(Dispatchers.IO) { prepareBook(path, fileName, epubPath) }
+
+    private suspend fun prepareBook(path: String, fileName: String?, epubPath: String = convertedEpubPath(path)) =
+        stageMobiAsEpub(
+            stagedPath = path,
+            epubFileChecker = epubFileChecker,
+            converter = mobiConverter,
+            fits = ::mobiFitsHeap,
+            read = ::readOrNullWhenOutOfMemory,
+            write = { path, bytes -> File(path).writeBytes(bytes) },
+            fileName = fileName,
+            epubPath = epubPath,
+        )
 
     override suspend fun importEpubFile(
         platformFile: PlatformFile,
@@ -85,15 +101,7 @@ class AndroidFileImportManager(
                 cleanUp()
                 return@withContext Err(AppError.UnknownError(StagedBookRefused(ImportRefusal.NotReadable)))
             }
-            val toImport = stageMobiAsEpub(
-                stagedPath = stagedFile.path,
-                epubFileChecker = epubFileChecker,
-                converter = mobiConverter,
-                fits = ::mobiFitsHeap,
-                read = { path -> readOrNullWhenOutOfMemory(path) },
-                write = { path, bytes -> File(path).writeBytes(bytes) },
-                fileName = fileName,
-            ).getOrElse { refusal ->
+            val toImport = prepareBook(stagedFile.path, fileName).getOrElse { refusal ->
                 cleanUp()
                 return@withContext Err(refusal)
             }

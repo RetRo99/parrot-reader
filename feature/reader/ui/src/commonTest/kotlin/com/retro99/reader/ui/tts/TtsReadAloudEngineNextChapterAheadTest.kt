@@ -109,15 +109,12 @@ class TtsReadAloudEngineNextChapterAheadTest {
     }
 
     @Test
-    fun `RA-34 review - the next chapter starts with what was made ahead - not made again`() = runTest {
-        audio.deferredTexts += "Next one."
+    fun `the next chapter starts when its first sentence is ready even while the second is generating`() = runTest {
+        audio.deferredTexts += setOf("Next one.", "Next two.")
         start()
         endChapter()
-        val engine = engine!!
-        engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c2.xhtml"))
-        engine.setSentences(
-            listOf("Next one.", "Next two.", "Next three.").mapIndexed { index, text -> TtsSentence(index, "n$index", text) },
-        )
+        val playsBeforeHandover = player.commands.count { it == "play" }
+        val engine = enterNextChapter()
         assertTrue(audio.isAwaitingCompletion("Next one."), "the hand-over's own chapter keeps it")
 
         launch { engine.playFrom(0, null, 1f, 1f, completeChapterOnEnd = true, showPlaybackNotification = false, handOver = true) }
@@ -125,9 +122,40 @@ class TtsReadAloudEngineNextChapterAheadTest {
         audio.completeSynthesis("Next one.")
         advanceUntilIdle()
 
+        assertTrue(audio.isAwaitingCompletion("Next two."))
+        assertEquals(playsBeforeHandover + 1, player.commands.count { it == "play" })
         assertEquals(1, audio.requestedTexts.count { text -> text == "Next one." }, "made once: ${audio.requestedTexts}")
         assertEquals("Next one.", engine.currentSentence.value?.text)
-        assertTrue(player.items.isNotEmpty())
+        audio.completeSynthesis("Next two.")
+        advanceUntilIdle()
+        assertEquals(1, audio.requestedTexts.count { text -> text == "Next two." }, "prefetch reused the opening's second clip")
+    }
+
+    @Test
+    fun `stop cancels the hand-over and its pending opening audio`() = runTest {
+        audio.deferredTexts += "Next one."
+        start()
+        endChapter()
+        val engine = enterNextChapter()
+        val opening = launch {
+            engine.playFrom(0, null, 1f, 1f, completeChapterOnEnd = true, showPlaybackNotification = false, handOver = true)
+        }
+        advanceUntilIdle()
+        assertTrue(audio.isAwaitingCompletion("Next one."))
+
+        engine.stop()
+        advanceUntilIdle()
+
+        assertTrue(opening.isCancelled)
+        assertFalse(audio.isAwaitingCompletion("Next one."))
+        assertEquals(1, audio.requestedTexts.count { it == "Next one." })
+    }
+
+    private fun enterNextChapter(): TtsReadAloudEngine = engine!!.also { engine ->
+        engine.setPlaybackInfo(TtsPlaybackInfo("local", "book-1", BookType.EBOOK, "Book", "Chapter", null, "c2.xhtml"))
+        engine.setSentences(
+            listOf("Next one.", "Next two.", "Next three.").mapIndexed { index, text -> TtsSentence(index, "n$index", text) },
+        )
     }
 
     /** The chapter's sentences play out: the engine is in the hand-over gap. */

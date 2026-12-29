@@ -96,7 +96,7 @@ class IosKokoroTtsSynthesizer(
 
     private suspend fun synthesizeLoaded(text: String, voiceId: String?, rate: Float, outputFile: Path): TtsSynthesisResult {
         repeat(2) { attempt ->
-            if (!ensureLoaded()) return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Kokoro model unavailable")
+            if (!ensureLoaded(warmUp = false)) return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Kokoro model unavailable")
             val releasesBefore = kokoro.releases
             try {
                 fileSystem.delete(outputFile, mustExist = false)
@@ -160,13 +160,13 @@ class IosKokoroTtsSynthesizer(
      * is loaded, before this engine's own lock (lock order: guard, then engine): its answer is atomic with a memory warning's release,
      * so nothing goes on to use a model that is being let go of.
      */
-    private suspend fun ensureLoaded(): Boolean {
-        if (guard == null) return kokoro.isReady() || load()
+    private suspend fun ensureLoaded(warmUp: Boolean = true): Boolean {
+        if (guard == null) return kokoro.isReady() || load(warmUp)
         repeat(MAX_ASKS) {
             if (!kokoro.isReady() && modelManager.kokoroModelFilesIfPresent() == null) return false
             when (guard.acquire(NeuralVoicePackage.KOKORO, NeuralModelNeeds.KOKORO_BYTES)) {
                 NeuralMemoryGuard.Admission.REFUSED -> return false
-                NeuralMemoryGuard.Admission.LOAD -> return load()
+                NeuralMemoryGuard.Admission.LOAD -> return load(warmUp)
                 // Gone again right after the answer (another engine's switch): ask again.
                 NeuralMemoryGuard.Admission.LOADED -> if (kokoro.isReady()) return true
             }
@@ -175,11 +175,11 @@ class IosKokoroTtsSynthesizer(
     }
 
     /** The load the guard admitted; it always ends the guard's "loading". */
-    private suspend fun load(): Boolean {
+    private suspend fun load(warmUp: Boolean): Boolean {
         val files = modelManager.kokoroModelFilesIfPresent() ?: return false.also { guard?.loadEnded(NeuralVoicePackage.KOKORO) }
         return try {
             val directory = files.directory.toString()
-            if (guard != null) guard.measured("kokoro load") { kokoro.load(directory) } else kokoro.load(directory)
+            if (guard != null) guard.measured("kokoro load") { kokoro.load(directory, warmUp) } else kokoro.load(directory, warmUp)
             guard?.loadFinished(NeuralVoicePackage.KOKORO) != false
         } catch (error: CancellationException) {
             throw error

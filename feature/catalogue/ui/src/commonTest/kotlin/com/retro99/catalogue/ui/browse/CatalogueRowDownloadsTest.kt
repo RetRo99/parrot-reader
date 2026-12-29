@@ -266,11 +266,11 @@ class CatalogueRowDownloadsTest {
         assertNull(ListDownloadState.Failed(null).rowButton)
         // A sign-in, too-large, invalid or protected file has no Retry on the row, and every other reason does.
         val withButton = AcquisitionFailureReason.entries.filter { ListDownloadState.Failed(failureAction(it)).rowButton != null }
-        assertEquals(AcquisitionFailureReason.entries - setOf(AcquisitionFailureReason.SignIn, AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected), withButton)
+        assertEquals(AcquisitionFailureReason.entries - setOf(AcquisitionFailureReason.SignIn, AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected), withButton)
     }
 
     @Test fun aFailureThatNeedsMoreThanRetryHasNoRowButtonAndNeverStartsADownload() = runTest {
-        for (reason in listOf(AcquisitionFailureReason.SignIn, AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)) {
+        for (reason in listOf(AcquisitionFailureReason.SignIn, AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)) {
             val h = Harness(this); h.loaded(this)
             h.queue.rows.value = listOf(downloadFixture(AcquisitionState.Failed(reason)).copy(sourceId = SOURCE, publicationKey = "id:One")); runCurrent()
             assertNull((h.rows.first().download as ListDownloadState.Failed).rowButton, reason.name)
@@ -285,7 +285,7 @@ class CatalogueRowDownloadsTest {
     }
 
     private fun failureAction(reason: AcquisitionFailureReason) = when (reason) {
-        AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> DownloadAction.Dismiss
+        AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> DownloadAction.Dismiss
         AcquisitionFailureReason.SignIn -> DownloadAction.SignIn
         else -> DownloadAction.Retry
     }

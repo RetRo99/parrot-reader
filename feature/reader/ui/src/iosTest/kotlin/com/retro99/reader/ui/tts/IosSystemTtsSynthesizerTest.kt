@@ -120,6 +120,14 @@ class IosSystemTtsSynthesizerTest {
     }
 
     @Test
+    fun `an explicitly selected voice matches its inventory identity`() = withEnglishVoice { voiceId ->
+        val offered = synthesizer.availableVoices().first { it.id == voiceId }
+        val identity = assertNotNull(synthesizer.resolveSystemVoiceIdentity(voiceId))
+        assertEquals(offered.id, identity.voiceName)
+        assertEquals(offered.locale, identity.locale)
+    }
+
+    @Test
     fun `the voice list maps quality and names`() {
         val voices = synthesizer.availableVoices()
         val byQuality = voices.groupingBy { voice -> voice.quality }.eachCount()

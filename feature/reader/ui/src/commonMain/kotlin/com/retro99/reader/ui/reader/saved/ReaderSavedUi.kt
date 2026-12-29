@@ -123,12 +123,19 @@ import resources.translations.lookup_notice_trimmed
 import resources.translations.lookup_loading
 import resources.translations.lookup_look_up_in
 import resources.translations.xray_title
-import resources.translations.xray_mentions
-import resources.translations.xray_first
-import resources.translations.xray_first_untitled
+import resources.translations.xray_first_description
+import resources.translations.xray_first_label
+import resources.translations.xray_mentions_partial
+import resources.translations.xray_mentions_read
 import resources.translations.xray_neighbours
-import resources.translations.xray_only_read
-import resources.translations.xray_partial
+import resources.translations.xray_show_all_mentions
+import resources.translations.xray_show_all_quotes
+import resources.translations.xray_show_fewer
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.ui.text.style.TextDecoration
 import com.retro99.translations.PluralRes
 import org.jetbrains.compose.resources.pluralStringResource
 import resources.translations.lookup_notice_no_app
@@ -504,32 +511,102 @@ internal fun xrayStripMaxHeightDp(availableDp: Float): Float = (availableDp - XR
 /** About what the rest of the popup (definition, highlight row, buttons) needs, in dp. */
 private const val XRAY_REST_DP = 300f
 
-/** "Who is this?": the name's story so far, in the definition strip's own type and pills. */
+/** Quotes shown side by side before "Show all". */
+internal const val XRAY_PREVIEW_QUOTES = 2
+
+/** How many of [quotes] quotes show: two previews, or all once expanded. */
+internal fun xrayVisibleQuotes(quotes: Int, expanded: Boolean): Int = if (expanded) quotes else minOf(quotes, XRAY_PREVIEW_QUOTES)
+
+/** More quotes than the two previews: the "Show all" link exists. */
+internal fun xrayCanExpand(quotes: Int): Boolean = quotes > XRAY_PREVIEW_QUOTES
+
+/** The quotes are every mention (not a sample of them), so the link may say "mentions". */
+internal fun xrayQuotesAreAllMentions(count: Int, quotes: Int): Boolean = quotes >= count
+
+/** X-Ray: the name's story so far, in the definition strip's own type; works for people, places, groups and things. */
 @Composable
 private fun XRayStrip(state: XRayState, maxHeightDp: Float, onJump: () -> Unit) {
     val colors = Ember.colors
+    val eink = Ember.style.isEink
     val card = state.card
+    var expanded by remember(card.name) { mutableStateOf(false) }
     Column(Modifier.noSessionReplay().fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().heightIn(max = maxHeightDp.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp)) {
-            Text(stringResource(StringRes.xray_title), color = colors.ink2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(card.name, style = Ember.type.screenTitle.copy(fontSize = 19.sp, lineHeight = 24.sp), color = colors.ink,
+        // Expanded, the card's own More column scrolls: a second, smaller scroller would hide "Show fewer".
+        Column(Modifier.fillMaxWidth().then(if (expanded) Modifier else Modifier.heightIn(max = maxHeightDp.dp).verticalScroll(rememberScrollState())).padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Text(stringResource(StringRes.xray_title).uppercase(), style = Ember.type.eyebrow, color = colors.ink2)
+            Text(card.name, style = Ember.type.screenTitle.copy(fontSize = 22.sp, lineHeight = 28.sp), color = colors.ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(pluralStringResource(PluralRes.xray_mentions, card.count, card.count), color = colors.ink, fontSize = 14.sp, lineHeight = 20.sp)
-            Text(stringResource(if (card.partial) StringRes.xray_partial else StringRes.xray_only_read), color = colors.ink2, fontSize = 12.sp, lineHeight = 16.sp)
-            com.retro99.saved.ui.dictionary.DictionaryPill(
-                state.firstTitle?.let { stringResource(StringRes.xray_first, it) } ?: stringResource(StringRes.xray_first_untitled),
-                onJump, Modifier.fillMaxWidth().padding(top = 6.dp), accentLabel = true,
-            )
-            card.quotes.forEach { quote ->
-                Text("“${quote.text}”", color = colors.ink2, fontSize = 13.sp, lineHeight = 18.sp, fontStyle = FontStyle.Italic,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            Text(pluralStringResource(if (card.partial) PluralRes.xray_mentions_partial else PluralRes.xray_mentions_read, card.count, card.count),
+                color = colors.ink2, fontSize = 12.sp, lineHeight = 16.sp)
+            XRayFirstRow(state.firstTitle, onJump)
+            val shown = xrayVisibleQuotes(card.quotes.size, expanded)
+            if (expanded) {
+                card.quotes.forEachIndexed { index, quote ->
+                    XRayQuoteView(quote.text, state.quoteTitles.getOrNull(index), Modifier.fillMaxWidth().padding(top = 8.dp), 12)
+                }
+            } else if (shown > 0) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (index in 0 until XRAY_PREVIEW_QUOTES) {
+                        val quote = card.quotes.getOrNull(index)
+                        if (quote == null) Spacer(Modifier.weight(1f))
+                        else XRayQuoteView(quote.text, state.quoteTitles.getOrNull(index), Modifier.weight(1f), 3)
+                    }
+                }
+            }
+            if (xrayCanExpand(card.quotes.size)) {
+                val label = if (expanded) stringResource(StringRes.xray_show_fewer)
+                else if (xrayQuotesAreAllMentions(card.count, card.quotes.size)) pluralStringResource(PluralRes.xray_show_all_mentions, card.quotes.size, card.quotes.size)
+                else pluralStringResource(PluralRes.xray_show_all_quotes, card.quotes.size, card.quotes.size)
+                Row(
+                    Modifier.padding(top = 4.dp).heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = !expanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, color = colors.accentText, fontSize = 13.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
+                    Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp), tint = colors.accentText)
+                }
             }
             if (card.neighbours.isNotEmpty()) {
                 Text(stringResource(StringRes.xray_neighbours, card.neighbours.joinToString(", ")), color = colors.ink, fontSize = 13.sp,
-                    lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
+                    lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
         Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(colors.line))
+    }
+}
+
+/** "First appears" with its chapter: a quiet 56dp row that jumps there (the return pill comes with the jump). */
+@Composable
+private fun XRayFirstRow(chapter: String?, onJump: () -> Unit) {
+    val colors = Ember.colors
+    val shape = RoundedCornerShape(12.dp)
+    val label = stringResource(StringRes.xray_first_label)
+    val description = chapter?.let { stringResource(StringRes.xray_first_description, it) } ?: label
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 56.dp).clip(shape)
+            .then(if (Ember.style.isEink) Modifier.border(2.dp, colors.ink, shape) else Modifier)
+            .clickable(role = Role.Button, onClick = onJump)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Bookmark, null, Modifier.size(18.dp), tint = colors.accentText)
+        Text(label, color = colors.accentText, fontSize = 14.sp, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline)
+        if (chapter != null) Text(chapter, color = colors.ink2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        else Spacer(Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = colors.ink2)
+    }
+}
+
+/** One quote in the book's own serif, with its chapter underneath. */
+@Composable
+private fun XRayQuoteView(text: String, chapter: String?, modifier: Modifier, maxLines: Int) {
+    val colors = Ember.colors
+    Column(modifier) {
+        Text("“$text”", style = Ember.type.bookTitle.copy(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+            color = colors.ink, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+        if (chapter != null) Text(chapter, color = colors.ink2, fontSize = 11.sp, lineHeight = 15.sp, fontStyle = FontStyle.Italic,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -658,6 +735,8 @@ internal fun ReaderSavedHost(
     /** The book's BCP 47 language, for the language an Anki deck's sentences are spoken in. */
     bookLanguage: String? = null,
     clipRequest: QuoteClipRequest? = null,
+    bookLength: com.retro99.books.domain.BookLength? = null,
+    positionEntries: List<Pair<String, Long>>? = null,
 ) {
     var quoteCard by remember { mutableStateOf<SavedItem?>(null) }
     val eink = Ember.style.isEink
@@ -719,6 +798,8 @@ internal fun ReaderSavedHost(
     saved.detail?.takeIf { it.type != SavedItemType.Word }?.let { item ->
         SavedItemDetailSheet(
             item = item,
+            length = bookLength,
+            entries = positionEntries,
             onDismiss = { onSaved(SavedAction.CloseDetail) },
             onColor = { color -> onSaved(SavedAction.SetColor(item.id, color)) },
             onEditNote = { onSaved(SavedAction.EditNote(item.id)) },

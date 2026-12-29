@@ -2,8 +2,7 @@ package com.retro99.analytics.implementation
 
 import platform.Foundation.NSProcessInfo
 
-// PostHog on iPhone is behind the Gradle property parrot.posthogIos (default off): see
-// build.gradle.kts and iosPostHogSdkFactory in src/iosPostHogOn or src/iosPostHogOff.
+// PostHog on iPhone: iosPostHogSdkFactory in IosPostHog.kt.
 internal actual val analyticsPlatform = "ios"
 
 // The simulator sets this variable; a phone never does.

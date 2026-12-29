@@ -864,7 +864,7 @@ private class FakeCloudAccountRepository : CloudAccountRepository {
 
     override fun observeAuthState(): Flow<CloudAuthState> = authStates
 
-    override fun currentAuthState(): CloudAuthState = authState
+    override suspend fun currentAuthState(): CloudAuthState = authState
 
     override suspend fun <T> withProfileSession(
         localProfileId: String,

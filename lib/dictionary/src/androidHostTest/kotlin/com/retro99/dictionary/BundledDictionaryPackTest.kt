@@ -114,4 +114,58 @@ class BundledDictionaryPackTest {
             assertEquals(body, FileSystem.SYSTEM.read(copied.file()) { readUtf8() })
         } finally { FileSystem.SYSTEM.deleteRecursively(root) }
     }
+
+    @Test fun streamingAssetInstallVerifiesAndInstallsWithoutReadingWholeBundle() = runTest {
+        val root = Files.createTempDirectory("bundled-dictionary").toString().toPath()
+        val fs = FileSystem.SYSTEM
+        val destination = root / "bundled-dictionary" / ENGLISH_PACK.version / file.path
+        val uri = "file:///android_asset/composeResources/com.retro99.dictionary.resources/files/english.sqlite"
+        val opened = mutableListOf<String>()
+        try {
+            val pack = BundledDictionaryPack(
+                root,
+                { 100_000_000L },
+                file,
+                readBytes = { error("Must not read whole bundle into memory") },
+                install = { path, packFile ->
+                    installBundledFromAsset(
+                        uri = uri,
+                        destination = path.toString(),
+                        size = packFile.size,
+                        sha256 = packFile.sha256,
+                        openAsset = { asset -> opened += asset; body.byteInputStream() },
+                        fs = fs,
+                    )
+                },
+            )
+            assertEquals(destination, pack.file())
+            assertEquals(listOf("composeResources/com.retro99.dictionary.resources/files/english.sqlite"), opened)
+            assertEquals(body, fs.read(destination) { readUtf8() })
+            assertFalse(fs.exists(destination.parent!! / "${destination.name}.tmp"))
+        } finally { fs.deleteRecursively(root) }
+    }
+
+    @Test fun streamingAssetInstallRejectsCorruptOrWrongSizedStreamAndKeepsOldBundle() = runTest {
+        val root = Files.createTempDirectory("bundled-dictionary").toString().toPath()
+        val fs = FileSystem.SYSTEM
+        val old = root / "bundled-dictionary" / "oewn-2025-2" / file.path
+        val destination = root / "bundled-dictionary" / ENGLISH_PACK.version / file.path
+        val uri = "file:///android_asset/files/english.sqlite"
+        try {
+            fs.createDirectories(old.parent!!)
+            fs.write(old) { writeUtf8("previous bundle") }
+            for (bad in listOf(body.reversed(), "$body!")) {
+                val error = assertFails {
+                    installBundledFromAsset(uri, destination.toString(), file.size, file.sha256, { bad.byteInputStream() }, fs)
+                }
+                assertContains(error.message.orEmpty(), "invalid")
+                assertFalse(fs.exists(destination))
+                assertFalse(fs.exists(destination.parent!! / "${destination.name}.tmp"))
+                assertTrue(fs.exists(old))
+            }
+            assertFalse(
+                installBundledFromAsset("https://example.invalid/english.sqlite", destination.toString(), file.size, file.sha256, { error("Must not open") }, fs),
+            )
+        } finally { fs.deleteRecursively(root) }
+    }
 }

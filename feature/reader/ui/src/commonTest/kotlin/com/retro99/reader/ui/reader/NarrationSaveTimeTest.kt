@@ -14,6 +14,25 @@ class NarrationSaveTimeTest {
     }
 
     @Test
+    fun `narration that played past a picture page with the screen off is saved in its own chapter`() {
+        // 2026-12-10 user report book: the page stayed on the picture (chapter010) while narration read 91 s of chapter011.
+        assertEquals("OEBPS/chapter011.xhtml", narrationAheadHref("OEBPS/chapter010.xhtml", "OEBPS/chapter011.xhtml", 91_347L, movedAway = false))
+    }
+
+    @Test
+    fun `a page the person moved away from narration is saved as the page`() {
+        assertNull(narrationAheadHref("OEBPS/chapter010.xhtml", "OEBPS/chapter011.xhtml", 91_347L, movedAway = true))
+    }
+
+    @Test
+    fun `narration in the page's own chapter or with no time saves the page`() {
+        assertNull(narrationAheadHref("OEBPS/chapter011.xhtml#p3", "OEBPS/chapter011.xhtml", 91_347L, movedAway = false))
+        assertNull(narrationAheadHref("OEBPS/chapter010.xhtml", "OEBPS/chapter011.xhtml", 0L, movedAway = false))
+        assertNull(narrationAheadHref("OEBPS/chapter010.xhtml", "OEBPS/chapter011.xhtml", null, movedAway = false))
+        assertNull(narrationAheadHref("OEBPS/chapter010.xhtml", null, 91_347L, movedAway = false))
+    }
+
+    @Test
     fun `a page in another chapter is saved without the narration time`() {
         // Narration paused in ch3, then the page turned back to ch2.
         assertNull(narrationSaveTime("OEBPS/Text/ch2.xhtml", "OEBPS/Text/ch3.xhtml", 27_578L))

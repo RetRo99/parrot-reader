@@ -110,7 +110,7 @@ internal fun BookDetailReadingSection(
                 Text(label, style = Ember.type.meta.copy(fontWeight = FontWeight.Bold),
                     color = Ember.colors.ink, modifier = Modifier.weight(1f)
                         .semantics { contentDescription = announcement })
-                val duration = progress.totalDurationMs ?: state.book?.audioDurationMs
+                val duration = bookPageDurationMs(progress.totalDurationMs, state.book?.audioDurationMs, state.fileLength?.audioDurationMs)
                 val remaining = bookPageTimeLeftMs(duration, progress.bookTimeMs, fraction,
                     speed = if (state.book?.hasAudiobook == true) state.audiobookSpeed else 1f)
                 if (remaining != null) {
@@ -229,3 +229,11 @@ internal fun bookPageTimeLeftMs(durationMs: Long?, bookTimeMs: Long?, fraction: 
     durationMs?.takeIf { millis -> millis > 0 }?.let { millis ->
         audiobookTimeLeftMs(millis, bookTimeMs ?: (millis * fraction).toLong(), speed)
     }
+
+/**
+ * The book's whole length for its page. [savedMs] is the player's length when the place was saved: for a
+ * read-along that is the current chapter's overlay, so it changes with the place; only the narration's
+ * length ([fileMs], from the file's overlays) is the book's.
+ */
+internal fun bookPageDurationMs(savedMs: Long?, bookMs: Long?, fileMs: Long?): Long? =
+    fileMs ?: savedMs ?: bookMs

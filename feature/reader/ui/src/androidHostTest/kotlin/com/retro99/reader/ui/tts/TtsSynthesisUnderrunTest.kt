@@ -2,12 +2,14 @@ package com.retro99.reader.ui.tts
 
 import okio.Path.Companion.toOkioPath
 
+import com.retro99.books.domain.model.BookType
 import com.retro99.reader.ui.playback.MediaPlaybackController
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -121,6 +123,37 @@ class TtsSynthesisUnderrunTest {
     }
 
     @Test
+    fun `repeated waits widen the engine lookahead by two sentences`() = runTest {
+        val directory = Files.createTempDirectory("tts-lookahead-stall").toFile()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val record = TtsSynthesisUnderrunRecord()
+        val source = FakeSentenceAudioSource(directory.toOkioPath())
+        val engine = TtsReadAloudEngine(
+            FakeTtsSynthesizer(), source,
+            FakeReadAloudMediaSession(), FakeTtsEnginePlayerProvider(FakeTtsEnginePlayer()), dispatcher, record,
+        )
+        try {
+            engine.setSentences(sentences(10))
+            engine.playFrom(0, "en-us", 1f, 1f, showPlaybackNotification = false)
+            runCurrent()
+            assertTrue("Sentence 4." in source.requestedTexts)
+            assertFalse("Sentence 5." in source.requestedTexts)
+
+            repeat(2) { record.sentenceStarted(waitMs = 2_500) }
+            engine.playFrom(1, "en-us", 1f, 1f, showPlaybackNotification = false)
+            runCurrent()
+            assertTrue("Sentence 7." in source.requestedTexts)
+            assertFalse("Sentence 8." in source.requestedTexts)
+            assertFalse(record.isFallingBehind.value, "the wider buffer gets a chance before offering chapter preparation")
+        } finally {
+            engine.close()
+            Dispatchers.resetMain()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `a rate change, a voice change and Play after a pause start the falling-behind line afresh`() = runTest {
         val directory = Files.createTempDirectory("tts-underrun-afresh").toFile()
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -158,6 +191,7 @@ class TtsSynthesisUnderrunTest {
             engine.resume()
             runCurrent()
             assertFalse(record.isFallingBehind.value, "Play after a pause")
+            assertTrue(record.shouldOfferPreparation.first(), "resuming can show an unanswered offer")
         } finally {
             engine.close()
             Dispatchers.resetMain()
@@ -193,6 +227,7 @@ class TtsSynthesisUnderrunTest {
             player.reportOutsideResume()
             runCurrent()
             assertFalse(record.isFallingBehind.value, "Play from the notification")
+            assertTrue(record.shouldOfferPreparation.first(), "resuming can show an unanswered offer")
         } finally {
             engine.close()
             Dispatchers.resetMain()
@@ -241,10 +276,13 @@ class TtsSynthesisUnderrunTest {
     private fun chapterTwo() = (0..1).map { TtsSentence(it, "q$it", "Chapter two $it.") }
 
     private fun kotlinx.coroutines.test.TestScope.readChapterOneToItsEnd(
-        engine: TtsReadAloudEngine, player: FakeTtsEnginePlayer, beforeEnd: () -> Unit = {},
+        engine: TtsReadAloudEngine,
+        player: FakeTtsEnginePlayer,
+        showNotification: Boolean = false,
+        beforeEnd: () -> Unit = {},
     ) {
         engine.setSentences(sentences(2))
-        launch { engine.playFrom(0, "en-us", 1f, 1f, showPlaybackNotification = false) }
+        launch { engine.playFrom(0, "en-us", 1f, 1f, showPlaybackNotification = showNotification) }
         runCurrent()
         player.reportPlaylistItem()
         player.reportReady()
@@ -281,6 +319,121 @@ class TtsSynthesisUnderrunTest {
             runCurrent()
 
             assertEquals(0, record.count.value, "the wait at a chapter's first sentence is not counted")
+        } finally {
+            engine.close()
+            Dispatchers.resetMain()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `the next chapter needs its own stalls but keeps the wider lookahead`() = runTest {
+        val directory = Files.createTempDirectory("tts-underrun-next-offer").toFile()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val player = FakeTtsEnginePlayer()
+        val record = TtsSynthesisUnderrunRecord()
+        val engine = TtsReadAloudEngine(
+            FakeTtsSynthesizer(), FakeSentenceAudioSource(directory.toOkioPath()),
+            FakeReadAloudMediaSession(), FakeTtsEnginePlayerProvider(player), dispatcher, record,
+        )
+        try {
+            readChapterOneToItsEnd(engine, player) { record.fallBehind() }
+            assertTrue(record.shouldExtendLookahead)
+            assertFalse(record.shouldOfferPreparation.first(), "an offer cannot carry into the next chapter")
+            repeat(2) { i -> record.noteSentence(waitMs = 5_000, atMs = 3_000L + i * 1_000L) }
+            assertFalse(record.shouldOfferPreparation.first())
+            record.noteSentence(waitMs = 5_000, atMs = 5_000L)
+            assertTrue(record.shouldOfferPreparation.first())
+        } finally {
+            engine.close()
+            Dispatchers.resetMain()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a chapter skip preserves the answer until a real stop`() = runTest {
+        val directory = Files.createTempDirectory("tts-underrun-skip-offer").toFile()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val player = FakeTtsEnginePlayer()
+        val record = TtsSynthesisUnderrunRecord()
+        val engine = TtsReadAloudEngine(
+            FakeTtsSynthesizer(), FakeSentenceAudioSource(directory.toOkioPath()),
+            FakeReadAloudMediaSession(), FakeTtsEnginePlayerProvider(player), dispatcher, record,
+        )
+        try {
+            startReading(engine, player)
+            record.fallBehind()
+            assertTrue(record.answerPreparationOffer())
+            engine.stop(keepPreparationOfferAnswer = true)
+            engine.stop(keepPreparationOfferAnswer = true) // the locator change follows the transport tap
+            startReading(engine, player)
+            record.fallBehind()
+            assertFalse(record.shouldOfferPreparation.first())
+
+            engine.stop()
+            startReading(engine, player)
+            record.fallBehind()
+            assertTrue(record.shouldOfferPreparation.first())
+        } finally {
+            engine.close()
+            Dispatchers.resetMain()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `opening another book during handover ends the old offer session`() = runTest {
+        val directory = Files.createTempDirectory("tts-underrun-book-switch").toFile()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val player = FakeTtsEnginePlayer()
+        val record = TtsSynthesisUnderrunRecord()
+        val mediaSession = FakeReadAloudMediaSession()
+        val engine = TtsReadAloudEngine(
+            FakeTtsSynthesizer(), FakeSentenceAudioSource(directory.toOkioPath()),
+            mediaSession, FakeTtsEnginePlayerProvider(player), dispatcher, record,
+        )
+        fun reopenHandover() {
+            engine.setPlaybackInfo(TtsPlaybackInfo("local", "first", BookType.EBOOK, "Book", "Chapter", null, "one.xhtml"))
+            readChapterOneToItsEnd(engine, player, showNotification = true) {
+                record.fallBehind()
+                assertTrue(record.answerPreparationOffer())
+            }
+            assertTrue(engine.isBetweenChapters)
+            engine.endChapterGap()
+            engine.reopenHandOver()
+            assertFalse(engine.isBetweenChapters)
+            assertTrue(engine.isHandingOver)
+        }
+        try {
+            reopenHandover()
+            val mediaStops = mediaSession.stops
+            engine.stopIfPlayingAnotherBook("other")
+            assertEquals(mediaStops + 1, mediaSession.stops, "the old book must also stop on the media controls")
+            assertFalse(engine.isHandingOver)
+            startReading(engine, player)
+            record.fallBehind()
+            assertTrue(record.shouldOfferPreparation.first())
+            engine.stop()
+
+            reopenHandover()
+            player.setItems(listOf(TtsEnginePlayerItem(
+                mediaId = "audiobook:1",
+                file = directory.toOkioPath() / "audiobook.m4a",
+                title = "Audiobook",
+                artist = "",
+                displayTitle = "Audiobook",
+                artworkData = null,
+            )))
+            player.reportPlaylistItem()
+            val stopsBeforeSwitch = mediaSession.stops
+            engine.stopIfPlayingAnotherBook("other")
+            assertFalse(engine.isHandingOver)
+            assertEquals(stopsBeforeSwitch, mediaSession.stops, "the audiobook now owns the player")
+            assertEquals("audiobook:1", player.currentMediaId)
         } finally {
             engine.close()
             Dispatchers.resetMain()

@@ -2,7 +2,10 @@
 
 package com.retro99.catalogue.data
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
+import kotlinx.coroutines.withContext
 import kotlin.js.Promise
 import kotlin.uuid.Uuid
 import kotlin.wasm.unsafe.wasmMemory
@@ -54,18 +57,14 @@ class WebCatalogueStagingFiles : CatalogueStagingFiles {
     // Unknown in a browser (the storage estimate is shared with everything else the page keeps).
     override suspend fun freeSpaceBytes(): Long? = null
 
-    // The shared worker asks the size right after the download; the EPUB check that comes next
-    // reads the unpacked book (its zip reader cannot wait), so the unpack happens here. A file
-    // that cannot be unpacked keeps its staged size, and the check then finds it unreadable.
-    override suspend fun size(path: String): Long {
-        finish(path)
-        return jsSize(path).toLong()
+    override suspend fun size(path: String): Long = jsSize(path).toLong()
+
+    // Downloaded bytes are counted before we know whether the file needs conversion.
+    override suspend fun prepareForCheck(path: String) {
+        withContext(NonCancellable) { finish(path) }
     }
 
-    override suspend fun sha256(path: String): String {
-        finish(path)
-        return jsHash(path) ?: error("Not unpacked: $path")
-    }
+    override suspend fun sha256(path: String): String = jsHash(path) ?: error("No staged file: $path")
 
     override suspend fun rename(from: String, to: String): Boolean {
         finish(from)
@@ -95,7 +94,13 @@ class WebCatalogueStagingFiles : CatalogueStagingFiles {
 
     private suspend fun finish(path: String) {
         if (!unfinished.remove(path)) return
-        runCatching { jsFinishStaged(path).await<JsAny?>() }
+        try {
+            jsFinishStaged(path).await<JsAny?>()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The checker will refuse a file the browser could not unpack.
+        }
     }
 
     private fun paths(prefix: String): List<String> = jsPaths(prefix).toList().map { it.toString() }

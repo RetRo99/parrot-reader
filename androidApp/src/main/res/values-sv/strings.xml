@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cast_channel_name">Rollfördelning</string>
+    <string name="cast_notification_title">Tar reda på vem som talar</string>
+</resources>

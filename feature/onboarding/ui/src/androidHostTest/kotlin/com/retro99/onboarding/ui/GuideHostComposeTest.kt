@@ -5,22 +5,28 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.retro99.analytics.testing.RecordingAnalytics
 import com.retro99.base.ui.compose.EmberMode
 import com.retro99.base.ui.compose.LocalGuideEvents
+import com.retro99.base.ui.compose.LocalWindowWidthClass
+import com.retro99.base.ui.compose.WindowWidthClass
 import com.retro99.base.ui.compose.ParrotTheme
 import com.retro99.base.ui.compose.tipAnchor
 import com.retro99.onboarding.domain.guide.GuideEngine
@@ -148,6 +154,52 @@ class GuideHostComposeTest {
         compose.waitForIdle()
         assertFalse(engine.tipsOn.value)
         compose.onNodeWithText("Tips are off. You can turn them back on in Settings > Help.").assertExists()
+    }
+
+    @Test
+    fun aCompactPlayerSettingTipDoesNotUseTheFloatingCoachMark() {
+        compose.setContent {
+            CompositionLocalProvider(LocalWindowWidthClass provides WindowWidthClass.Compact) {
+                ParrotTheme(EmberMode.Eink) {
+                    GuideHost(engine, Modifier.fillMaxSize()) {
+                        Column {
+                            Box(Modifier.size(1.dp).tipAnchor("player-inline"))
+                            Text("Pause", Modifier.tipAnchor("play").clickable { anchorTaps++ })
+                            LocalGuideEvents.current.InlinePlayerTip()
+                            Text("Speed", Modifier.tipAnchor("speed"))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { repeat(2) { engine.event("play") } }
+        compose.waitForIdle()
+        assertEquals("pl-speed", engine.current.value?.tip?.id)
+        compose.onNodeWithTag("guide-card").assertDoesNotExist()
+        val pause = compose.onNodeWithText("Pause")
+        val note = compose.onNodeWithText("Change how fast Parrot reads.")
+        assertTrue(pause.getBoundsInRoot().bottom <= note.getBoundsInRoot().top)
+        pause.performTouchInput { click() }
+        assertEquals(1, anchorTaps)
+    }
+
+    @Test
+    fun aWidePlayerSettingCoachMarkKeepsItsOriginalCopy() {
+        compose.setContent {
+            CompositionLocalProvider(LocalWindowWidthClass provides WindowWidthClass.Medium) {
+                ParrotTheme(EmberMode.Eink) {
+                    GuideHost(engine, Modifier.fillMaxSize()) {
+                        Text("Speed", Modifier.tipAnchor("speed"))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { repeat(2) { engine.event("play") } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("guide-card").assertExists()
+        compose.onNodeWithText("Change the reading speed, from 0.5× to 2×.").assertExists()
     }
 
     @Test

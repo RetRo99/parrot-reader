@@ -9,7 +9,10 @@ import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import com.retro99.reader.ui.tts.PART_START_KEY
 import com.retro99.reader.ui.tts.TtsChapterTimeline
+import com.retro99.reader.ui.tts.TtsTrace
+import com.retro99.reader.ui.tts.ttsItemSentenceIndex
 
 internal data class TtsSessionTimeline(
     val chapterTimeline: TtsChapterTimeline,
@@ -190,15 +193,40 @@ internal class TtsSessionPlayer(
         }
     }
 
+    private var lastTraceMs = 0L
+    private var lastTraceKey = ""
+
     private fun chapterPositionMs(
         sentencePositionMs: Long,
         sentenceDurationMs: Long,
     ): Long? {
         val timeline = timelineProvider() ?: return null
-        return timeline.chapterTimeline.chapterPositionMs(
+        val partStartMs = currentMediaItem?.mediaMetadata?.extras?.takeIf { it.containsKey(PART_START_KEY) }?.getLong(PART_START_KEY)
+        val speed = playbackParameters.speed
+        val published = timeline.chapterTimeline.chapterPositionMs(
             sentenceIndex = timeline.sentenceIndex,
             sentencePositionMs = sentencePositionMs,
             sentenceDurationMs = sentenceDurationMs,
+            partStartMs = partStartMs,
+            speed = speed,
+            itemSentenceIndex = ttsItemSentenceIndex(currentMediaItem?.mediaId),
+        )
+        traceSessionPosition(timeline, partStartMs, sentencePositionMs, sentenceDurationMs, published, speed)
+        return published
+    }
+
+    /** Debug trace of what the media session is given (QA-BUG-3030): one line per 200 ms, and at once when the sentence or part changes. */
+    private fun traceSessionPosition(timeline: TtsSessionTimeline, partStartMs: Long?, playerPosMs: Long, playerDurMs: Long, published: Long, speed: Float) {
+        if (!TtsTrace.enabled) return
+        val now = TtsTrace.clock()
+        val key = "${timeline.sentenceIndex}/$partStartMs/${timeline.chapterTimeline.durationMs}"
+        if (key == lastTraceKey && now - lastTraceMs < TRACE_EVERY_MS) return
+        lastTraceKey = key
+        lastTraceMs = now
+        TtsTrace.log(
+            "session.position", "i" to timeline.sentenceIndex, "partStart" to partStartMs, "published" to published,
+            "playerPos" to playerPosMs, "playerDur" to playerDurMs, "chapterDur" to timeline.chapterTimeline.durationMs,
+            "playing" to isPlaying, "state" to playbackState, "speed" to speed,
         )
     }
 
@@ -208,6 +236,8 @@ internal class TtsSessionPlayer(
         return true
     }
 }
+
+private const val TRACE_EVERY_MS = 200L
 
 /** Stop invalidates pending narration even when the session forwards the command to the raw player. */
 internal fun mediaSessionStopRequester(isTts: () -> Boolean, controller: MediaPlaybackController): () -> Boolean = {

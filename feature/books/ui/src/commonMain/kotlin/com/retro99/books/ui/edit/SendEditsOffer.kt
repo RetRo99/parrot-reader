@@ -58,10 +58,11 @@ class SendEditsOfferViewModel(
 
     init {
         viewModelScope.launch {
-            val book = getBook(serverId, bookUuid, original = true).first().get() ?: return@launch
-            if (!book.serverType.savesDetailsToServer()) return@launch
+            // Local checks first: reading the book asks the server, which every book page open would pay for.
             if (serverDetails.isSendOfferDeclined(serverId, bookUuid)) return@launch
             if (runCatching { overrides.get(serverId, bookUuid) }.getOrNull() == null) return@launch
+            val book = getBook(serverId, bookUuid, original = true).first().get() ?: return@launch
+            if (!book.serverType.savesDetailsToServer()) return@launch
             if (serverDetails.permission(serverId) == DetailsEditPermission.Missing) return@launch
             updateState { SendEditsOfferState(book.serverType?.displayName, SendEditsOfferState.Step.Offer) }
         }

@@ -20,7 +20,7 @@ class DownloadsModelsTest {
             AcquisitionState.Interrupted to DownloadAction.StartAgain,
         ) + AcquisitionFailureReason.entries.associate { reason ->
             AcquisitionState.Failed(reason) to when (reason) {
-                AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> DownloadAction.Dismiss
+                AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected -> DownloadAction.Dismiss
                 AcquisitionFailureReason.SignIn -> DownloadAction.SignIn
                 else -> DownloadAction.Retry
             }
@@ -49,7 +49,7 @@ class DownloadsModelsTest {
 
     @Test fun failuresWithAnotherActionCanAlsoBeDismissed() {
         val dismissible = listOf(AcquisitionState.Interrupted) + AcquisitionFailureReason.entries
-            .filterNot { it in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected) }
+            .filterNot { it in listOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected) }
             .map { AcquisitionState.Failed(it) }
         dismissible.forEach { state -> assertTrue(downloadsRows(listOf(downloadFixture(state))).single().canDismiss, "$state") }
         listOf(AcquisitionState.Waiting, AcquisitionState.Downloading, AcquisitionState.Done, AcquisitionState.Failed(AcquisitionFailureReason.Invalid))

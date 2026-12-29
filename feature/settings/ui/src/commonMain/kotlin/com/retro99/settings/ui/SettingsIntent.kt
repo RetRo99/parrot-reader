@@ -12,9 +12,6 @@ import com.retro99.settings.ui.model.ReaderThemeUiModel
 import io.github.vinceglb.filekit.PlatformFile
 
 sealed interface SettingsIntent : BaseIntent {
-    // Section expansion
-    data class OnSectionToggled(val section: SettingsSection) : SettingsIntent
-    data object OnFontsToggled : SettingsIntent
     data object OnUndoSettingsChange : SettingsIntent
     data object OnDismissSettingsUndo : SettingsIntent
     data object OnRetrySettingsSave : SettingsIntent

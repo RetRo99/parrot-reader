@@ -18,6 +18,8 @@ import com.retro99.server.api.ServerPosition
 import com.retro99.sync.domain.ProgressAccountResolver
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import co.touchlab.kermit.Logger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -57,6 +59,13 @@ class GetReadingProgressWithConflictUseCase(
     suspend operator fun invoke(serverId: String, bookUuid: String): AppResult<ReadingProgressResult> =
         readProgress(serverId, bookUuid, allowRemoteFetch = true)
 
+    /** The server's place right now, for a choice of "the server's": null when it cannot be reached in time. */
+    suspend fun liveRemote(serverId: String, bookUuid: String): PositionDomainModel? =
+        withTimeoutOrNull(FIRST_OPEN_SERVER_WAIT_MS) {
+            repositoryProvider.getReaderRepository(serverId)?.getRemotePosition(bookUuid)?.getOrElse { null }?.toPositionDomainModel()
+                ?.copy(origin = PositionOrigin.Remote)
+        }
+
     private suspend fun readProgress(serverId: String, bookUuid: String, allowRemoteFetch: Boolean): AppResult<ReadingProgressResult> {
         val serverRepository = repositoryProvider.getReaderRepository(serverId)
             ?: return Ok(ReadingProgressResult.Resolved(null)) // Server not found
@@ -77,7 +86,17 @@ class GetReadingProgressWithConflictUseCase(
             }
 
             val localPosition = localDeferred.await().getOrElse { null }?.toPositionDomainModel()
-            val remotePosition = remoteDeferred.await()
+            var remotePosition = remoteDeferred.await()
+            if (remotePosition == null && localPosition == null && !allowRemoteFetch) {
+                // A first open of a downloaded book has nothing here to start from: wait a moment for the server's place rather
+                // than open at the cover (and save it over the server's on close). Slow or failed: the late arrival may still move it.
+                remotePosition = withTimeoutOrNull(FIRST_OPEN_SERVER_WAIT_MS) {
+                    serverRepository.getRemotePosition(bookUuid).getOrElse { null }?.toPositionDomainModel()
+                }
+                Logger.d(tag = "BookOpenSync") {
+                    "First open with no place here: server place " + if (remotePosition == null) "not available in time" else "found, opening there"
+                }
+            }
 
             // Same place on both sides is not a conflict, whatever row is left from before.
             // Rows are found by book alone: the account lookup misses some serverIds. Rows still
@@ -215,3 +234,5 @@ class GetReadingProgressWithConflictUseCase(
         }
     }
 }
+
+private const val FIRST_OPEN_SERVER_WAIT_MS = 2_000L

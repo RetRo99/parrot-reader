@@ -37,7 +37,7 @@ class OnboardingEventsSurviveSanitizerTest {
             } +
             (PaywallPlans.KNOWN_IDS + "plus-annual" + "not a plan id").map { OnboardingEvent.PlanChosen(it) } +
             OnboardingTheme.entries.flatMap { t -> ModeReason.entries.map { OnboardingEvent.ModeChanged(t, it) } } +
-            OnboardingEvent.Finish
+            listOf(OnboardingEvent.Finish(), OnboardingEvent.Finish(OnboardingEvent.Finish.EXIT_SKIPPED), OnboardingEvent.Finish(OnboardingEvent.Finish.EXIT_SIGNED_IN))
 
     @Test
     fun everyOnboardingEventKeepsAllItsParameters() {

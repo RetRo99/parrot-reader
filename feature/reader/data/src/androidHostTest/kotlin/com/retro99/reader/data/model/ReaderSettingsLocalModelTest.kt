@@ -41,6 +41,7 @@ class ReaderSettingsLocalModelTest(
                     ttsEnabled = true,
                     saveAudioWhileListening = false,
                     prepareUpcomingWhileCharging = true,
+                    prepareUpcomingWhileChargingChosen = true,
                 ),
             ),
             arrayOf(

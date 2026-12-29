@@ -19,7 +19,7 @@ class BulkCloudLogout(
     @Provided private val users: UserRegistry,
     @Provided private val profileWork: ProfileWorkRegistry,
 ) {
-    fun target(): BulkLogoutTarget {
+    suspend fun target(): BulkLogoutTarget {
         val profileId = users.getActiveProfileIdOrDefault()
         val auth = accounts.currentAuthState()
         check(auth != CloudAuthState.RestoringSession) { "Cloud session is still restoring" }

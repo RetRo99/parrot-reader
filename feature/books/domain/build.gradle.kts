@@ -34,9 +34,11 @@ kotlin {
             implementation(projects.lib.preferences.api)
             implementation(projects.lib.preferences.implementation)
             implementation(projects.lib.user.api)
+            implementation(projects.lib.analytics.api)
         }
 
         commonTest.dependencies {
+            implementation(projects.lib.analytics.testing)
             implementation(projects.lib.preferences.testing)
             implementation(libs.coroutines.test)
             implementation(libs.kotlin.test)

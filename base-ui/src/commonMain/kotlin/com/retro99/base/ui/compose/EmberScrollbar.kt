@@ -15,6 +15,8 @@ import com.retro99.base.ui.platform.isWebPlatform
  */
 @Composable
 fun BoxScope.EmberScrollbar(state: ScrollableState, modifier: Modifier = Modifier) {
+    // Inside a PageScroll host (Settings' panes) the host draws the first bar at the page's edge.
+    if (offerToPageScroll(state)) return
     PlatformVerticalScrollbar(state, modifier.align(Alignment.CenterEnd).fillMaxHeight())
 }
 

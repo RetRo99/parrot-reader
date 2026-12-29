@@ -41,6 +41,7 @@ import com.retro99.server.api.InstallationDeviceIdentity
 import com.retro99.server.api.TextAnchor
 import com.retro99.reader.ui.tts.TtsTrace
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -56,6 +57,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -141,6 +143,8 @@ class AndroidBookController internal constructor(
     private var controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var pendingPageTurnJob: Job? = null
     private var landingJob: Job? = null
+    private var landingDestination: (suspend () -> Unit)? = null
+    private var pageTouchGeneration = 0L
 
     /**
      * Queue of actions to execute when the navigator becomes available.
@@ -175,7 +179,10 @@ class AndroidBookController internal constructor(
     private var columns: ColumnCount? = null
 
     /** The place last shown, by its first words, put back when the reader is resized or reflows. */
-    private val shown = ShownPlace<Triple<Locator, TextAnchor, String?>>()
+    private val shown = ShownPlace<ReflowCapture>()
+
+    /** Page on which a touch released a held reflow anchor, before another page was captured. */
+    private var releasedAt: Locator? = null
 
     /** The settings last submitted, to tell a change that reflows the text. */
     private var appliedSettings: ReaderSettingsUiModel? = null
@@ -306,9 +313,13 @@ class AndroidBookController internal constructor(
     override suspend fun goToTotalProgression(progression: Double): Boolean {
         shown.forget()
         pdf.value?.let { pages -> pages.goToPage(null, progression.coerceIn(0.0, 1.0)); return true }
-        val currentPublication = publication ?: return false
+        val currentPublication = publication ?: run {
+            android.util.Log.d("ParrotReaderPosition", "goToTotalProgression $progression: publication not ready")
+            return false
+        }
         val locator = currentPublication.locateProgression(progression.coerceIn(0.0, 1.0))
-            ?: return false
+        android.util.Log.d("ParrotReaderPosition", "goToTotalProgression $progression -> ${locator?.href}")
+        if (locator == null) return false
         withNavigator { navigator -> navigator.goLanding(locator) }
         return true
     }
@@ -406,7 +417,8 @@ class AndroidBookController internal constructor(
     override fun goToSearchResult(result: ReaderSearchResult) {
         shown.forget()
         val locator = Locator.fromJSON(JSONObject(result.locatorJson)) ?: return
-        withNavigator { it.goLanding(locator) }
+        android.util.Log.d("PlaceLocator", "goToSearchResult ${result.locatorJson}")
+        withNavigator { nav -> nav.goLanding(locator.href) { nav.go(nav.withoutSelectorTheWordsRunPast(locator)) } }
     }
 
     override fun decorateSearch(results: List<ReaderSearchResult>, selectedIndex: Int, accent: Int, soft: Int, onAccent: Int, eink: Boolean) {
@@ -505,13 +517,13 @@ class AndroidBookController internal constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val epubLocator: Flow<LocatorState> = _navigator.flatMapLatest { navigator ->
-        navigator?.currentLocator?.map { locator ->
+        navigator?.currentLocator?.mapNotNull { locator ->
             val href = locator.href.toString()
 
             val chapterInfo = place.chapterInfo(href)
 
             val visibleLocator = navigator.firstVisibleElementLocator()
-            val cssSelector = visibleLocator?.locations?.otherLocations?.get("cssSelector")
+            val shownSelector = visibleLocator?.locations?.otherLocations?.get("cssSelector")
                 as? String
             // The anchor script first, as on iPhone and web: it starts at the first character
             // on the page. Readium's text starts at the first visible element, which can be a
@@ -519,14 +531,23 @@ class AndroidBookController internal constructor(
             val textAnchor = place.textAnchor()
                 ?: visibleLocator?.text?.toTextAnchor()
                 ?: locator.text.toTextAnchor()
+            // Saved only with words its element holds (QA-BUG-3542).
+            val cssSelector = selectorForPlace(shownSelector, shownSelector?.let { navigator.selectorText(it) }, textAnchor)
+            val visiblePlace = SavedPageScript.parseAnchor(navigator.evaluateJavascript(SavedPageScript.firstVisiblePlace()))
+            if (!currentCapture(locator, navigator.currentLocator.value)) {
+                android.util.Log.d("ParrotReflow", "discarded stale page capture progression=${locator.locations.progression} current=${navigator.currentLocator.value.locations.progression}")
+                return@mapNotNull null
+            }
             val kept = shown.shown(
                 href,
                 textAnchor?.let { anchor ->
-                    Triple(reflowPlaceLocator(locator, anchor, cssSelector), anchor, cssSelector)
+                    ReflowCapture(reflowPlaceLocator(locator, anchor, cssSelector), anchor, cssSelector,
+                        visiblePlace?.let { PageAnchor(quote = it.quote, before = it.before, progression = it.progression) })
                 },
             )
+            if (!shown.isHeld) releasedAt = null
 
-            val progression = savedProgression(locator.locations.progression, kept?.first, shown.isHeld)
+            val progression = savedProgression(locator.locations.progression, kept?.locator, shown.isHeld)
             val reportedTotal = locator.locations.totalProgression
             LocatorState(
                 href = href,
@@ -539,8 +560,8 @@ class AndroidBookController internal constructor(
                 chapterInfo = chapterInfo,
                 // Held across a reflow: the saved place stays the words the reader was reading,
                 // with the element they are in (the web finds the words inside it).
-                cssSelector = if (kept != null) kept.third else cssSelector,
-                textAnchor = kept?.second ?: textAnchor,
+                cssSelector = if (kept != null) kept.selector else cssSelector,
+                textAnchor = kept?.anchor ?: textAnchor,
             )
         } ?: flowOf()
     }.onStart {
@@ -567,6 +588,7 @@ class AndroidBookController internal constructor(
     /** Scroll mode scrolls a screen (ScrollPageStep) and leaves the file only at its end. */
     private fun turnPage(forward: Boolean) = withNavigator { nav ->
         shown.release()
+        pageTouchGeneration++ // a non-touch turn also invalidates a deferred landing
         if (!nav.settings.value.scroll) {
             if (forward) nav.goForward() else nav.goBackward()
             return@withNavigator
@@ -610,28 +632,93 @@ class AndroidBookController internal constructor(
      * reflows and Readium keeps the page number, not the words, so the page showed other text.
      * Goes back to the words that were first on the page.
      */
+    override suspend fun awaitPageLayout() {
+        do {
+            val pending = resizeJob
+            pending?.join()
+        } while (pending !== resizeJob)
+    }
+
+    @OptIn(ExperimentalReadiumApi::class)
     fun keepPlaceOnResize(nudge: Boolean = true) {
         if (spread != null) return // fixed-layout pages do not reflow
-        val place = shown.place?.first ?: return
+        val landing = landingJob
+        val destination = landingDestination
+        if (landing?.isActive == true && destination != null) {
+            val nav = navigator ?: return
+            val touchGeneration = pageTouchGeneration
+            android.util.Log.d("ParrotReflow", "resize deferred while jump is landing")
+            resizeJob?.cancel()
+            resizeJob = controllerScope.launch {
+                keepLandingAfterLayout(
+                    landing = landing,
+                    valid = {
+                        (landingJob === landing && navigator === nav && pageTouchGeneration == touchGeneration).also {
+                            android.util.Log.d("ParrotReflow", "deferred restore eligible=$it")
+                        }
+                    },
+                    go = destination,
+                    layout = { nav.evaluateJavascript(LAYOUT_SIZE_SCRIPT) },
+                )
+            }
+            return
+        }
+        val captured = shown.place ?: run { android.util.Log.d("ParrotReflow", "resize has no captured place"); return }
+        val place = captured.locator
+        val current = navigator?.currentLocator?.value ?: return
+        if (!canRestorePlace(place, current, shown.isHeld, releasedAt)) {
+            android.util.Log.d("ParrotReflow", "resize skipped stale place=${place.locations.progression} current=${current.locations.progression}")
+            return
+        }
+        android.util.Log.d("ParrotReflow", "resize href=${place.href} progression=${place.locations.progression} selector=${captured.selector} nudge=$nudge")
         shown.hold()
+        releasedAt = null
         resizeJob?.cancel()
         resizeJob = controllerScope.launch {
             delay(SETTINGS_REPAGINATION_DELAY_MS)
             withNavigatorOrNull { nav ->
+                var beforeRestore: Locator? = null
                 keepPlaceAfterLayout(
-                    go = { if (shown.isHeld && nav.currentLocator.value.href == place.href) nav.go(place) },
+                    go = {
+                        val eligible = shown.isHeld && nav.currentLocator.value.href == place.href
+                        android.util.Log.d("ParrotReflow", "restore eligible=$eligible current=${nav.currentLocator.value.locations.progression}")
+                        if (eligible) {
+                            beforeRestore = nav.currentLocator.value
+                            nav.go(place)
+                        }
+                    },
                     layout = { nav.evaluateJavascript(LAYOUT_SIZE_SCRIPT) },
                 )
+                beforeRestore?.let { previous ->
+                    withTimeoutOrNull(PAGE_SETTLE_TIMEOUT_MS) { nav.currentLocator.first { it != previous } }
+                }
                 // Readium's text search can land a page late where the words straddle a page break.
-                val anchor = shown.place?.second
+                val anchor = shown.place?.anchor
                 if (nudge && anchor != null) {
-                    val wanted = PageAnchor(
+                    val wanted = captured.pageAnchor ?: PageAnchor(
                         quote = anchor.after.split(" ").take(PLACE_QUOTE_WORDS).joinToString(" "),
                         before = anchor.before.takeLast(PLACE_BEFORE_CHARS),
                         progression = place.locations.progression,
                     )
+                    if (captured.pageAnchor != null && shown.isHeld) {
+                        val relation = SavedPageScript.parseRelation(nav.evaluateJavascript(SavedPageScript.placeRelation(wanted, captured.selector)))
+                        if (relation == "before" || relation == "after") {
+                            val rtl = nav.settings.value.readingProgression == ReadingProgression.RTL
+                            val scroll = nav.settings.value.scroll
+                            val vertical = nav.overflow.value.axis == Axis.VERTICAL
+                            val page = SavedPageScript.parseProgression(nav.evaluateJavascript(SavedPageScript.placePageProgression(wanted, captured.selector, rtl, scroll, vertical)))
+                            if (page != null && shown.isHeld && nav.currentLocator.value.href == place.href) {
+                                val previous = nav.currentLocator.value
+                                val locations = place.locations.copy(progression = page, fragments = emptyList(),
+                                    otherLocations = place.locations.otherLocations - "cssSelector")
+                                android.util.Log.d("ParrotReflow", "resolved page progression=$page relation=$relation")
+                                nav.go(place.copy(locations = locations, text = Locator.Text()))
+                                withTimeoutOrNull(PAGE_SETTLE_TIMEOUT_MS) { nav.currentLocator.first { it != previous } }
+                            }
+                        }
+                    }
                     nudgeToPlace(
-                        relation = { SavedPageScript.parseRelation(nav.evaluateJavascript(SavedPageScript.placeRelation(wanted))) },
+                        relation = { SavedPageScript.parseRelation(nav.evaluateJavascript(SavedPageScript.placeRelation(wanted, captured.selector))).also { android.util.Log.d("ParrotReflow", "relation=$it held=${shown.isHeld}") } },
                         held = { shown.isHeld && nav.currentLocator.value.href == place.href },
                         paginated = { !nav.settings.value.scroll },
                         edge = { SavedPageScript.parseRelation(nav.evaluateJavascript(PAGE_EDGE_SCRIPT)) },
@@ -706,6 +793,7 @@ class AndroidBookController internal constructor(
         val reflows = appliedSettings?.let(settings::reflowsFrom) == true
         appliedSettings = settings
         withNavigator { nav -> nav.submitPreferences(settings.toEpubPreferences(spread, columns, appDark, eink)) }
+        android.util.Log.d("ParrotReflow", "settings old=${previous?.fontSize} new=${settings.fontSize} reflows=$reflows")
         if (reflows) keepPlaceOnResize(nudge = previous?.scrollMode == settings.scrollMode)
         applyAlign(SETTINGS_REPAGINATION_DELAY_MS) // Readium writes the preferences into the page a moment later
 
@@ -757,14 +845,51 @@ class AndroidBookController internal constructor(
     /** [EpubNavigatorFragment.go] that also lands when [locator] is in another resource. */
     private fun EpubNavigatorFragment.goLanding(locator: Locator) = goLanding(locator.href) { go(locator) }
 
-    private fun EpubNavigatorFragment.goLanding(href: Url, go: () -> Unit) {
+    /** The text of the element [selector] names on the page shown ("" when there is none); null when the page could not be asked. */
+    private suspend fun EpubNavigatorFragment.selectorText(selector: String): String? {
+        val raw = evaluateJavascript(selectorTextScript(selector)) ?: return null
+        return parseSelectorText(runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull())
+    }
+
+    /**
+     * [locator] without its cssSelector when the words it looks for are not all inside that element:
+     * Readium searches only inside it and would land wherever its search falls back to (QA-BUG-3497).
+     * The element is read from the page shown; a jump into another chapter runs this again once the
+     * chapter has arrived ([goAcrossResources] calls its go twice). Places saved since QA-BUG-3542 carry
+     * no such selector: this is for the older ones, on the device and in Parrot Cloud.
+     */
+    private suspend fun EpubNavigatorFragment.withoutSelectorTheWordsRunPast(locator: Locator): Locator {
+        val selector = locator.locations.otherLocations["cssSelector"] as? String ?: return locator
+        val highlight = locator.text.highlight ?: return locator
+        if (currentLocator.value.href.resource() != locator.href.resource()) return locator
+        val text = selectorText(selector) ?: return locator
+        if (selectorHoldsHighlight(text, highlight)) return locator
+        android.util.Log.d("PlaceLocator", "selector $selector does not hold the words; searching the chapter")
+        return locator.copy(locations = locator.locations.copy(otherLocations = locator.locations.otherLocations - "cssSelector"))
+    }
+
+    private fun EpubNavigatorFragment.goLanding(href: Url, go: suspend () -> Unit) {
         // A newer jump replaces one still waiting for its resource.
         landingJob?.cancel()
-        landingJob = controllerScope.launch {
+        resizeJob?.cancel()
+        landingDestination = go
+        val job = controllerScope.launch(start = CoroutineStart.LAZY) {
             val from = currentLocator.value
             android.util.Log.d("ParrotReaderPosition", "jump from=${from.href} book=${from.locations.totalProgression} to=$href")
-            goAcrossResources(href.resource(), from.href.resource(), currentLocator.map { it.href.resource() }, go)
+            var before = from
+            goAcrossResources(
+                href.resource(), from.href.resource(), currentLocator.map { it.href.resource() },
+                settle = {
+                    withTimeoutOrNull(PAGE_SETTLE_TIMEOUT_MS) { currentLocator.first { it != before } }
+                    android.util.Log.d("ParrotReaderPosition", "jump settled at=${currentLocator.value.href} progression=${currentLocator.value.locations.progression}")
+                },
+            ) {
+                before = currentLocator.value
+                go()
+            }
         }
+        landingJob = job
+        job.start()
     }
 
     private fun Url.resource(): String = removeFragment().normalize().toString()
@@ -775,7 +900,7 @@ class AndroidBookController internal constructor(
      * saved locator can sit mid-page, and a new layout then starts on another spread.
      */
     internal fun lastShownAt(position: PositionUiModel): Locator? =
-        shown.place?.first?.takeIf { it.href.toString() == position.href }?.also { shown.hold() }
+        shown.place?.locator?.takeIf { it.href.toString() == position.href }?.also { shown.hold() }
 
     /** [position] as a Readium locator, at its element when another device wrote it. */
     internal fun openingLocator(position: PositionUiModel): Locator? =
@@ -854,11 +979,17 @@ class AndroidBookController internal constructor(
                 val before = nav.currentLocator.value
                 // Read aloud's move is the reader's own: the page it lands on is the place. A sentence
                 // already on the page moves nothing, and releasing then would undo a held reflow.
-                if (fragmentId == null || !checkSentenceVisibility(fragmentId).showsOnPage) shown.release()
-                nav.go(androidLocator)
-                TtsTrace.log("ui.page", "how" to "go", "ch" to locator.href, "el" to fragmentId)
-                // A2: the visibility check below must see the page the move settles on.
-                withTimeoutOrNull(PAGE_SETTLE_TIMEOUT_MS) { nav.currentLocator.first { it != before } }
+                val showsOnPage = fragmentId != null && checkSentenceVisibility(fragmentId).showsOnPage
+                if (!showsOnPage) shown.release()
+                // A2: the visibility check below must see the page the move settles on; a page that does not move has settled.
+                goToSentenceAndSettle(
+                    showsOnPage,
+                    go = {
+                        nav.go(androidLocator)
+                        TtsTrace.log("ui.page", "how" to "go", "ch" to locator.href, "el" to fragmentId)
+                    },
+                    settle = { withTimeoutOrNull(PAGE_SETTLE_TIMEOUT_MS) { nav.currentLocator.first { it != before } } },
+                )
                 loadedAnotherFile = nav.currentLocator.value.href.resource() != before.href.resource()
             }
 
@@ -1109,8 +1240,16 @@ class AndroidBookController internal constructor(
     private val _linkJumps = MutableSharedFlow<LocatorState?>(extraBufferCapacity = 1)
     override val linkJumps: Flow<LocatorState?> = _linkJumps.asSharedFlow()
 
+    fun touchStartPage(): Locator? {
+        pageTouchGeneration++
+        return navigator?.currentLocator?.value
+    }
+
     /** A touch on the page ended (EpubReaderView watches the navigator's view). */
-    fun pageTouched(horizontalSwipe: Boolean) {
+    fun pageTouched(horizontalSwipe: Boolean, moved: Boolean, startPage: Locator?) {
+        val touchedPage = touchPage(startPage, navigator?.currentLocator?.value, moved)
+        if (shown.isHeld) releasedAt = touchedPage
+        else if (touchedPage == null) releasedAt = null
         shown.release()
         _pageTouches.tryEmit(Unit)
         if (horizontalSwipe && _navigator.value?.settings?.value?.scroll == false) {
@@ -1276,6 +1415,7 @@ class AndroidBookController internal constructor(
         // The WebView and its JavaScript context will be destroyed when the
         // fragment is removed, so the event listener will be cleaned up automatically.
         controllerScope.cancel()
+        landingDestination = null
         _navigator.value = null
         pdf.value = null
         publication = null
@@ -1419,7 +1559,8 @@ internal fun Publication?.readingOrderOr(remembered: List<String>): List<String>
  */
 fun PositionUiModel.toAndroidLocator(atElement: Boolean = false): Locator? {
     val url = Url(href) ?: return null
-    val mediaType = MediaType(type) ?: return null
+    // A place from a server that keeps no media type (an Audiobookshelf CFI) is still a chapter of this book.
+    val mediaType = MediaType(type) ?: MediaType.XHTML
 
     val otherLocations = mutableMapOf<String, Any>()
     cssSelector?.let { otherLocations["cssSelector"] = it }

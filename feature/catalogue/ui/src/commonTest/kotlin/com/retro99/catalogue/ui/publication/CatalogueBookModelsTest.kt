@@ -21,6 +21,19 @@ class CatalogueBookModelsTest {
         assertEquals(listOf(false, true, false, false), groups.flatMap { it.files }.map { it.best })
         assertFalse(groups.first().files.first().openable)
     }
+    @Test fun epub_is_preferred_and_mobi_is_selectable() {
+        val publication = book("Book")
+        val epub = publication.acquisitionChoices.single()
+        val link = epub.link.copy(mediaType = CatalogueMediaType("application", "x-mobipocket-ebook", emptyMap()))
+        val mobi = epub.copy(link = link, action = CatalogueAcquisitionAction.Download(link))
+        val choices = publication.copy(acquisitionChoices = listOf(mobi, epub))
+        val files = bookFileGroups(listOf(choices)).single().files
+        assertEquals(listOf(1, 2), files.map { it.ordinal })
+        assertTrue(files.all { it.openable })
+        assertEquals(epub, files.single { it.best }.choice)
+        assertTrue(bookFileGroups(listOf(choices.copy(acquisitionChoices = listOf(mobi)))).single().files.single().best)
+    }
+
     @Test fun a_file_names_its_format_from_the_acquisition_media_type() {
         fun type(type: String?) = book("Book").acquisitionChoices.first().let { choice ->
             val mediaType = type?.split("/")?.let { CatalogueMediaType(it[0], it[1], emptyMap()) }
@@ -44,7 +57,8 @@ class CatalogueBookModelsTest {
         assertEquals("Kindle (AZW3)", catalogueFormatName("application/x-azw3"))
         assertEquals("TXT", catalogueFormatName("text/plain"))
         assertEquals("HTML", catalogueFormatName("text/html"))
-        assertEquals("FICTIONBOOK", catalogueFormatName("application/x-fictionbook+xml"))
+        assertEquals("FB2", catalogueFormatName("application/x-fictionbook+xml"))
+        assertEquals("DOCX", catalogueFormatName("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
         assertEquals("RTF", catalogueFormatName("application/rtf"))
     }
     @Test fun catalogue_labels_are_preserved_without_clamping_and_selection_rejects_unopenable() {

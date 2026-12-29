@@ -26,7 +26,7 @@ internal fun arpabetToMisaki(phones: List<String>, british: Boolean): String? {
     val vowels = if (british) VOWELS_GB else VOWELS_US
     class Phone(val text: String, val vowel: Boolean, val stress: Char?)
     val mapped = phones.mapIndexed { i, arpa ->
-        val base = arpa.trimEnd('0', '1', '2')
+        val base = arpa.trimEnd { it in '0'..'2' }
         val stress = arpa.getOrNull(base.length)
         val vowel = vowels[base]
         when {
@@ -61,19 +61,25 @@ internal fun arpabetToMisaki(phones: List<String>, british: Boolean): String? {
 }
 
 /**
- * CMUdict's `cmudict.dict` (https://github.com/cmusphinx/cmudict, BSD-2-Clause) -> word to
- * misaki phonemes. Keeps the first pronunciation of each word, skips `word(2)` variants
- * and `#` comments, and words [skip] says are already known.
+ * CMUdict's `cmudict.dict` (https://github.com/cmusphinx/cmudict, BSD-2-Clause), converted
+ * to misaki phonemes on lookup. Keeps the first convertible pronunciation of each word,
+ * skips `word(2)` variants and `#` comments, and words [skip] says are already known.
  */
-internal fun parseCmudict(text: String, british: Boolean, skip: (String) -> Boolean): Map<String, String> {
-    val out = HashMap<String, String>()
-    for (raw in text.lineSequence()) {
-        val line = raw.substringBefore('#').trim()
-        if (line.isEmpty()) continue
-        val parts = line.split(' ')
-        val word = parts[0]
-        if ('(' in word || word in out || skip(word)) continue
-        arpabetToMisaki(parts.drop(1), british)?.let { out[word] = it }
+internal class Cmudict(text: String, private val british: Boolean, skip: (String) -> Boolean) {
+    private val pronunciations = HashMap<String, String>()
+
+    init {
+        for (raw in text.lineSequence()) {
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty()) continue
+            val word = line.substringBefore(' ')
+            if ('(' in word || pronunciations[word]?.let(::decode) != null || skip(word)) continue
+            pronunciations[word] = line.substringAfter(' ', "")
+        }
     }
-    return out
+
+    operator fun get(word: String): String? = pronunciations[word]?.let(::decode)
+
+    private fun decode(phones: String): String? =
+        arpabetToMisaki(if (phones.isEmpty()) emptyList() else phones.split(' '), british)
 }

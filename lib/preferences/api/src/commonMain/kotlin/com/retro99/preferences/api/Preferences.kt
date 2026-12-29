@@ -159,6 +159,8 @@ sealed class PreferencesKey(val name: String) {
     data object SelectionMenuShortcuts : PreferencesKey("SelectionMenuShortcuts")
     data object SelectionMenuOpening : PreferencesKey("SelectionMenuOpening")
     data object SelectionMenuPreview : PreferencesKey("SelectionMenuPreview")
+    /** "off" hides the "Who is this?" X-Ray strip in the selection menu; absent means shown. */
+    data object SelectionMenuXRay : PreferencesKey("SelectionMenuXRay")
     /** The web translator ("google" or "deepl"); absent means Google Translate. */
     data object WebTranslator : PreferencesKey("WebTranslator")
     /** Whether the selection card offers Translate; absent means on. */
@@ -224,6 +226,9 @@ sealed class PreferencesKey(val name: String) {
 
     /** The last problem each extra sync destination (KOReader sync) reported, by destination id, so it shows at app start; cleared by a run that succeeds. */
     data object SyncDestinationIssues : PreferencesKey("SyncDestinationIssues")
+
+    /** The running day of sync runs for the daily analytics summary; this device only. */
+    data object SyncDailyTotals : PreferencesKey("SyncDailyTotals")
 
     /** The audio file of a multi-file narration chapter a position was saved in (Android Auto), for the same chapter and time; this device only. */
     data class NarrationAudioFile(val serverId: String, val bookUuid: String) :

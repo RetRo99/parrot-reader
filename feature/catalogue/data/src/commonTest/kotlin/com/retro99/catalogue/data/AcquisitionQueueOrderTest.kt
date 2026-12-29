@@ -241,7 +241,7 @@ class AcquisitionQueueOrderTest {
     @Test
     fun `retry and dismiss are each offered for their own failures only`() = runTest {
         val retryable = setOf(AcquisitionFailureReason.Connection, AcquisitionFailureReason.Storage, AcquisitionFailureReason.Refused)
-        val dismissible = setOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)
+        val dismissible = setOf(AcquisitionFailureReason.TooLarge, AcquisitionFailureReason.ConversionTooLarge, AcquisitionFailureReason.Invalid, AcquisitionFailureReason.Protected)
         AcquisitionFailureReason.entries.forEachIndexed { index, reason ->
             // Given
             val harness = QueueHarness(backgroundScope)

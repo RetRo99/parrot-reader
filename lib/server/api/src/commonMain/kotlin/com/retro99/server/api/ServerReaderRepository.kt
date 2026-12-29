@@ -1,7 +1,11 @@
 package com.retro99.server.api
 
+import com.github.michaelbull.result.fold
 import com.retro99.base.result.AppResult
 import com.retro99.base.result.CompletableResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -66,6 +70,17 @@ interface ServerReaderRepository {
      * @return The position from the server, or null if not found
      */
     suspend fun getRemotePosition(bookUuid: String): AppResult<ServerPosition?>
+
+    /**
+     * [getRemotePosition] for many books. A book is in the map when its answer is known: its position, or
+     * null when the server has none. A book whose fetch failed is left out. The default asks per book;
+     * a server that returns every position in one request overrides it.
+     */
+    suspend fun getRemotePositions(bookUuids: Collection<String>): Map<String, ServerPosition?> = coroutineScope {
+        bookUuids.map { uuid -> async { uuid to getRemotePosition(uuid) } }.awaitAll()
+            .mapNotNull { (uuid, result) -> result.fold(success = { position -> uuid to position }, failure = { null }) }
+            .toMap()
+    }
 }
 
 /**

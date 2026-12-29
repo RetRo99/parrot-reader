@@ -155,29 +155,73 @@ val releaseSymbols = layout.buildDirectory.dir("wasm-release-symbols")
 tasks.withType<org.jetbrains.kotlin.gradle.targets.wasm.binaryen.BinaryenExec>().configureEach {
     val symbols = releaseSymbols.get().asFile
     outputs.dir(symbols)
-    // After the optimisations, so the indexes are those of the shipped file.
+    // After the optimisations, so the indexes are those of the shipped file. --minimize-rec-groups comes
+    // last of the passes: Kotlin's own pipeline leaves the types in a few huge recursion groups and any
+    // later pass keeps them, and splitting them takes 1.27 MB off the main .wasm (25,060,024 to 23,785,805
+    // bytes, QA-BUG-2994; web/tools/wasm-breakdown.mjs, docs/manual-qa-evidence/2026-12-05/web-wasm-size/).
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
     perFileBinaryenArguments.putAll(
         inputFiles.elements.map { files ->
-            files.associate { it.asFile to listOf("--symbolmap=" + symbols.resolve(it.asFile.nameWithoutExtension + ".symbols.txt").absolutePath) }
+            files.associate { it.asFile to listOf("--minimize-rec-groups", "--symbolmap=" + symbols.resolve(it.asFile.nameWithoutExtension + ".symbols.txt").absolutePath) }
         },
     )
 }
 // The map is named after the served .wasm (its name is a hash of its content, and a trace shows it).
+val postHogCliKey = providers.environmentVariable("POSTHOG_CLI_API_KEY")
+    .orElse(providers.gradleProperty("parrot.posthogCliApiKey"))
+val postHogCliHost = providers.gradleProperty("parrot.posthogCliHost").orElse("https://eu.posthog.com")
+val postHogCliProjectId = providers.gradleProperty("parrot.posthogCliProjectId").orElse("314294")
+val postHogCliExecutable = providers.gradleProperty("parrot.posthogCliExecutable").orElse("posthog-cli")
 tasks.named("wasmJsBrowserDistribution") {
     val symbols = releaseSymbols.get().asFile
     val release = webRelease
+    val cliKey = postHogCliKey
+    val cliHost = postHogCliHost
+    val cliProjectId = postHogCliProjectId
+    val cliExecutable = postHogCliExecutable
     doLast {
         val folder = outputs.files.files.first { it.isDirectory }
         val wasm = folder.listFiles { file -> file.name.endsWith(".wasm") }!!.maxBy { it.length() }
         val map = symbols.listFiles { file -> file.name.endsWith(".symbols.txt") }!!.single()
         val target = folder.parentFile.resolve("release-symbols").apply { mkdirs() }
         map.copyTo(target.resolve(wasm.name + ".symbols.txt"), overwrite = true)
-        // The scripts' source maps are for developer tools only: in a release they are kept beside the
-        // symbol map, not served (docs/web-before-release.txt item 19; web/tools/release-check.mjs checks).
-        if (release) folder.walkTopDown().filter { it.isFile && it.name.endsWith(".map") }.toList().forEach {
-            it.copyTo(target.resolve("source-maps/" + it.relativeTo(folder).invariantSeparatorsPath), overwrite = true)
-            it.delete()
+        // The scripts' source maps are for developer tools and PostHog error tracking only: in a
+        // release they are injected and uploaded when credentials are present, kept beside the
+        // symbol map, never served, and dangling sourceMappingURL comments are stripped
+        // (docs/web-before-release.txt item 19; web/tools/release-check.mjs checks).
+        if (release) {
+            val token = cliKey.orNull?.takeIf { it.isNotBlank() }
+            if (token == null) {
+                logger.warn("PostHog: web source maps were NOT uploaded (no POSTHOG_CLI_API_KEY or parrot.posthogCliApiKey). Release JS traces stay unreadable in PostHog.")
+            } else {
+                try {
+                    val process = ProcessBuilder(cliExecutable.get(), "sourcemap", "process", "--directory", folder.absolutePath)
+                        .apply {
+                            environment()["POSTHOG_CLI_TOKEN"] = token
+                            environment()["POSTHOG_CLI_ENV_ID"] = cliProjectId.get()
+                            environment()["POSTHOG_CLI_HOST"] = cliHost.get()
+                            redirectErrorStream(true)
+                        }
+                        .start()
+                    val output = process.inputStream.bufferedReader().readText()
+                    val exit = process.waitFor()
+                    if (exit != 0) {
+                        logger.warn("PostHog: web source maps were NOT uploaded (posthog-cli exited with $exit): $output")
+                    }
+                } catch (error: Exception) {
+                    logger.warn("PostHog: web source maps were NOT uploaded (${error.message}). Release JS traces stay unreadable in PostHog.")
+                }
+            }
+            folder.walkTopDown().filter { it.isFile && it.name.endsWith(".map") }.toList().forEach {
+                it.copyTo(target.resolve("source-maps/" + it.relativeTo(folder).invariantSeparatorsPath), overwrite = true)
+                it.delete()
+            }
+            val sourceMapComment = Regex("""(?m)^//# sourceMappingURL=.*\.map[ \t]*\r?\n?""")
+            folder.walkTopDown().filter { it.isFile && (it.name.endsWith(".js") || it.name.endsWith(".mjs")) }.forEach { script ->
+                val text = script.readText()
+                val cleaned = sourceMapComment.replace(text, "")
+                if (cleaned != text) script.writeText(cleaned)
+            }
         }
     }
 }
@@ -194,6 +238,8 @@ tasks.named<Copy>("wasmJsProcessResources") {
     val dictionary = rootProject.file("lib/dictionary/src/commonMain/composeResources/files/english.sqlite")
     exclude(dictionaryPath)
     inputs.file(dictionary)
+    val asyncifyWasm = rootProject.layout.buildDirectory.file("wasm/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm")
+    inputs.file(asyncifyWasm)
     doLast {
         val first = destinationDir.resolve(dictionaryPath)
         first.parentFile.mkdirs()
@@ -201,6 +247,12 @@ tasks.named<Copy>("wasmJsProcessResources") {
         val half = bytes.size / 2
         first.outputStream().use { it.write(bytes, 0, half) }
         first.resolveSibling("english.sqlite.part2").outputStream().use { it.write(bytes, half, bytes.size - half) }
+        // voice-worker.mjs joins these two for onnxruntime (env.wasm.wasmBinary); web/tools/launch-check.mjs needs both.
+        val asyncify = asyncifyWasm.get().asFile.readBytes()
+        val ortDirectory = destinationDir.resolve("ort-1.30.0").also { it.mkdirs() }
+        val asyncifyHalf = asyncify.size / 2
+        ortDirectory.resolve("ort-wasm-simd-threaded.asyncify.wasm.part1").outputStream().use { it.write(asyncify, 0, asyncifyHalf) }
+        ortDirectory.resolve("ort-wasm-simd-threaded.asyncify.wasm.part2").outputStream().use { it.write(asyncify, asyncifyHalf, asyncify.size - asyncifyHalf) }
     }
     inputs.property("webRelease", webRelease)
     inputs.property("appVersion", "$appVersionName ($appVersionCode)")
@@ -215,7 +267,11 @@ tasks.named<Copy>("wasmJsProcessResources") {
     }
     // onnxruntime-web for the Kokoro voice, outside the bundle (voice-pack.mjs imports it from here).
     from(rootProject.layout.buildDirectory.dir("wasm/node_modules/onnxruntime-web/dist")) {
-        include("ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm")
+        // The JSPI build (ort.jspi.*) is the WebGPU runtime: the others are over the host's 25 MiB file limit.
+        include("ort.wasm.min.mjs", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm",
+            "ort.jspi.min.mjs", "ort-wasm-simd-threaded.jspi.mjs", "ort-wasm-simd-threaded.jspi.wasm")
+        // The asyncify build (WebGPU without JSPI, desktop Safari): its .wasm is 26.8 MB, so it is written in two parts below.
+        include("ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs")
         into("ort-1.30.0")
     }
     from(rootProject.layout.buildDirectory.dir("wasm/node_modules/@breezystack/lamejs")) {

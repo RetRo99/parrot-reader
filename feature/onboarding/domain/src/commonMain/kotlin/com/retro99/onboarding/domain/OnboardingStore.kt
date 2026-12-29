@@ -111,10 +111,11 @@ class OnboardingStore(private val prefs: Preferences) {
     }
 
     /**
-     * A returning user signed in to Parrot Cloud from the start chooser: setup is over without its steps. Patches the saved
+     * Setup is over without its steps: a returning user signed in to Parrot Cloud from the start chooser, or a book was
+     * opened from another app during setup (QA-BUG-NEW-setup-open-1). Patches the saved
      * setup (or writes one) so `finished` is true; nothing else saved is touched.
      */
-    fun markFinishedBySignIn(nowMs: Long) {
+    fun markFinishedWithoutSteps(nowMs: Long) {
         val obj = savedObject() ?: JsonObject(mapOf("stepId" to JsonPrimitive(StepId.Welcome.id)))
         if (obj.bool("finished") == true) return
         val patched = JsonObject(obj + mapOf("finished" to JsonPrimitive(true), "finishedAtMs" to JsonPrimitive(nowMs)))

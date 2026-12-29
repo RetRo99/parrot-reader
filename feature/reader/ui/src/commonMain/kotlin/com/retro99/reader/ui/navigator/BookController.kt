@@ -316,6 +316,9 @@ interface BookController : AutoCloseable {
     fun clearSelection() = Unit
 
     /** Runs a page script in the current chapter; the raw result, or null. */
+    /** Wait for a pending reflow to finish before measuring a saved word's page. */
+    suspend fun awaitPageLayout() = Unit
+
     suspend fun runPageScript(script: String): String? = null
 
     /**

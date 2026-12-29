@@ -90,12 +90,13 @@ import com.retro99.base.ui.compose.clipFill
 fun DropToAdd(modifier: Modifier = Modifier) {
     val importEpub: ImportEpubUseCase = koinInject()
     val autoBackup: AutoBackupCoordinator = koinInject()
+    val analytics: com.retro99.analytics.api.Analytics = koinInject()
     val library: LibraryBooksDatabase = koinInject()
     val deepLinks: DeepLinkHandler = koinInject()
     val scope = rememberCoroutineScope()
     var dragged by remember { mutableIntStateOf(0) }
     val drops = remember {
-        DroppedBooks(scope, importEpub, autoBackup, library, deepLinks).also { drops ->
+        DroppedBooks(scope, importEpub, autoBackup, analytics, library, deepLinks).also { drops ->
             watchDrops(over = { dragged = it }, gone = { dragged = 0 }, dropped = { files -> drops.add(files.toList().map { PlatformFile(WebFile.FileWrapper(it)) }) })
         }
     }
@@ -120,6 +121,7 @@ private class DroppedBooks(
     private val scope: CoroutineScope,
     private val importEpub: ImportEpubUseCase,
     private val autoBackup: AutoBackupCoordinator,
+    private val analytics: com.retro99.analytics.api.Analytics,
     private val library: LibraryBooksDatabase,
     private val deepLinks: DeepLinkHandler,
 ) {
@@ -163,6 +165,7 @@ private class DroppedBooks(
                             return@onOk
                         }
                         added++
+                        analytics.logEvent(com.retro99.analytics.api.BookAnalyticsEvent.BookImported(bookUuid = imported.libraryBookId))
                         autoBackup.onBookImported(imported.libraryBookId, imported.mediaType)
                     }
                     .onErr { error ->

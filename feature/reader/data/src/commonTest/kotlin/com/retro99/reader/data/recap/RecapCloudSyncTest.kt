@@ -31,7 +31,7 @@ class RecapCloudSyncTest {
         val account = MutableStateFlow<String?>("account-a")
         override fun accountId() = account.value
         override fun observeAccountId() = account
-        override fun isSignedIn() = account.value != null
+        override suspend fun isSignedIn() = account.value != null
         override fun observeSignedIn() = flowOf(true)
         override suspend fun accessToken() = "test-token"
         override suspend fun refreshedAccessToken() = "test-token"

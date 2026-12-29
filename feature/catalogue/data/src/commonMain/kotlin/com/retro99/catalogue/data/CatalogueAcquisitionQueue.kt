@@ -20,6 +20,7 @@ import com.retro99.database.api.catalogue.CatalogueAcquisitionEntity
 import com.retro99.database.api.catalogue.CatalogueAcquisitionsDatabase
 import com.retro99.database.api.catalogue.CatalogueBookSourcesDatabase
 import com.retro99.server.api.CatalogueAcquisitionLocator
+import com.retro99.server.api.catalogueFileExtension
 import com.retro99.server.api.CatalogueTrack
 import com.retro99.server.api.CatalogueTracksOutcome
 import com.retro99.server.api.CatalogueWorkController
@@ -419,7 +420,7 @@ class CatalogueAcquisitionQueue internal constructor(
                 tracks != null -> worker.downloadTracks(profileId, row.sourceId, tracks, trackBase, held, report)
                 else -> worker.download(profileId, row.sourceId, locator, partPath, onProgress = report)
             }
-            when (download) {
+            val audioExtension = when (download) {
                 is DownloadStep.Failed -> {
                     keepFinished = tracks != null && download.reason == AcquisitionFailureReason.Connection
                     fail(profileId, requestId, download.reason) { failed ->
@@ -437,12 +438,14 @@ class CatalogueAcquisitionQueue internal constructor(
                         downloaded.copy(bytesSoFar = download.bytes, expectedSizeBytes = download.declaredLength ?: download.bytes)
                     }
                     if (moved !is Advance.Moved) return
+                    download.audioExtension
                 }
             }
 
             // Every track must pass before anything is added: one that does not fails the whole book.
-            val staged = onDisk.map { part ->
-                when (val check = worker.checkAndStage(part, row.representationKey)) {
+            val staged = onDisk.mapIndexed { index, part ->
+                val key = tracks?.get(index)?.locator?.publicationKey ?: row.publicationKey
+                when (val check = worker.checkAndStage(part, row.representationKey, audioExtension ?: catalogueFileExtension(key))) {
                     is CheckStep.Failed -> {
                         fail(profileId, requestId, check.reason)
                         return
@@ -458,8 +461,13 @@ class CatalogueAcquisitionQueue internal constructor(
             } else {
                 first.contentHash
             }
+            val recoveryHash = first.originalContentHash ?: contentHash
             val adding = advance(profileId, requestId, AcquisitionEvent.CheckPassed) { checked ->
-                checked.copy(stagingPath = first.path, localHash = contentHash, bytesSoFar = sizeBytes)
+                checked.copy(
+                    stagingPath = first.path,
+                    localHash = recoveryHash,
+                    bytesSoFar = if (first.originalContentHash == null) sizeBytes else checked.bytesSoFar,
+                )
             }
             if (adding !is Advance.Moved) return
 
@@ -475,6 +483,7 @@ class CatalogueAcquisitionQueue internal constructor(
                 catalogueName = row.catalogueName,
                 title = row.title,
                 moreTrackPaths = staged.drop(1).map { it.path },
+                originalContentHash = first.originalContentHash,
             )
             when (val added = adder.add(profileId, book)) {
                 is CatalogueBookAddResult.Added -> {
@@ -484,7 +493,7 @@ class CatalogueAcquisitionQueue internal constructor(
                     // this is not stopped by a cancel: a book must not be left without the
                     // record of where it came from.
                     withContext(NonCancellable) {
-                        finishAdded(profileId, row.copy(localHash = contentHash), added.libraryBookId)
+                        finishAdded(profileId, row.copy(localHash = recoveryHash), added.libraryBookId)
                         if (added.newlyAdded) {
                             newEditions.emit(CatalogueAddition(profileId, added.libraryBookId, row.title, row.catalogueName))
                         }

@@ -229,6 +229,8 @@ private val SAFE_STRING_KEYS = setOf(
     "tip_reason",
     "urgency",
     "result",
+    // SyncAnalyticsEvent.DailySummary buckets.
+    "run_count_bucket", "failed_run_count_bucket", "pushed_change_count_bucket", "pulled_change_count_bucket",
 )
 
 private val SAFE_SERVER_TYPE_KEYS = setOf("server_type", "previous_server_type")
@@ -327,7 +329,7 @@ private val SAFE_LONG_KEYS = setOf(
     "reading_duration_ms",
     "duration_ms",
     "download_duration_ms",
-    "routine_dirty_wait_ms", "routine_interval_ms",
+    "routine_dirty_wait_ms", "routine_interval_ms", "max_duration_ms",
 )
 
 /** Sync run counts (QA-BUG-2200): Int, a count, never an identifier. */
@@ -364,7 +366,10 @@ private val PRODUCT_ENUM_DIMENSIONS = mapOf(
     // The setup voices (OnboardingEventMapper): the first three by name, then every reader voice as kind_number.
     "voice" to setOf("ava", "theo", "mira") + (0..27).map { "kokoro_$it" } + (0..9).map { "supertonic_$it" },
     "plan" to setOf("free", "plus", "other"),
+    // BillingAnalyticsEvent.LimitReached.
+    "limit_type" to setOf("cloud_storage", "cloud_sync_daily", "recap_daily", "saved_items"),
     "from" to setOf("welcome", "book", "voice", "look", "plan", "done"),
+    "exit" to setOf("completed", "skipped", "signed_in"),
     "theme" to setOf("night", "day", "eink"),
     "reason" to setOf("device", "system", "user", "network", "storage", "cancelled", "other"),
     "usage_mode" to setOf("reading", "audiobook", "readaloud", "tts"),

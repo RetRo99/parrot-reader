@@ -36,7 +36,10 @@ internal class TtsPreparedLiveAudioSaveQueue(
     private val worker = scope.launch {
         for (entry in channel) {
             try {
-                if (isCurrent(entry.generation) && stillOnDevice(entry.save.id)) {
+                val current = isCurrent(entry.generation)
+                val onDevice = current && stillOnDevice(entry.save.id)
+                if (!(current && onDevice)) TtsTrace.log("save.skip", "idx" to entry.save.sentenceIndex, "why" to if (!current) "generation" else "book-not-on-device")
+                if (current && onDevice) {
                     save(
                         entry.save,
                         { isCurrent(entry) },
@@ -57,14 +60,17 @@ internal class TtsPreparedLiveAudioSaveQueue(
     }
 
     /** True only when admitted; a full queue drops the new save and immediately unpins it. */
-    fun tryEnqueue(save: TtsPreparedLiveAudioSave): Boolean = synchronized(lock) {
-        if (!enabled) return false
+    fun tryEnqueue(
+        save: TtsPreparedLiveAudioSave,
+        writeToken: TtsPreparedChapterWriteCoordinator.Token = writes.token(save.id),
+    ): Boolean = synchronized(lock) {
+        if (!enabled || !writes.isCurrent(save.id, writeToken)) return false
         try {
             cache.pin(save.wav)
         } catch (_: Exception) {
             return false
         }
-        val entry = Entry(save, generation, writes.token(save.id))
+        val entry = Entry(save, generation, writeToken)
         if (channel.trySend(entry).isSuccess) return true
         entry.release()
         false
@@ -112,7 +118,7 @@ internal class TtsPreparedLiveAudioSaveQueue(
     }
 
     /**
-     * RA-51: asked after the save's token was taken (at offer). A delete before then has
+     * RA-51: asked after the save's token was taken. A delete before then has
      * already taken the book off the device; one after it bumps the book generation, so the
      * write is skipped. An unreadable answer keeps the save, as the app-start sweep keeps rows.
      */

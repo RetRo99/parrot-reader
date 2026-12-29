@@ -214,6 +214,22 @@ class ReaderSavedTranslationTest {
         assertNull(reader.state.selection)
     }
 
+    // QA-BUG-3140: the web reader area flips by a pixel while a selection shows and re-reports the same page each time.
+    @Test
+    fun theSamePageReportedAgainKeepsTheSelectionAndANewPageDropsIt() = runTest {
+        val reader = Reader(backgroundScope)
+        reader.startMenu(SelectionOpening.Menu)
+        runCurrent()
+        reader.moveTo("chapter.xhtml", progression = 0.2708, number = 19)
+        select(reader, PageText("word"))
+
+        reader.moveTo("chapter.xhtml", progression = 0.2653, number = 19)
+        assertEquals("word", reader.state.selection?.text?.quote)
+
+        reader.moveTo("chapter.xhtml", progression = 0.2653, number = 20)
+        assertNull(reader.state.selection)
+    }
+
     @Test
     fun returningAppliesTheNewPreviewAndShortcutOrderToTheCurrentMenu() = runTest {
         val reader = Reader(backgroundScope)
@@ -481,6 +497,22 @@ class ReaderSavedTranslationTest {
     }
 
     @Test
+    fun savingANoteOpenedFromTheSelectionMenuLeavesNoSelectionAndNoMenu() = runTest {
+        val reader = Reader(backgroundScope)
+        reader.startMenu(SelectionOpening.Menu)
+        runCurrent()
+        select(reader, PageText("word", before = "first "))
+        reader.items.handle(SavedAction.NoteSelection)
+        runCurrent()
+        val draft = requireNotNull(reader.state.selectionNoteDraft)
+        reader.items.handle(SavedAction.SaveNote(draft.item.id, "kept"))
+        runCurrent()
+        assertEquals("kept", reader.stored.value.single().note)
+        assertNull(reader.state.selectionNoteDraft)
+        assertNull(reader.state.selection) // QA-BUG-3214: the selection menu came back over the still-selected text
+    }
+
+    @Test
     fun clearingAnExistingSelectionNoteKeepsTheHighlightAndEmptyNewNotesWriteNothing() = runTest {
         val reader = Reader(backgroundScope)
         reader.startMenu(SelectionOpening.Note)
@@ -557,6 +589,49 @@ class ReaderSavedTranslationTest {
         assertNull(reader.state.selection)
     }
 
+    private fun xrayVoice() = mockk<TtsController>(relaxed = true) {
+        every { bilingualHints } returns emptyFlow()
+        every { wordState } returns emptyFlow()
+        every { wordFailures } returns emptyFlow()
+    }
+
+    private suspend fun TestScope.xrayLookups(shown: Boolean): Int {
+        val reader = Reader(backgroundScope, voice = xrayVoice())
+        var asked = 0
+        coEvery { reader.xray.card(any(), any(), any(), any(), any(), any(), any()) } answers { asked++; null }
+        reader.startMenu(SelectionOpening.Menu)
+        reader.configureXRay(shown)
+        runCurrent()
+        select(reader, PageText("Alice"))
+        return asked
+    }
+
+    @Test
+    fun theXRayLookupRunsWhenTheMenuShowsIt() = runTest { assertEquals(1, xrayLookups(shown = true)) }
+
+    @Test
+    fun theXRayLookupIsSkippedWhenTheMenuHidesIt() = runTest { assertEquals(0, xrayLookups(shown = false)) }
+
+    @Test
+    fun theXRayFirstAppearanceJumpGoesThroughTheSharedReaderJump() = runTest {
+        val reader = Reader(backgroundScope, voice = xrayVoice())
+        val first = com.retro99.reader.domain.xray.XRayPlace("chapter-1.xhtml", 0.25, 10)
+        coEvery { reader.xray.card(any(), any(), any(), any(), any(), any(), any()) } returns
+            com.retro99.reader.domain.xray.XRayCard("Alice", 3, first, emptyList(), emptyList())
+        reader.startMenu(SelectionOpening.Menu)
+        runCurrent()
+        select(reader, PageText("Alice"))
+
+        reader.items.handle(SavedAction.XRayJumpToFirst)
+        runCurrent()
+
+        // navigate is the reader's goToSaved: it leaves the return point and the way-back pill (QA-BUG-3001).
+        val jump = reader.jumps.single()
+        assertEquals("chapter-1.xhtml", jump.href)
+        assertEquals(0.25, jump.progression)
+        assertNull(reader.state.selection)
+    }
+
     private suspend fun TestScope.select(reader: Reader, text: PageText) {
         reader.native = text
         reader.events.emit(true)
@@ -586,6 +661,8 @@ class ReaderSavedTranslationTest {
         var native: PageText? = null
         var nativeReads = 0
         val listenRequests = mutableListOf<Pair<String, String>>()
+        val jumps = mutableListOf<com.retro99.reader.ui.reader.ReaderSearchResult>()
+        val xray = mockk<com.retro99.reader.domain.xray.BookXRay>()
         val stored = MutableStateFlow<List<SavedItem>>(emptyList())
         var writes = 0
         private val repository = mockk<SavedItemsRepository>(relaxed = true) {
@@ -603,7 +680,7 @@ class ReaderSavedTranslationTest {
         val handoff = mockk<TextHandoffActions>(relaxed = true) {
             every { showsBuiltInDefinition } returns true
         }
-        private val controller = mockk<BookController>(relaxed = true) {
+        val controller = mockk<BookController>(relaxed = true) {
             every { selectionChanges } returns events
             coEvery { selectionForToolbar() } coAnswers { nativeReads++; native }
             every { clearSelection() } answers { native = null }
@@ -632,12 +709,15 @@ class ReaderSavedTranslationTest {
         }
         private val languageSettings = LanguageModeSettings(preferences)
         private val menu = SelectionMenuSettings(preferences)
-        private var position: PositionUiModel? = null
+        var position: PositionUiModel? = null
+        var isClosing = false
 
         fun configure(
             opening: SelectionOpening, preview: SelectionMenuPreview = SelectionMenuPreview.None,
             shortcuts: List<SelectionShortcut> = menu.current.shortcuts,
         ) = menu.save(menu.current, menu.current.copy(opening = opening, preview = preview, shortcuts = shortcuts))
+
+        fun configureXRay(shown: Boolean) = menu.save(menu.current, menu.current.copy(xray = shown))
 
         fun startMenu(opening: SelectionOpening, preview: SelectionMenuPreview = SelectionMenuPreview.None) {
             state = state.copy(selection = null)
@@ -648,8 +728,8 @@ class ReaderSavedTranslationTest {
             items.start("server", "book")
         }
 
-        fun moveTo(href: String, progression: Double) {
-            val newPosition = requireNotNull(position).copy(href = href, progression = progression)
+        fun moveTo(href: String, progression: Double, number: Int? = null) {
+            val newPosition = requireNotNull(position).copy(href = href, progression = progression, position = number)
             position = newPosition
             items.onPageChanged(newPosition)
         }
@@ -669,11 +749,12 @@ class ReaderSavedTranslationTest {
                     bookAuthor = null,
                     isListening = false,
                     bookLanguage = language,
+                    isClosing = isClosing,
                     chapterTitleFor = { _, _ -> null },
                 )
             },
             listeningSentence = { null },
-            navigate = {},
+            navigate = { jumps += it },
             openSearch = {},
             observeBookItems = mockk { every { this@mockk(any(), any()) } returns stored },
             saveItems = SaveSavedItemsUseCase(repository),
@@ -685,8 +766,8 @@ class ReaderSavedTranslationTest {
             pendingJump = PendingSavedJump(),
             onError = { error, _ -> throw error },
             dictionary = dictionary,
-            xray = mockk(),
-            bookFilePath = { null },
+            xray = xray,
+            bookFilePath = { "book.epub" },
             handoff = handoff,
             tts = { voice },
             translator = translator,

@@ -95,6 +95,8 @@ class OnboardingStartupTest {
         "ActiveProfileId", "AnalyticsFirstLaunch", "ThemeMode", "UserProfiles", "app_preference_sync_provenance", "InstallationDeviceId",
         // install-referrer run, 2026-11-28: written a moment after first launch, once the install's source was sent.
         "InstallAttributionDone",
+        // POCO X8 Pro, 2026-12-10: the launch's sync run stores its day's totals before the gate reads the keys (QA-BUG-NEW-onboarding-skip-1).
+        "SyncDailyTotals",
         "user_default_DatabaseSchemaVersion", "user_default_RegisteredServers", "user_default_ServerCredentials",
     )
     private val measuredAndroidKeys = measuredWebKeys + "UsageDataSharing"
@@ -118,6 +120,20 @@ class OnboardingStartupTest {
 
     @Test
     fun `a truly fresh launch shows setup`() = assertTrue(shouldShowOnboarding(freshLaunch(), openLibrary = false, debugForce = false, platform = FreshKeyPlatform.Android))
+
+    @Test
+    fun `a fresh launch whose first sync stored its daily totals shows setup`() {
+        // The POCO's first launch (2026-12-10): these keys and nothing else, and it opened the old Welcome.
+        val prefs = InMemoryPreferences().also { p ->
+            listOf(
+                "ActiveProfileId", "AnalyticsFirstLaunch", "InstallAttributionDone", "SyncDailyTotals", "UsageDataSharing", "UserProfiles",
+                "app_preference_sync_provenance", "user_default_DatabaseSchemaVersion", "user_default_ServerCredentials",
+            ).forEach { p.putString(PreferencesKey.Named(it), "x") }
+            p.putString(PreferencesKey.Named("ThemeMode"), "system")
+            p.putString(PreferencesKey.Named("user_default_RegisteredServers"), LOCAL_ONLY)
+        }
+        assertTrue(shouldShowOnboarding(prefs, openLibrary = false, debugForce = false, platform = FreshKeyPlatform.Android))
+    }
 
     @Test
     fun `onboarding's own keys alone do not make an install used`() {

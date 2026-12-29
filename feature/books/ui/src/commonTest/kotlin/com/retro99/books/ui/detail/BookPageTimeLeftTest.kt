@@ -24,6 +24,22 @@ class BookPageTimeLeftTest {
     }
 
     @Test
+    fun `a read-along keeps its narration length whichever chapter the saved place is in`() {
+        // Given: the reporter's book, 7:20:27 of narration; the saved place is in a 35 min chapter, then a 57 min one
+        val narration = 26_427_774L
+        // Then
+        assertEquals(narration, bookPageDurationMs(savedMs = 35 * MINUTE, bookMs = null, fileMs = narration))
+        assertEquals(narration, bookPageDurationMs(savedMs = 57 * MINUTE, bookMs = null, fileMs = narration))
+    }
+
+    @Test
+    fun `an audiobook without a file length keeps the saved or server length`() {
+        assertEquals(5 * MINUTE, bookPageDurationMs(savedMs = 5 * MINUTE, bookMs = 9 * MINUTE, fileMs = null))
+        assertEquals(9 * MINUTE, bookPageDurationMs(savedMs = null, bookMs = 9 * MINUTE, fileMs = null))
+        assertNull(bookPageDurationMs(null, null, null))
+    }
+
+    @Test
     fun `no length means no estimate`() {
         assertNull(bookPageTimeLeftMs(durationMs = null, bookTimeMs = 0, fraction = 0.5, speed = 1f))
         assertNull(bookPageTimeLeftMs(durationMs = 0, bookTimeMs = 0, fraction = 0.5, speed = 1f))

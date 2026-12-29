@@ -244,15 +244,18 @@ internal fun speechRate(rate: Float): Float {
 private const val FAST_RATE_SLOPE = 5.5f
 
 /** Personal Voice needs its own authorization (not in v1); novelty voices are not for books. */
+private fun AVSpeechSynthesisVoice.isOffered(): Boolean =
+    (voiceTraits and (AVSpeechSynthesisVoiceTraitIsNoveltyVoice or AVSpeechSynthesisVoiceTraitIsPersonalVoice)) == 0uL
+
 private fun offeredVoices(): List<AVSpeechSynthesisVoice> =
     AVSpeechSynthesisVoice.speechVoices()
         .filterIsInstance<AVSpeechSynthesisVoice>()
-        .filter { voice ->
-            (voice.voiceTraits and (AVSpeechSynthesisVoiceTraitIsNoveltyVoice or AVSpeechSynthesisVoiceTraitIsPersonalVoice)) == 0uL
-        }
+        .filter(AVSpeechSynthesisVoice::isOffered)
 
 private fun exactVoice(voiceId: String?): AVSpeechSynthesisVoice? =
-    voiceId?.takeIf(String::isNotBlank)?.let { id -> offeredVoices().firstOrNull { voice -> voice.identifier == id } }
+    voiceId?.takeIf(String::isNotBlank)
+        ?.let { id -> AVSpeechSynthesisVoice.voiceWithIdentifier(id) }
+        ?.takeIf(AVSpeechSynthesisVoice::isOffered)
 
 /** The default voice for the phone's language: what a book's synced "system" voice means here. */
 private fun languageDefaultVoice(): AVSpeechSynthesisVoice? =
@@ -294,7 +297,7 @@ private const val QUALITY_NORMAL = 300
 private const val QUALITY_HIGH = 400
 private const val QUALITY_VERY_HIGH = 500
 
-private inline fun <T> NSLock.locked(block: () -> T): T {
+internal inline fun <T> NSLock.locked(block: () -> T): T {
     lock()
     try {
         return block()

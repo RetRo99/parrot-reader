@@ -15,6 +15,9 @@ import com.retro99.mobi.api.MobiFormat
 import com.retro99.mobi.api.MobiLimits
 import com.retro99.mobi.api.MobiMetadata
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -75,6 +78,28 @@ class MobiImportTest {
         assertEquals("$path.epub", staged)
         assertContentEquals(FakeMobiConverter.EPUB, written[staged])
         assertContentEquals(byteArrayOf(1, 2, 3), converter.inputs.single())
+    }
+
+    @Test
+    fun `conversions reserve device memory one at a time`() = runTest {
+        checker.head = FileHead(header("BOOKMOBI"), null)
+        val firstPath = stage("first.mobi")
+        val secondPath = stage("second.mobi")
+        val finish = CompletableDeferred<Unit>()
+        var memoryChecks = 0
+        fits = { memoryChecks++; true }
+        converter.beforeConversion = { finish.await() }
+        val first = async { run(firstPath) }
+        val second = async { run(secondPath) }
+        try {
+            runCurrent()
+            assertEquals(1, memoryChecks)
+        } finally {
+            finish.complete(Unit)
+        }
+        assertEquals("$firstPath.epub", first.await().get())
+        assertEquals("$secondPath.epub", second.await().get())
+        assertEquals(2, memoryChecks)
     }
 
     @Test
@@ -349,6 +374,7 @@ internal class FakeMobiConverter : MobiConverter {
     val inputs = mutableListOf<ByteArray>()
     val names = mutableListOf<String?>()
     var cancel = false
+    var beforeConversion: suspend () -> Unit = {}
     var result: MobiConversion = MobiConversion.Converted(
         EPUB,
         MobiMetadata("urn:mobi:1", "Title", emptyList(), "en", null, null, emptyList(), null, null, MobiFormat.Mobi6, false),
@@ -358,6 +384,7 @@ internal class FakeMobiConverter : MobiConverter {
         if (cancel) throw CancellationException("cancelled")
         inputs += input
         names += fileName
+        beforeConversion()
         return result
     }
 

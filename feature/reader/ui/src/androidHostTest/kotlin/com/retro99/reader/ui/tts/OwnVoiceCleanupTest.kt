@@ -34,7 +34,8 @@ class OwnVoiceCleanupTest {
 
     /** A cloud whose voice another phone deleted at revision 9. */
     private class DeletedElsewhere : OwnVoiceCloudStore {
-        override fun accountId() = "aaaaaaaa-0000-0000-0000-00000000000a"
+        override suspend fun accountId() = "aaaaaaaa-0000-0000-0000-00000000000a"
+        override fun knownAccountId() = "aaaaaaaa-0000-0000-0000-00000000000a"
         override suspend fun readState(account: String) = OwnVoiceRemoteState(9, "", deleted = true)
         override suspend fun readSample(account: String, sha256: String): ByteArray? = null
         override suspend fun uploadSample(account: String, sha256: String, wav: ByteArray) = Unit

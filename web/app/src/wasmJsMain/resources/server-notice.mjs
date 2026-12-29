@@ -111,12 +111,12 @@ function show(doc, notice) {
     box.id = "parrot-server-notice";
     box.setAttribute("role", "alert");
     box.dataset.text = notice.text;
-    box.style.cssText = "flex:none;box-sizing:border-box;width:100%;padding:12px 16px;" +
+    box.style.cssText = "flex:none;box-sizing:border-box;width:100%;max-width:100vw;padding:12px 16px;" +
         "background:#2b2b2f;color:#fff;font:15px/1.45 system-ui,sans-serif;" +
         "display:flex;gap:12px;align-items:flex-start";
     const text = doc.createElement("div");
     text.textContent = notice.text;
-    text.style.flex = "1";
+    text.style.cssText = "flex:1;min-width:0"; // min-width 0: a long word wraps instead of pushing Close out of the window
     if (notice.link) {
         const a = doc.createElement("a");
         a.href = notice.link.href;

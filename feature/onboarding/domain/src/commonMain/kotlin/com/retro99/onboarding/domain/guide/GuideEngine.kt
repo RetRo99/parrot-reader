@@ -30,6 +30,8 @@ class GuideEngine(
     private val session = mutableMapOf<String, Int>()
     private val anchors = MutableStateFlow<Set<String>>(emptySet())
     private var voiceReady = false
+    private var readerPlaybackReady = false
+    private var readerControlsPersistent = false
     private var playing = false
     private var env = GuideEnv()
     private var pending: Job? = null
@@ -52,7 +54,7 @@ class GuideEngine(
         _seenCount.value = state.seen.size
     }
 
-    private fun context() = TipContext(state.n, session, voiceReady, playing)
+    private fun context() = TipContext(state.n, session, voiceReady, playing, readerPlaybackReady, readerControlsPersistent)
 
     private fun commit(next: GuideState) {
         state = next
@@ -63,12 +65,22 @@ class GuideEngine(
 
     fun setAnchors(ids: Set<String>) {
         anchors.value = ids
-        _current.value?.takeIf { it.tip.anchor !in ids }?.let { close(DismissHow.LeftScreen) }
+        _current.value?.takeUnless { hasAnchors(it.tip, ids, showing = true) }?.let { close(DismissHow.LeftScreen) }
     }
 
     fun setVoiceReady(ready: Boolean) { voiceReady = ready }
+    fun setReaderPlaybackReady(ready: Boolean, controlsPersistent: Boolean = false) {
+        if (readerPlaybackReady == ready && readerControlsPersistent == controlsPersistent) return
+        readerPlaybackReady = ready
+        readerControlsPersistent = controlsPersistent
+        if (ready) event("reader:playback-ready")
+    }
+
     fun setPlaying(playing: Boolean) { this.playing = playing }
-    fun setEnv(env: GuideEnv) { this.env = env }
+    fun setEnv(env: GuideEnv) {
+        this.env = env
+        setAnchors(anchors.value)
+    }
 
     fun event(name: String) {
         sync()
@@ -114,7 +126,14 @@ class GuideEngine(
             .sortedBy { it.id !in state.lost }
     }
 
-    private fun eligible(trigger: String): List<Tip> = candidates(trigger).filter { it.anchor in anchors.value }
+    private fun hasAnchors(tip: Tip, ids: Set<String>, showing: Boolean = false): Boolean {
+        val inline = tip.usesInlinePlayerNote && (env.platform == GuidePlatform.Phone || env.platform == GuidePlatform.Land)
+        if (!inline) return tip.anchor in ids
+        // Once open, scrolling the settings may hide the highlighted control while the transport stays pinned.
+        return "play" in ids && "player-inline" in ids && (showing || tip.anchor in ids)
+    }
+
+    private fun eligible(trigger: String): List<Tip> = candidates(trigger).filter { hasAnchors(it, anchors.value) }
 
     private fun show(tip: Tip, trigger: String) {
         commit(state.copy(seen = state.seen + (tip.id to Seen.Shown)))
@@ -149,6 +168,14 @@ class GuideEngine(
         val missed = during.toList().also { during.clear() }
         if (how == DismissHow.LeftScreen && state.tipsOn) missed.forEach { if (it !in waiting) waiting += it }
         if (how == DismissHow.LeftScreen && state.tipsOn && pending?.isActive != true) waiting.removeFirstOrNull()?.let { schedule(it) }
+        if (how != DismissHow.Reset && how != DismissHow.TipsOff && state.tipsOn &&
+            readerControlsPersistent && eligible("reader:playback-ready").isNotEmpty()
+        ) {
+            // A persistent toolbar has no next reveal to retry Listen after earlier guidance.
+            val trigger = "reader:playback-ready"
+            if (pending?.isActive != true) schedule(trigger)
+            else if (trigger !in waiting) waiting += trigger
+        }
     }
 
     fun dismiss(how: DismissHow) = close(how)

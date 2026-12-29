@@ -1,5 +1,7 @@
 package com.retro99.saved.ui
 
+import com.retro99.books.domain.BookLength
+
 import com.retro99.base.ui.replay.noSessionReplayInReader
 import com.retro99.base.ui.replay.noSessionReplay
 import androidx.compose.foundation.background
@@ -141,6 +143,8 @@ fun SavedItemDetailSheet(
     onShareImage: (() -> Unit)? = null,
     /** The tag block; null hides it (the reader's own panel). */
     tags: SavedTagEditing? = null,
+    length: BookLength? = null,
+    entries: List<Pair<String, Long>>? = null,
 ) {
     if (item.type == SavedItemType.Word && item.word != null) {
         SavedWordDetail(item, onDismiss, onCopy, onEditNote, onRemove)
@@ -165,7 +169,7 @@ fun SavedItemDetailSheet(
             )
             val chapter = item.location.chapterTitle?.takeIf { title -> title.isNotBlank() }
                 ?: stringResource(StringRes.saved_untitled_chapter)
-            val where = item.whereText()
+            val where = item.whereText(length, entries)
             Text(
                 text = listOfNotNull(
                     chapter,

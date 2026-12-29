@@ -6,6 +6,8 @@ import com.retro99.g2p.KokoroG2p
 import com.retro99.g2p.KokoroTokens
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -29,6 +31,7 @@ class IosKokoroSynthesizerTest {
         var error: String? = null
         var blockUntilReleased = false
         val started = CompletableDeferred<Unit>()
+        val terminated = CompletableDeferred<Unit>()
         val released = AtomicInt(0)
         var closed = false
 
@@ -42,6 +45,11 @@ class IosKokoroSynthesizerTest {
             error?.let { throw IllegalStateException(it) }
             speeds += speed
             return OnnxTensorData.Floats(floatArrayOf(0.5f, -0.25f, 0f, 1f), longArrayOf(1, 4))
+        }
+
+        override fun terminate() {
+            released.store(1)
+            terminated.complete(Unit)
         }
 
         override fun close() {
@@ -85,6 +93,40 @@ class IosKokoroSynthesizerTest {
     }
 
     @Test
+    fun coldPlaybackStartsWithTheRequestedSentenceAndAccent() = runBlocking {
+        val session = FakeSession()
+        val synthesizer = IosKokoroSynthesizer(engine(session))
+
+        synthesizer.load("/pack", warmUp = false)
+        assertTrue(session.speeds.isEmpty())
+        val audio = synthesizer.synthesize("Hello.", "kokoro:21", 1.5f)
+
+        assertEquals(listOf(1.5f), session.speeds)
+        assertEquals(listOf(true), g2pLoads)
+        assertContentEquals(floatArrayOf(0.5f, -0.25f, 0f, 1f), audio.samples)
+    }
+
+    @Test
+    fun cancellingColdLoadClosesKokoroBeforeTheNextRequest() = runBlocking {
+        val abandoned = FakeSession()
+        val next = FakeSession()
+        lateinit var request: Deferred<Unit>
+        val synthesizer = IosKokoroSynthesizer(openEngine = { pack ->
+            if (opened.isEmpty()) engine(abandoned)(pack).also { request.cancel() } else engine(next)(pack)
+        })
+
+        request = async(start = CoroutineStart.LAZY) { synthesizer.load("/pack", warmUp = false) }
+        assertFailsWith<CancellationException> { request.await() }
+        assertTrue(abandoned.closed, "the completed model open belongs to the cancelled request")
+        assertFalse(synthesizer.isReady())
+        assertTrue(abandoned.speeds.isEmpty())
+
+        synthesizer.load("/pack", warmUp = false)
+        assertContentEquals(floatArrayOf(0.5f, -0.25f, 0f, 1f), synthesizer.synthesize("Hello.", null, 1f).samples)
+        synthesizer.release()
+    }
+
+    @Test
     fun loadErrorPropagates() = runBlocking {
         val synthesizer = IosKokoroSynthesizer({ throw IllegalStateException("model.int8.onnx missing") })
         val error = assertFailsWith<KokoroSynthesisException> { synthesizer.load("/pack") }
@@ -119,7 +161,11 @@ class IosKokoroSynthesizerTest {
         val request = async(Dispatchers.Default) { synthesizer.synthesize("Hello.", null, 1.5f) }
         withTimeout(5_000) { session.started.await() }
         request.cancel()
-        session.released.store(1)
+        try {
+            withTimeout(1_000) { session.terminated.await() }
+        } finally {
+            session.released.store(1)
+        }
         assertFailsWith<CancellationException> { request.await() }
         withTimeout(5_000) { synthesizer.release() }
         assertTrue(session.closed)

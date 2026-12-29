@@ -32,6 +32,8 @@ import kotlinx.serialization.json.Json
 import org.koin.core.annotation.Factory
 import org.koin.core.annotation.Provided
 import kotlin.time.Clock
+import co.touchlab.kermit.Logger
+import com.retro99.reader.domain.model.PositionDomainModel
 
 /** Both dialogs settle the exact candidates they displayed, without another network fetch. */
 @Factory
@@ -54,33 +56,42 @@ class ResolvePositionConflictUseCase(
     suspend fun useLocal(conflict: ReadingProgressResult.Conflict): CompletableResult =
         resolve(conflict, useLocal = true)
 
-    suspend fun useRemote(conflict: ReadingProgressResult.Conflict): CompletableResult =
-        resolve(conflict, useLocal = false)
+    /**
+     * [live] is the server's place fetched just now ([GetReadingProgressWithConflictUseCase.liveRemote]). The dialog showed the
+     * cached baseline; when the server has moved on since, the choice applies the server's current place, so the next pull
+     * cannot replace it with the one the person did not pick.
+     */
+    suspend fun useRemote(conflict: ReadingProgressResult.Conflict, live: PositionDomainModel? = null): CompletableResult =
+        resolve(conflict, useLocal = false, live = live)
 
     private suspend fun resolve(
         conflict: ReadingProgressResult.Conflict,
         useLocal: Boolean,
+        live: PositionDomainModel? = null,
     ): CompletableResult {
         val local = conflict.localPosition
-        val remote = conflict.remotePosition
-        if (local.bookUuid != remote.bookUuid || local.serverId != remote.serverId) {
+        val shown = conflict.remotePosition
+        val remote = live?.takeIf { !useLocal && it.bookUuid == shown.bookUuid && !it.isSameReadingPlaceAs(shown) }
+            ?.copy(serverId = shown.serverId, origin = PositionOrigin.Remote) ?: shown
+        Logger.d(tag = "BookOpenSync") { "Position conflict choice: useLocal=$useLocal, live differs from shown=${remote !== shown}" }
+        if (local.bookUuid != shown.bookUuid || local.serverId != shown.serverId) {
             return Err(AppError.NotFoundError("Conflict candidates belong to different copies"))
         }
         return try {
             val stored = positionDatabase.getPositionByBookUuid(local.bookUuid)
                 ?: return Err(AppError.NotFoundError("No local position found"))
-            val shownRevision = remote.remoteRevision
+            val shownRevision = shown.remoteRevision
             if (shownRevision != null && stored.remoteRevision?.let { it > shownRevision } == true) return changedPosition()
             // A quiet notice can rebase ordinary saves, but never a different place that just synced.
             if (stored.origin == PositionEntity.ORIGIN_REMOTE) {
                 val current = stored.toPositionDomainModel(local.serverId)
-                if (!current.isSameReadingPlaceAs(local) && !current.isSameReadingPlaceAs(remote)) return changedPosition()
+                if (!current.isSameReadingPlaceAs(local) && !current.isSameReadingPlaceAs(shown)) return changedPosition()
             }
             val staged = positionDatabase.getRemotePositionByBookUuid(local.bookUuid)
             if (staged != null) {
-                val current = staged.toPositionDomainModel(remote.serverId)
-                if (!current.isSameReadingPlaceAs(remote) || current.timestamp != remote.timestamp ||
-                    current.remoteRevision != remote.remoteRevision
+                val current = staged.toPositionDomainModel(shown.serverId)
+                if (!current.isSameReadingPlaceAs(shown) || current.timestamp != shown.timestamp ||
+                    current.remoteRevision != shown.remoteRevision
                 ) return changedPosition()
             }
             val now = Clock.System.now()
@@ -96,7 +107,7 @@ class ResolvePositionConflictUseCase(
             // the delivery timestamp is refreshed for Storyteller's conditional write.
             val serverPosition = selected.toServerPosition().copy(
                 timestamp = if (useLocal) now.toEpochMilliseconds() else selected.timestamp,
-                remoteRevision = shownRevision ?: stored.remoteRevision,
+                remoteRevision = (if (remote !== shown) remote.remoteRevision else null) ?: shownRevision ?: stored.remoteRevision,
                 libraryBookId = stored.libraryBookId,
                 origin = if (!useLocal) PositionOrigin.Remote
                     else if (selected.origin == PositionOrigin.LinkedCopy) PositionOrigin.Manual
@@ -138,7 +149,7 @@ class ResolvePositionConflictUseCase(
                 expectedPositions = ExpectedPositionConflict(stored.toPositionRecord(), staged?.toPositionRecord()),
             )
             if (!applied) return changedPosition()
-            choices.remember(local.serverId, local.bookUuid, local, remote)
+            choices.remember(local.serverId, local.bookUuid, local, shown)
             if (useLocal) positionMirrors.forEach { it.positionSaved(local.bookUuid) }
             Ok(Unit)
         } catch (cancelled: CancellationException) {

@@ -34,7 +34,7 @@ open class OwnVoiceEnvironment(
     val accounts = OwnVoiceAccountStores(fs, root)
 
     /** The recording of whoever is signed in right now. Take it once per operation: an account switch must not split one. */
-    open val samples: OwnVoiceSampleStore get() = accounts.forAccount(cloud.accountId())
+    open val samples: OwnVoiceSampleStore get() = accounts.forAccount(cloud.knownAccountId())
 
     /**
      * Notices a model load that took the app down (a native abort cannot be caught): made once per process, before

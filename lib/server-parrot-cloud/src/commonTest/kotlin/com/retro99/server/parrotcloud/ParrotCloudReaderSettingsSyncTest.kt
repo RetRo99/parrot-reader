@@ -126,6 +126,44 @@ class ParrotCloudReaderSettingsSyncTest {
     }
 
     @Test
+    fun takingTheAcceptedAnswersOfOneAccountLeavesTheOthersAlone() = runTest {
+        val sync = ParrotCloudReaderSettingsSync(SettingsDatabase(), SettingsOutbox())
+        val ok = SyncMutationResponse("m", "accepted", null, null, null)
+        sync.onAccepted(mutation("k1", "p1", null, user = "a"), ok)
+        sync.onAccepted(mutation("k2", "p2", null, user = "b"), ok)
+
+        assertEquals(mapOf("k1" to "p1"), sync.takeAccepted("a"))
+        assertEquals(mapOf("k2" to "p2"), sync.takeAccepted("b"), "b's answer was not given to a's pass")
+    }
+
+    @Test
+    fun retainingOneAccountDropsTheAcceptedAnswersOfEveryOther() = runTest {
+        val sync = ParrotCloudReaderSettingsSync(SettingsDatabase(), SettingsOutbox())
+        val ok = SyncMutationResponse("m", "accepted", null, null, null)
+        sync.onAccepted(mutation("k1", "p1", null, user = "a"), ok)
+        sync.onAccepted(mutation("k2", "p2", null, user = "b"), ok)
+
+        sync.retainAccepted("b")
+        assertEquals(emptyMap(), sync.takeAccepted("a"))
+        assertEquals(mapOf("k2" to "p2"), sync.takeAccepted("b"))
+
+        sync.onAccepted(mutation("k1", "p1", null, user = "a"), ok)
+        sync.retainAccepted(null) // signed out: no account keeps any
+        assertEquals(emptyMap(), sync.takeAccepted())
+    }
+
+    @Test
+    fun theAcceptedAnswersStayBoundedUnderManyPushesAndKeepTheNewest() = runTest {
+        val sync = ParrotCloudReaderSettingsSync(SettingsDatabase(), SettingsOutbox())
+        val ok = SyncMutationResponse("m", "accepted", null, null, null)
+        repeat(1000) { sync.onAccepted(mutation("k$it", "p$it", null), ok) }
+
+        val kept = sync.takeAccepted("cloud-user")
+        assertTrue(kept.size <= 256, "kept ${kept.size}")
+        assertEquals("p999", kept["k999"], "the newest answer is kept")
+    }
+
+    @Test
     fun conflictPreservesLatestLocalValueAndQueuesItAgainstRemoteRevision() = runTest {
         val local = setting("theme", "\"DARK\"", revision = 2)
         val settings = SettingsDatabase(listOf(local))
@@ -355,9 +393,9 @@ class ParrotCloudReaderSettingsSyncTest {
     private fun setting(key: String, value: String, revision: Long? = null) =
         ReaderSettingsEntity(key, value, revision, deletedAt = null)
 
-    private fun mutation(key: String, value: String, baseRevision: Long?) = SyncOutboxEntry(
+    private fun mutation(key: String, value: String, baseRevision: Long?, user: String = "cloud-user") = SyncOutboxEntry(
         mutationId = "in-flight",
-        cloudUserId = "cloud-user",
+        cloudUserId = user,
         entityType = SyncOutboxEntry.ENTITY_TYPE_READER_SETTINGS,
         entityId = key,
         operation = SyncOutboxEntry.OPERATION_UPSERT,

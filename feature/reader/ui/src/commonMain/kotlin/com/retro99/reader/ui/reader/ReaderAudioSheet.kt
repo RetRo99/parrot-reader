@@ -30,6 +30,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -129,13 +130,18 @@ import org.jetbrains.compose.resources.stringResource
 import resources.translations.general_close
 import resources.translations.positions_audio_position
 import resources.translations.reader_audio_position_in_chapter
-import resources.translations.reader_tts_auto_on_notice
 import resources.translations.Res
 import resources.translations.reader_tts_falling_behind
+import resources.translations.reader_tts_prepared_chapter_slow_prepare
+import resources.translations.reader_tts_prepared_chapter_failed_title
+import resources.translations.reader_tts_prepared_chapter_queue_see
+import resources.translations.reader_tts_prepared_chapter_try_again
+import resources.translations.reader_tts_stall_offer
+import resources.translations.reader_tts_stall_offer_low_storage
+import resources.translations.reader_tts_stall_offer_queue_full
+import resources.translations.reader_tts_stall_offer_dismiss
 import resources.translations.reader_tts_switch_to_supertonic
 import resources.translations.reader_tts_switch_to_supertonic_download
-import resources.translations.reader_tts_auto_on_notice_ok
-import resources.translations.reader_tts_auto_on_notice_settings
 import resources.translations.reader_audio_about_left
 import resources.translations.reader_audio_back_10
 import resources.translations.reader_audio_change
@@ -219,7 +225,7 @@ import resources.translations.reader_listening_narration_included
 import resources.translations.reader_listening_built_in_voice
 import resources.translations.reader_listening_natural_voice
 
-internal val LISTENING_SPEEDS = listOf(0.8f, 1f, 1.25f, 1.5f, 2f)
+internal val LISTENING_SPEEDS = listOf(0.5f, 0.8f, 1f, 1.25f, 1.5f, 2f)
 private const val TTS_STEP = 0.1f
 private const val MIN_TTS_VALUE = 0.5f
 private const val MAX_TTS_VALUE = 2f
@@ -285,8 +291,9 @@ internal data class AudioSheetUi(
      * started from the middle begins where the reader is — see [preparedRanges].
      */
     val preparedChapterRanges: List<PreparedRange> = emptyList(),
-    /** The one-time "will now prepare" line (answers item 4), until OK, Settings or a manual flip. */
-    val showPrepareAutoOnNotice: Boolean = false,
+    val showChapterPreparationOffer: Boolean = false,
+    val chapterPreparationFeedback: ChapterPreparationFeedback.Reason? = null,
+    val canRetryChapterPreparation: Boolean = false,
     /** RA-3 (c): live reading is falling behind right now. */
     val isLiveFallingBehind: Boolean = false,
     /** RA-3: "Switch to Supertonic" under that line, for a Kokoro voice where Supertonic exists. */
@@ -310,6 +317,9 @@ internal data class AudioSheetUi(
     val listeningPreview: ListeningPreview? = null,
     val listeningPlace: String? = null,
     val hasStarted: Boolean = isPlaying || isLoading,
+    /** Narration of the Contents chapter's files before and after the one playing ([narrationAround]); 0 for a chapter of one file. */
+    val chapterBeforeMs: Long = 0L,
+    val chapterAfterMs: Long = 0L,
 ) {
     /** Estimated time to the end of the chapter; real for narration, sentence-based otherwise. */
     val remainingInChapterMs: Long
@@ -348,6 +358,8 @@ internal data class AudioSheetActions(
     val onAllowNotifications: () -> Unit = {},
     val onPlayPause: () -> Unit,
     val onSeek: (Long) -> Unit,
+    /** A seek into another file of the Contents chapter, as a time into the chapter's narration; null keeps seeks in the file. */
+    val onSeekInChapter: ((Long) -> Unit)? = null,
     val onSkipBack: () -> Unit,
     val onSkipForward: () -> Unit,
     val onPreviousChapter: () -> Unit,
@@ -384,10 +396,8 @@ internal data class AudioSheetActions(
     val onRemoveChapterFromQueue: () -> Unit = {},
     /** Opens the "Chapter audio" sheet. */
     val onSeeChapterAudioQueue: () -> Unit = {},
-    /** OK on the one-time line. */
-    val onPrepareAutoOnNoticeOk: () -> Unit = {},
-    /** Settings on the one-time line: Settings, Read aloud tab. */
-    val onPrepareAutoOnNoticeSettings: () -> Unit = {},
+    val onAnswerChapterPreparationOffer: (prepare: Boolean) -> Unit = {},
+    val onRetryChapterPreparation: () -> Unit = {},
     /** RA-3: picks the suggested Supertonic voice as the voice picker would (terms already shown). */
     val onSwitchToSupertonic: (SupertonicSwitch) -> Unit = {},
     val onCast: () -> Unit = {},
@@ -418,7 +428,8 @@ internal fun ReaderAudioSheet(
     val guide = LocalGuideEvents.current
     PlayerGuideEvents(ui, guide)
     val actions = remember(actions, guide) { actions.tellingTheGuide(guide) }
-    val isPanel = listenSheetIsPanel(LocalReaderSheetsArePanels.current, LocalWindowWidthClass.current)
+    val widthClass = LocalWindowWidthClass.current
+    val isPanel = listenSheetIsPanel(LocalReaderSheetsArePanels.current, widthClass)
     val canStartOnPage = !ui.isNarration || ui.listeningPreview?.canStartNarrationFromPage == true
     val offersPausedChoice = canStartOnPage && ui.listeningPreview?.hasPausedPlaceAway == true
     var startPoint by remember(ui.hasStarted, ui.isNarration, canStartOnPage, offersPausedChoice) {
@@ -431,6 +442,7 @@ internal fun ReaderAudioSheet(
         if (ui.isPlaying || ui.isLoading) startPoint = ListeningStartPoint.LAST_LISTENING_PLACE
     }
     var moreOpen by remember { mutableStateOf(initialMoreOpen) }
+    LaunchedEffect(moreOpen) { com.retro99.reader.ui.tts.TtsTrace.log("ui.sheet.more", "open" to moreOpen) }
     val chapter = chapterDisplayTitle(ui.chapterLabel)
     val chapterHeading = remember {
         movableContentOf { title: String, modifier: Modifier ->
@@ -452,6 +464,9 @@ internal fun ReaderAudioSheet(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val chapterScrolls = maxHeight < 420.dp || LocalDensity.current.fontScale >= 1.5f
                 val pinnedTitleHeight = maxHeight * 0.38f
+                val fontScale = LocalDensity.current.fontScale
+                val inlineTipFits = widthClass == WindowWidthClass.Compact && maxHeight >= 480.dp + 96.dp * (fontScale - 1f).coerceAtLeast(0f)
+                val inlineTip = !moreOpen && inlineTipFits && guide.inlinePlayerTipShowing()
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = if (isPanel || LocalListenPanel.current) maxHeight else maxHeight * 0.94f)
                         .navigationBarsPadding().padding(horizontal = 24.dp),
@@ -494,48 +509,73 @@ internal fun ReaderAudioSheet(
                             LocalReaderPanelPin.current?.invoke()
                         }
                     }
+                    val sheetScroll = remember(moreOpen) { ScrollState(0) }
+                    val detailsScroll = remember(inlineTip) { ScrollState(0) }
                     Column(
                         Modifier.fillMaxWidth().weight(1f, fill = false)
-                            .verticalScroll(remember(moreOpen) { ScrollState(0) })
+                            .then(if (inlineTip) Modifier else Modifier.verticalScroll(sheetScroll))
                             .padding(top = 8.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (moreOpen) {
                             MoreListeningOptions(ui, actions)
                         } else {
-                            if (chapterScrolls) chapterHeading(chapter, Modifier)
-                            ListeningPlaceCard(ui, startPoint, offersPausedChoice, canStartOnPage && actions.onPlayFrom != null, actions.onSeek) {
-                                startPoint = it
-                                actions.onPreviewStart(it)
-                            }
-                            if (ui.isAwayFromVoice && ui.isPlaying) {
-                                EmberButton(
-                                    ui.backToVoiceLabel ?: stringResource(StringRes.reader_listening_show_on_page),
-                                    actions.onBackToVoice,
-                                    style = EmberButtonStyle.Text,
-                                )
+                            Column(
+                                Modifier.fillMaxWidth().then(
+                                    if (inlineTip) Modifier.height(128.dp).verticalScroll(rememberScrollState()) else Modifier,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (chapterScrolls) chapterHeading(chapter, Modifier)
+                                ListeningPlaceCard(ui, startPoint, offersPausedChoice, canStartOnPage && actions.onPlayFrom != null, narrationSeek(ui, actions)) {
+                                    startPoint = it
+                                    actions.onPreviewStart(it)
+                                }
+                                if (ui.isAwayFromVoice && ui.isPlaying) {
+                                    EmberButton(
+                                        ui.backToVoiceLabel ?: stringResource(StringRes.reader_listening_show_on_page),
+                                        actions.onBackToVoice,
+                                        style = EmberButtonStyle.Text,
+                                    )
+                                }
                             }
                             if (!ui.isNarration) guide.HintSlot("pl-follow")
-                            ListeningTransport(ui, actions) {
-                                val playFrom = actions.onPlayFrom
-                                if (playFrom != null && !ui.isPlaying && !ui.isLoading) playFrom(startPoint)
-                                else actions.onPlayPause()
+                            Box(Modifier.fillMaxWidth()) {
+                                if (inlineTipFits) {
+                                    Box(Modifier.matchParentSize().tipAnchor("player-inline", fullyVisible = true))
+                                }
+                                ListeningTransport(ui, actions) {
+                                    val playFrom = actions.onPlayFrom
+                                    if (playFrom != null && !ui.isPlaying && !ui.isLoading) playFrom(startPoint)
+                                    else actions.onPlayPause()
+                                }
                             }
-                            VoiceNotice(ui.voiceNotice)
-                            SpeechServerFailure(ui.speechServerFailure, actions.onRetryPlayback, actions.onChangeVoice)
-                            VoiceCard(ui, actions, showSummary = true, canChange = !ui.isNarration || canSwitchSource)
-                            if (hasNarration && !ui.isNarration && canSwitchSource) {
-                                Text(stringResource(StringRes.reader_listening_narration_available), color = colors.ink2, fontSize = 13.sp)
-                            }
-                            ListeningSettingsMenus(ui, actions)
-                            MoreListeningRow(open = false) { moreOpen = true }
-                            if (ui.hasStarted) {
-                                EmberButton(
-                                    stringResource(StringRes.reader_audio_stop),
-                                    actions.onStop,
-                                    style = EmberButtonStyle.Text,
-                                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                                )
+                            Column(
+                                Modifier.fillMaxWidth().then(
+                                    if (inlineTip) Modifier.weight(1f, fill = false).verticalScroll(detailsScroll) else Modifier,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (inlineTip) guide.InlinePlayerTip()
+                                if (ui.showChapterPreparationOffer || ui.chapterPreparationFeedback != null) {
+                                    ChapterPreparationOfferNote(ui, actions)
+                                }
+                                VoiceNotice(ui.voiceNotice)
+                                SpeechServerFailure(ui.speechServerFailure, actions.onRetryPlayback, actions.onChangeVoice)
+                                VoiceCard(ui, actions, showSummary = true, canChange = !ui.isNarration || canSwitchSource)
+                                if (hasNarration && !ui.isNarration && canSwitchSource) {
+                                    Text(stringResource(StringRes.reader_listening_narration_available), color = colors.ink2, fontSize = 13.sp)
+                                }
+                                ListeningSettingsMenus(ui, actions)
+                                MoreListeningRow(open = false) { moreOpen = true }
+                                if (ui.hasStarted) {
+                                    EmberButton(
+                                        stringResource(StringRes.reader_audio_stop),
+                                        actions.onStop,
+                                        style = EmberButtonStyle.Text,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                                    )
+                                }
                             }
                         }
                     }
@@ -695,9 +735,10 @@ private fun ListeningSettingsMenus(ui: AudioSheetUi, actions: AudioSheetActions)
             if (ui.isNarration) actions.onSpeed(value) else actions.onRate(value)
         }
     }
+    val compact = LocalWindowWidthClass.current == WindowWidthClass.Compact
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ListeningMenu("$speedTitle $speedValue", speedOptions, Modifier.weight(1f).tipAnchor("speed"))
-        ListeningMenu("$sleepTitle · $sleepValue", sleepOptions, Modifier.weight(1f).tipAnchor("sleep"))
+        ListeningMenu("$speedTitle $speedValue", speedOptions, Modifier.weight(1f).tipAnchor("speed", fullyVisible = compact))
+        ListeningMenu("$sleepTitle · $sleepValue", sleepOptions, Modifier.weight(1f).tipAnchor("sleep", fullyVisible = compact))
     }
     if (askingMinutes) {
         SleepTimerDurationDialog(
@@ -746,7 +787,7 @@ private fun MoreListeningOptions(ui: AudioSheetUi, actions: AudioSheetActions) {
         if (ui.languageModeAvailable) {
             LanguageModeRows(ui.languageModeOn, ui.languageTarget, ui.languageBilingual, ui.bilingualHint, actions.onLanguageMode, actions.onLanguageTarget, actions.onBilingual, ui.languageListen, actions.onListenTranslated, ui.readsTranslations, actions.onDownloadTranslation, ui.readsBilingual)
         }
-        if (ui.preparedChapter != null || ui.showPrepareAutoOnNotice || ui.isLiveFallingBehind ||
+        if (ui.preparedChapter != null || ui.isLiveFallingBehind ||
             actions.onExportChapterAudio != null || ui.playingPreparedVoiceLabel != null || ui.preparedReadLive != null
         ) {
             SectionLabel(stringResource(StringRes.reader_listening_offline_audio))
@@ -816,13 +857,30 @@ private fun StatusAnnouncement(text: String) {
     )
 }
 
+/** A seek on the chapter bar, [chapterMs] into the Contents chapter's narration: in the file playing, else into another file. */
+private fun narrationSeek(ui: AudioSheetUi, actions: AudioSheetActions): (Long) -> Unit = { chapterMs ->
+    val fileMs = ui.totalMs ?: 0L
+    val inFile = fileSeekMs(chapterMs, ui.chapterBeforeMs, fileMs)
+    val other = actions.onSeekInChapter
+    when {
+        inFile != null -> actions.onSeek(inFile)
+        other != null -> other(chapterMs)
+        else -> actions.onSeek((chapterMs - ui.chapterBeforeMs).coerceIn(0L, (fileMs - 1L).coerceAtLeast(0L)))
+    }
+}
+
+/** The file time for [chapterMs] when it falls in the file playing, which starts [beforeMs] into the chapter and lasts [fileMs]. */
+internal fun fileSeekMs(chapterMs: Long, beforeMs: Long, fileMs: Long): Long? = (chapterMs - beforeMs).takeIf { it in 0L until fileMs }
+
 @Composable
 private fun NarrationProgress(ui: AudioSheetUi, onSeek: (Long) -> Unit) {
     val colors = Ember.colors
-    val total = ui.totalMs ?: 0L
+    // The whole Contents chapter, its other files included (QA-BUG-NEW-user-email-4); [onSeek] takes a time into it.
+    val total = ui.chapterBeforeMs + (ui.totalMs ?: 0L) + ui.chapterAfterMs
+    val position = ui.chapterBeforeMs + ui.positionMs
     // While dragging the thumb follows the finger and the seek happens once, on release.
     var dragged by remember { mutableStateOf<Float?>(null) }
-    val progress = dragged ?: if (total > 0L) (ui.positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val progress = dragged ?: if (total > 0L) (position.toFloat() / total).coerceIn(0f, 1f) else 0f
     val seekName = stringResource(StringRes.reader_audio_position_in_chapter)
     // TalkBack would say only a percentage; the times are what the listener knows (RA-13).
     val seekState = stringResource(
@@ -843,11 +901,11 @@ private fun NarrationProgress(ui: AudioSheetUi, onSeek: (Long) -> Unit) {
         },
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(formatClockTime(ui.positionMs), color = colors.ink2, fontSize = 13.sp)
+        Text(formatClockTime(position), color = colors.ink2, fontSize = 13.sp)
         Text(
             stringResource(
                 StringRes.reader_audio_left_in_chapter,
-                formatClockTime(ui.remainingInChapterMs),
+                formatClockTime(ui.remainingInChapterMs + ui.chapterAfterMs),
             ),
             color = colors.ink2,
             fontSize = 13.sp,
@@ -956,7 +1014,9 @@ private fun ListeningTransport(ui: AudioSheetUi, actions: AudioSheetActions, onP
         )
         IconButton(
             onClick = onPlayPause,
-            modifier = Modifier.size(72.dp).tipAnchor("play").clipFill(if (ui.isEink) colors.ink else colors.accent, CircleShape),
+            modifier = Modifier.size(72.dp)
+                .tipAnchor("play", fullyVisible = LocalWindowWidthClass.current == WindowWidthClass.Compact)
+                .clipFill(if (ui.isEink) colors.ink else colors.accent, CircleShape),
         ) {
             ReadAloudPlayPauseContent(
                 isOn = ui.isPlaying,
@@ -1083,6 +1143,7 @@ private fun VoiceCard(ui: AudioSheetUi, actions: AudioSheetActions, showSummary:
     // The clickable summary can disappear under the pointer when it opens Who reads. Draw its
     // rounded fill without a web hit-test clip so Skia never tests a disposed clip (QA-BUG-0751).
     val cardBackground = if (showSummary && isWebPlatform()) Modifier.background(fill, shape) else Modifier.clipFill(fill, shape)
+    val compact = LocalWindowWidthClass.current == WindowWidthClass.Compact
     Column(
         Modifier
             .fillMaxWidth()
@@ -1093,7 +1154,7 @@ private fun VoiceCard(ui: AudioSheetUi, actions: AudioSheetActions, showSummary:
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (canChange) Modifier.tipAnchor("voice").clickable(role = Role.Button, onClick = onChange) else Modifier)
+                    .then(if (canChange) Modifier.tipAnchor("voice", fullyVisible = compact).clickable(role = Role.Button, onClick = onChange) else Modifier)
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1136,11 +1197,6 @@ private fun VoiceCard(ui: AudioSheetUi, actions: AudioSheetActions, showSummary:
             preparedReadLiveCardLine(ui.preparedReadLive),
         ).forEach { line ->
             Text(stringResource(line.text, *line.args.toTypedArray()), modifier = Modifier.padding(12.dp), color = colors.ink2)
-        }
-        if (showsPrepareAutoOnNotice(ui.showPrepareAutoOnNotice, voice?.id)) {
-            // Inside the card, after the voice line, so it moves with the card in later layouts.
-            Divider(ui.isEink)
-            PrepareAutoOnNotice(actions)
         }
         val fallingBehindLine = fallingBehindLineShows(ui.isLiveFallingBehind, ui.preparedChapter)
         if (fallingBehindLine) {
@@ -1241,29 +1297,47 @@ private fun SwitchToSupertonic(switch: SupertonicSwitch, isEink: Boolean, onSwit
     }
 }
 
-/** "Parrot will now prepare your next chapters while this phone charges" says nothing true for the own voice: it is never prepared on its own. */
-internal fun showsPrepareAutoOnNotice(show: Boolean, voiceId: String?): Boolean = show && !voiceId.isOwnVoice()
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PrepareAutoOnNotice(actions: AudioSheetActions) {
+private fun ChapterPreparationOfferNote(ui: AudioSheetUi, actions: AudioSheetActions) {
+    val feedback = ui.chapterPreparationFeedback
+    val needsQueue = feedback == ChapterPreparationFeedback.Reason.QUEUE_FULL && !ui.canRetryChapterPreparation
+    val message = when {
+        feedback == null -> StringRes.reader_tts_stall_offer
+        needsQueue -> StringRes.reader_tts_stall_offer_queue_full
+        feedback == ChapterPreparationFeedback.Reason.LOW_STORAGE -> StringRes.reader_tts_stall_offer_low_storage
+        else -> StringRes.reader_tts_prepared_chapter_failed_title
+    }
     val colors = Ember.colors
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().clipFill(colors.bg, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Text(
-            stringResource(StringRes.reader_tts_auto_on_notice),
+            stringResource(message),
             color = colors.ink,
-            fontSize = 15.sp,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EmberButton(
-                stringResource(StringRes.reader_tts_auto_on_notice_settings),
-                actions.onPrepareAutoOnNoticeSettings,
-                style = EmberButtonStyle.Text,
-            )
-            EmberButton(
-                stringResource(StringRes.reader_tts_auto_on_notice_ok),
-                actions.onPrepareAutoOnNoticeOk,
-                style = EmberButtonStyle.Text,
-            )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (feedback == null) {
+                EmberButton(
+                    stringResource(StringRes.reader_tts_prepared_chapter_slow_prepare),
+                    { actions.onAnswerChapterPreparationOffer(true) },
+                    style = EmberButtonStyle.Outline,
+                )
+                EmberButton(
+                    stringResource(StringRes.reader_tts_stall_offer_dismiss),
+                    { actions.onAnswerChapterPreparationOffer(false) },
+                    style = EmberButtonStyle.Text,
+                )
+            } else {
+                EmberButton(
+                    stringResource(if (needsQueue) StringRes.reader_tts_prepared_chapter_queue_see else StringRes.reader_tts_prepared_chapter_try_again),
+                    if (needsQueue) actions.onSeeChapterAudioQueue else actions.onRetryChapterPreparation,
+                    style = EmberButtonStyle.Outline,
+                )
+            }
         }
     }
 }

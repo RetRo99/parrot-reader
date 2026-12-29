@@ -796,35 +796,67 @@ class SyncDataRepositoryTest {
     }
 
     @Test
-    fun logsPrivacySafeRunMetricsWithoutPayloadOrAccountIdentifiers() = runTest {
+    fun aRunRefusedForQuotaLogsLimitReached() = runTest {
         val analytics = RecordingAnalytics()
-        val repository = SyncDataRepository(
-            syncPass = ImmediateSyncPass(
-                result = SyncResult.Completed(2, 3, 1),
-            ),
+        SyncDataRepository(
+            syncPass = ImmediateSyncPass(result = SyncResult.Failed("sync_daily_quota_exceeded")),
             executionContextProvider = RecordingContextProvider(),
             syncOutboxPreflight = SyncOutboxPreflight(RecordingOutbox()),
             analytics = analytics,
-        )
+        ).sync()
+        val event = analytics.events.single()
+        assertEquals("limit_reached", event.name)
+        assertEquals("cloud_sync_daily", event.parameters["limit_type"])
+    }
 
-        repository.requestSync(
-            SyncRequest(
-                reason = SyncTriggerReason.RECOVERY,
-                urgency = SyncUrgency.ROUTINE,
-            ),
-        )
+    @Test
+    fun aQuotaRefusalIsLoggedOncePerDayAndAgainOnTheNextDay() = runTest {
+        val analytics = RecordingAnalytics()
+        val preferences = com.retro99.preferences.testing.InMemoryPreferences()
+        var today = "2026-12-09"
+        fun repository() = SyncDataRepository(
+            syncPass = ImmediateSyncPass(result = SyncResult.Failed("sync_daily_quota_exceeded")),
+            executionContextProvider = RecordingContextProvider(),
+            syncOutboxPreflight = SyncOutboxPreflight(RecordingOutbox()),
+            analytics = analytics,
+            preferences = preferences,
+        ).also { it.todayProvider = { today } }
 
-        val event = analytics.events.single() as SyncAnalyticsEvent.RunCompleted
-        assertEquals("RECOVERY", event.trigger)
-        assertEquals("ROUTINE", event.urgency)
-        assertEquals("completed", event.result)
-        assertEquals(2, event.pushedMutationCount)
-        assertEquals(3, event.pulledChangeCount)
-        assertEquals(1, event.pendingMutationCount)
-        assertTrue(event.parameters.keys.none { key ->
-            key.contains("payload", ignoreCase = true) ||
-                key.contains("account", ignoreCase = true)
-        })
+        repository().sync()
+        repository().sync()
+        repository().sync()
+        assertEquals(1, analytics.events.count { it.name == "limit_reached" })
+
+        today = "2026-12-10"
+        repository().sync()
+        repository().sync()
+        assertEquals(2, analytics.events.count { it.name == "limit_reached" })
+    }
+
+    @Test
+    fun runsAreSummedPerDayAndTheDaySurvivesARestart() = runTest {
+        val analytics = RecordingAnalytics()
+        val preferences = com.retro99.preferences.testing.InMemoryPreferences()
+        var today = "2026-12-09"
+        fun repository() = SyncDataRepository(
+            syncPass = ImmediateSyncPass(result = SyncResult.Completed(2, 3, 1)),
+            executionContextProvider = RecordingContextProvider(),
+            syncOutboxPreflight = SyncOutboxPreflight(RecordingOutbox()),
+            analytics = analytics,
+            preferences = preferences,
+        ).also { it.todayProvider = { today } }
+
+        repository().sync()
+        repository().sync() // a new process: the running day comes from storage
+        assertTrue(analytics.events.isEmpty(), "no per-run event")
+
+        today = "2026-12-10"
+        repository().sync()
+
+        val event = analytics.events.single() as SyncAnalyticsEvent.DailySummary
+        assertEquals("two_to_five", event.runCountBucket)
+        assertEquals("two_to_five", event.pushedChangeCountBucket)
+        assertTrue(event.parameters.keys.none { it.contains("payload") || it.contains("account") })
     }
 
     @Test

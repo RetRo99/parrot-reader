@@ -3,7 +3,7 @@ package com.retro99.catalogue.domain
 /** A downloaded file that passed every check and is waiting in staging. */
 data class StagedCatalogueBook(
     val requestId: String,
-    /** Absolute path of the staged file. It ends in `.epub`. */
+    /** Absolute path of the file staged under the extension its reader expects. */
     val path: String,
     /** Lower-case hex SHA-256 of the file's bytes; for an audiobook of several tracks, the hash the library keeps for it ([CatalogueBookAdder.audiobookHashOf]). */
     val contentHash: String,
@@ -17,6 +17,8 @@ data class StagedCatalogueBook(
     val title: String? = null,
     /** The tracks after [path], in play order, when the book is an audiobook of several files; [path] is the first. */
     val moreTrackPaths: List<String> = emptyList(),
+    /** Hash of the download before conversion, for the library’s book identity. */
+    val originalContentHash: String? = null,
 ) {
     override fun toString() = "StagedCatalogueBook($requestId, $sizeBytes bytes)"
 }

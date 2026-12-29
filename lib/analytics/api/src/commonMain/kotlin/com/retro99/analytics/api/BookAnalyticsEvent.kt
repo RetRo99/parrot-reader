@@ -472,15 +472,6 @@ sealed interface NavigationAnalyticsEvent : AnalyticsEvent {
         )
     }
 
-    data class ContinueReadingLaunched(
-        val bookUuid: String,
-    ) : NavigationAnalyticsEvent {
-        override val name: String = "continue_reading_launched"
-        override val parameters: Map<String, Any> = mapOf(
-            "book_uuid" to bookUuid,
-        )
-    }
-
     /** Records a last-book attempt; defaults preserve initial app-launch attribution. */
     data class LastBookLaunchAttempted(
         val bookType: String,

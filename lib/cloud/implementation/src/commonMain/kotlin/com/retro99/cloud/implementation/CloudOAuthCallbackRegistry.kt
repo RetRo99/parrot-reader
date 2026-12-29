@@ -1,6 +1,11 @@
 package com.retro99.cloud.implementation
 
+import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,18 +29,52 @@ object CloudOAuthCallbackRegistry {
 
     private val mutex = Mutex()
     private var pendingCode: CompletableDeferred<String>? = null
+    private val log = Logger.withTag("CloudOAuth")
+    private var pausedWhilePending = false
+
+    // QA-BUG-3901: a code whose sign-in died with its process; the next process exchanges it.
+    private val orphanCode = MutableStateFlow<String?>(null)
+    val orphanCodeArrivals: Flow<String> = orphanCode.filterNotNull()
+
+    fun takeOrphanCode(): String? {
+        var taken: String? = null
+        orphanCode.update { taken = it; null }
+        return taken
+    }
+
+    /** The activity paused (the browser took the screen); counts only while a sign-in waits. */
+    fun onAppPaused() {
+        if (pendingCode != null) pausedWhilePending = true
+    }
+
+    /**
+     * True once when the activity is back after a pause during a pending sign-in. Kept here, not in the
+     * activity, so a recreated activity still knows the user left (QA-BUG-3900).
+     */
+    fun consumeReturnFromBrowser(): Boolean {
+        val returned = pausedWhilePending && pendingCode != null
+        pausedWhilePending = false
+        log.d { "consumeReturnFromBrowser: returned=$returned" }
+        return returned
+    }
 
     suspend fun awaitCode(openBrowser: () -> Unit): String {
         val deferred = mutex.withLock {
             check(pendingCode == null) { "A Google sign-in is already in progress" }
             CompletableDeferred<String>().also { pendingCode = it }
         }
+        pausedWhilePending = false
+        orphanCode.value = null
+        log.d { "awaitCode: waiting, opening browser" }
 
         return try {
             openBrowser()
             withTimeoutOrNull(CALLBACK_TIMEOUT_MS) {
                 deferred.await()
-            } ?: throw CloudOAuthException(CloudOAuthException.Reason.TimedOut)
+            } ?: run {
+                log.d { "awaitCode: timed out after ${CALLBACK_TIMEOUT_MS}ms" }
+                throw CloudOAuthException(CloudOAuthException.Reason.TimedOut)
+            }
         } finally {
             mutex.withLock {
                 if (pendingCode === deferred) {
@@ -63,7 +102,12 @@ object CloudOAuthCallbackRegistry {
         val code = parameters["code"]
         val error = parameters["error"]
         val refusedNewAccount = isNewAccountRefusal(error, parameters["error_description"])
-        val deferred = pendingCode ?: return true
+        val deferred = pendingCode
+        log.d { "handleRedirect: code=${!code.isNullOrBlank()} error=$error pending=${deferred != null}" }
+        if (deferred == null) {
+            if (!code.isNullOrBlank()) orphanCode.value = code
+            return true
+        }
 
         if (code.isNullOrBlank()) {
             val reason = when {
@@ -82,6 +126,7 @@ object CloudOAuthCallbackRegistry {
     /** `message` is intentionally ignored so caller/provider text cannot escape into diagnostics. */
     @Suppress("UNUSED_PARAMETER")
     fun cancelPending(message: String): Boolean {
+        log.d { "cancelPending: pending=${pendingCode != null}" }
         return pendingCode?.completeExceptionally(
             CloudOAuthException(CloudOAuthException.Reason.Cancelled),
         ) == true

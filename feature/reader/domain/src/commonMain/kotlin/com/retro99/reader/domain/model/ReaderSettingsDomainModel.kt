@@ -29,7 +29,7 @@ data class ReaderSettingsDomainModel(
     val ttsPitch: Float = 1.0f,
     val ttsEnabled: Boolean = false,
     val saveAudioWhileListening: Boolean = true,
-    // Effective value: the person's own choice once chosen, else on once this phone listened with a device voice.
+    // Effective value: charging preparation is off until the reader enables it.
     val prepareUpcomingWhileCharging: Boolean = false,
     // This phone only: the person flipped the switch by hand, so only their value counts.
     val prepareUpcomingWhileChargingChosen: Boolean = false,
@@ -37,7 +37,7 @@ data class ReaderSettingsDomainModel(
     val deviceVoiceListenedHere: Boolean = false,
     // Account-wide (synced): some phone of this person listened with a device voice.
     val hasListenedWithDeviceVoice: Boolean = false,
-    // This phone only: the one-time "will now prepare" line in the Listening sheet.
+    // Legacy local setting retained for persisted reader settings.
     val prepareAutoOnNotice: PrepareAutoOnNotice = PrepareAutoOnNotice.NONE,
     // Highlight color for ReadAloud text highlighting (ARGB Int value)
     val highlightColor: Int = DEFAULT_HIGHLIGHT_COLOR,

@@ -1,5 +1,8 @@
 package com.retro99.reader.ui.tts
 
+import io.mockk.coEvery
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.nio.ByteBuffer
@@ -29,6 +32,21 @@ class TtsWordClipFileTest {
     }
 
     @Test
+    fun `a cache hit plays a trimmed word without rewriting sentence audio`() = runTest {
+        val cachedBytes = paddedWav()
+        val cacheFile = directory.resolve("yes.wav").apply { writeBytes(cachedBytes) }
+        val generator = mockk<TtsAudioGenerator>()
+        coEvery { generator.findCached("Yes.", "kokoro:0", 1f, 1f) } returns cacheFile.toOkioPath()
+        val source = TtsWordAudioSource(generator, mockk())
+
+        val clip = source.synthesize("Yes.", "kokoro:0", 1f) as FileWordAudioClip
+
+        assertContentEquals(cachedBytes, cacheFile.readBytes())
+        assertNotEquals(cacheFile, clip.file)
+        assertTrue(clip.file.length() < cachedBytes.size)
+    }
+
+    @Test
     fun `preparing a word clip does not modify the cache entry`() {
         // Given a cached sentence WAV with silence at both ends
         val key = store.key(voiceId = "kokoro:0", modelVersion = "1", rate = 1f, pitch = 1f, text = "Yes.")
@@ -37,7 +55,7 @@ class TtsWordClipFileTest {
         cacheFile.writeBytes(cachedBytes)
 
         // When the word path prepares its clip from it
-        val clip = prepareWordClipFile(cacheFile)
+        val clip = prepareWordClipFile(cacheFile.toOkioPath()).toFile()
 
         // Then the cache entry is byte-for-byte what it was
         assertContentEquals(cachedBytes, cacheFile.readBytes(), "the cache entry must not be rewritten")
@@ -53,7 +71,7 @@ class TtsWordClipFileTest {
         val cacheFile = store.fileFor(key).toFile().apply { writeBytes(paddedWav()) }
 
         // When
-        val clip = prepareWordClipFile(cacheFile)
+        val clip = prepareWordClipFile(cacheFile.toOkioPath()).toFile()
 
         // Then the cache's own trim can evict it, and no lookup can land on it
         assertEqualsDirectory(clip)

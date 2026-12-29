@@ -199,7 +199,7 @@ internal class TtsPreparedStore(
         distance: Int,
         whileCharging: Boolean,
     ): PreparedChapterManifest {
-        require(keys.isNotEmpty() && keys.all(::validKey)) { "Invalid sentence keys" }
+        require(keys.isNotEmpty() && keys.all(::isPreparedSentenceKey)) { "Invalid sentence keys" }
         require(settings.rate.isFinite() && settings.pitch.isFinite() && settings.rate > 0 && settings.pitch > 0)
         val folder = chapterDirectory(id)
         val existing = read(folder)
@@ -312,7 +312,7 @@ internal class TtsPreparedStore(
     }.toMap() }
 
     fun lookup(id: PreparedChapterId, key: String, markUsed: Boolean = false): PreparedSentenceAudio? = synchronized(lock) {
-        if (!validKey(key)) return null
+        if (!isPreparedSentenceKey(key)) return null
         return lookupIn(chapterDirectory(id), key, markUsed)
     }
 
@@ -340,7 +340,7 @@ internal class TtsPreparedStore(
             .mapTo(hashSetOf()) { sentence -> sentence.key } }
 
     fun lookup(key: String, markUsed: Boolean = true): PreparedSentenceAudio? = synchronized(lock) {
-        if (!validKey(key)) return null
+        if (!isPreparedSentenceKey(key)) return null
         if (!scanned) chapters()
         for (folder in keyFolders[key]?.toList().orEmpty()) {
             lookupIn(folder, key, markUsed)?.let { audio -> return audio }
@@ -362,7 +362,7 @@ internal class TtsPreparedStore(
         encoder: String?,
         primingUs: Long?,
     ): Unit = synchronized(lock) {
-        require(validKey(key)) { "Invalid sentence key" }
+        require(isPreparedSentenceKey(key)) { "Invalid sentence key" }
         require(audio.isFile() && audio.length() > 0 && durationMs > 0)
         val folder = chapterDirectory(id)
         val manifest = checkNotNull(read(folder)) { "Chapter has not begun" }
@@ -394,7 +394,7 @@ internal class TtsPreparedStore(
         encoder: String?,
         primingUs: Long?,
     ): Boolean = synchronized(lock) {
-        require(validKey(key) && audio.isFile() && audio.length() > 0 && durationMs > 0)
+        require(isPreparedSentenceKey(key) && audio.isFile() && audio.length() > 0 && durationMs > 0)
         val folder = chapterDirectory(id)
         val manifest = checkNotNull(read(folder)) { "Chapter has not begun" }
         require(manifest.sentences.any { it.key == key }) { "Unplanned sentence key" }
@@ -923,7 +923,7 @@ internal class TtsPreparedStore(
             require(parsed.formatVersion == PREPARED_MANIFEST_VERSION && parsed.sentences.isNotEmpty())
             require(parsed.rate.isFinite() && parsed.pitch.isFinite() && parsed.rate > 0 && parsed.pitch > 0)
             require(parsed.totalBytes >= 0 && parsed.sentences.all {
-                validKey(it.key) && (it.durationMs == null && it.bytes == 0L || it.durationMs != null && it.durationMs > 0 && it.bytes > 0)
+                isPreparedSentenceKey(it.key) && (it.durationMs == null && it.bytes == 0L || it.durationMs != null && it.durationMs > 0 && it.bytes > 0)
             })
             if (chapterDirectory(PreparedChapterId(parsed.bookId, parsed.serverId, parsed.chapterHref)).canonicalOrMissing() != folder.canonicalOrMissing()) {
                 // A rename died between moving this folder and rewriting its manifest: the manifest still names the old book.
@@ -944,8 +944,10 @@ internal class TtsPreparedStore(
         val legacyKeys = decoded.second || repaired
         val primed = decoded.first
         val entries = primed.sentences.map { entry ->
-            val audio = folder / "${entry.key}.$PREPARED_AUDIO_EXTENSION"
-            if (entry.durationMs != null && !audio.isSymlink() && audio.isFile() && audio.length() == entry.bytes) entry
+            val audio = entry.durationMs?.let {
+                systemFileSystem.metadataOrNull(folder / "${entry.key}.$PREPARED_AUDIO_EXTENSION")
+            }
+            if (audio?.isRegularFile == true && audio.symlinkTarget == null && audio.size == entry.bytes) entry
             else PreparedSentenceEntry(entry.key)
         }
         val listed = entries.filter { it.durationMs != null }.map { "${it.key}.$PREPARED_AUDIO_EXTENSION" }.toSet() +
@@ -1156,7 +1158,6 @@ internal class TtsPreparedStore(
     private fun languageOnlyDiffers(first: PreparedVoiceSettings, second: PreparedVoiceSettings) =
         first.language != second.language && sameSettings(first.copy(language = second.language), second)
     private fun payloadBytes(entries: List<PreparedSentenceEntry>) = entries.distinctBy { it.key }.sumOf { it.bytes }
-    private fun validKey(key: String) = key.matches(Regex("[a-f0-9]{64}"))
 
     private companion object {
         const val AUTOMATIC_PROVENANCE_FILE = "automatic-provenance.json"

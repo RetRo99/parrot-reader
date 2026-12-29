@@ -22,7 +22,7 @@ private fun jsClose(): Promise<JsAny?> = js("globalThis.parrotVoices.kokoro.clos
 private fun jsRun(memory: JsAny, ids: Int, idCount: Int, style: Int, styleCount: Int, speed: Double): Promise<JsAny?> = js(
     """globalThis.parrotVoices.kokoro.run(
         new Int32Array(new Uint8Array(memory.buffer, ids, idCount * 4).slice().buffer),
-        new Float32Array(new Uint8Array(memory.buffer, style, styleCount * 4).slice().buffer), speed)""",
+        new Float32Array(new Uint8Array(memory.buffer, style, styleCount * 4).slice().buffer), speed, true)""",
 )
 
 /**
@@ -93,6 +93,9 @@ class WebKokoroVoice : WebNeuralVoice {
         }
     }
 
+    override var lastSpeechMs: Long? = null
+        private set
+
     override suspend fun synthesize(text: String, voiceId: String?, rate: Float, language: String?): String? = webNeuralModel.sentence {
         val kokoro = engine ?: return@sentence null
         try {
@@ -103,7 +106,8 @@ class WebKokoroVoice : WebNeuralVoice {
                 british = isBritishKokoroVoice(voiceId),
                 run = ::runOnWeb,
             )
-            webWavUrl(samples, kokoro.sampleRate, DIR / "sentence.wav")
+            lastSpeechMs = samples.size * 1000L / kokoro.sampleRate
+            webWavUrl(samples, kokoro.sampleRate)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -124,9 +128,7 @@ class WebKokoroVoice : WebNeuralVoice {
             jsRun(wasmMemory, idsAt.address.toInt(), ids.size, styleAt.address.toInt(), style.size, speed.toDouble())
         }
         val out = running.await<JsAny?>() ?: error("Kokoro gave no audio")
-        return webFloats(out).also { samples ->
-            if (samples.isNotEmpty()) check(isPlayableAudio(samples)) { "Kokoro gave NaN or silence" } // a WAV would hide it: the sentence fails instead
-        }
+        return webFloats(out)
     }
 
     /** The browser's model session as the shared pipeline sees it: only its metadata; it runs through [runOnWeb]. */

@@ -1,6 +1,9 @@
 package com.retro99.catalogue.data
 
+import com.github.michaelbull.result.getOrElse
+import com.retro99.books.domain.DownloadedBookPreparer
 import com.retro99.books.domain.model.BookKind
+import com.retro99.books.domain.model.ebookConversionExtension
 import com.retro99.catalogue.domain.AcquisitionFailureReason
 import com.retro99.catalogue.domain.CatalogueAcquisitionLimits
 import com.retro99.epub.api.EpubFileCheck
@@ -15,7 +18,7 @@ import com.retro99.server.api.CatalogueTracksOutcome
 import kotlinx.coroutines.CancellationException
 
 internal sealed interface DownloadStep {
-    data class Downloaded(val bytes: Long, val declaredLength: Long?) : DownloadStep
+    data class Downloaded(val bytes: Long, val declaredLength: Long?, val audioExtension: String? = null) : DownloadStep
     /** [neededBytes]: for a storage failure, the free space the download asked for, when known. */
     data class Failed(
         val reason: AcquisitionFailureReason,
@@ -26,7 +29,12 @@ internal sealed interface DownloadStep {
 }
 
 internal sealed interface CheckStep {
-    data class Staged(val path: String, val contentHash: String, val sizeBytes: Long) : CheckStep
+    data class Staged(
+        val path: String,
+        val contentHash: String,
+        val sizeBytes: Long,
+        val originalContentHash: String? = null,
+    ) : CheckStep
     data class Failed(val reason: AcquisitionFailureReason) : CheckStep
 }
 
@@ -38,6 +46,7 @@ internal class AcquisitionWorker(
     private val source: AcquisitionFileSource,
     private val files: CatalogueStagingFiles,
     private val checker: EpubFileChecker,
+    private val bookPreparer: Lazy<DownloadedBookPreparer>,
     private val maxBookBytes: Long = CatalogueAcquisitionLimits.MAX_AUDIOBOOK_BYTES,
 ) {
     private class NotEnoughSpace : Exception()
@@ -160,7 +169,7 @@ internal class AcquisitionWorker(
                 outcome.declaredLength != null && outcome.declaredLength != outcome.bytes ->
                     failed(AcquisitionFailureReason.Connection)
                 outcome.bytes != bytes || files.size(partPath) != bytes -> failed(AcquisitionFailureReason.Storage)
-                else -> DownloadStep.Downloaded(bytes, outcome.declaredLength)
+                else -> DownloadStep.Downloaded(bytes, outcome.declaredLength, outcome.audioExtension)
             }
             is CatalogueDownloadOutcome.Failed -> {
                 // A file refused for its declared size never reached the sink: this is the
@@ -178,32 +187,43 @@ internal class AcquisitionWorker(
         }
     }
 
-    /**
-     * Checks the downloaded file, hashes it and gives it its staging name, ending in its kind
-     * (`.epub`, `.pdf`, `.cbz`). The server's content type and the file name play no part: only
-     * the bytes on disk are looked at. A PDF or a comic is told by its content and checked by the
-     * library's import; everything else must pass the EPUB check.
-     */
-    suspend fun checkAndStage(partPath: String, representationKey: String = ""): CheckStep {
-        if (representationKey.startsWith("audio/")) return checkAndStageAudio(partPath, representationKey)
-        val kind = checker.readHead(partPath, BookKind.HEADER_BYTES)
+    /** Converts when needed, then checks the bytes and hashes the file the library will keep. */
+    suspend fun checkAndStage(partPath: String, representationKey: String = "", audioExtension: String? = null): CheckStep {
+        if (representationKey.startsWith("audio/")) return checkAndStageAudio(partPath, representationKey, audioExtension)
+        val extension = ebookConversionExtension(representationKey.substringBefore('#'))
+        val path = if (extension != null) {
+            val epubPath = CatalogueStagingFiles.stagedPathFor(partPath)
+            // The converter needs the extension. An absent title can fall back to the catalogue entry.
+            bookPreparer.value.prepareDownloadedBook(partPath, epubPath, ".$extension")
+                .getOrElse { return CheckStep.Failed(it.acquisitionFailureReason()) }
+        } else {
+            partPath
+        }
+        files.prepareForCheck(path)
+        val kind = checker.readHead(path, BookKind.HEADER_BYTES)
             ?.let { head -> BookKind.detect(head.header, head.zipEntryNames) }
             ?.takeIf { it != BookKind.EPUB }
-            ?: when (val check = checker.check(partPath)) {
+            ?: when (val check = checker.check(path)) {
                 EpubFileCheck.Valid -> BookKind.EPUB
                 EpubFileCheck.Protected -> return CheckStep.Failed(AcquisitionFailureReason.Protected)
                 is EpubFileCheck.NotAnEpub -> return CheckStep.Failed(
-                    // The file we just wrote cannot be opened: that is this device, not the book.
                     if (check.problem == EpubFileProblem.Unreadable) AcquisitionFailureReason.Storage
                     else AcquisitionFailureReason.Invalid,
                 )
             }
+        val converted = path != partPath
+        if (converted && kind != BookKind.EPUB) return CheckStep.Failed(AcquisitionFailureReason.Invalid)
         return try {
-            val hash = files.sha256(partPath)
-            val size = files.size(partPath)
+            val hash = files.sha256(path)
+            val size = files.size(path)
             val stagedPath = CatalogueStagingFiles.stagedPathFor(partPath, kind)
-            if (!files.rename(partPath, stagedPath)) return CheckStep.Failed(AcquisitionFailureReason.Storage)
-            CheckStep.Staged(stagedPath, hash, size)
+            val originalHash = if (converted) files.sha256(partPath) else null
+            if (converted) {
+                files.delete(partPath)
+            } else if (!files.rename(partPath, stagedPath)) {
+                return CheckStep.Failed(AcquisitionFailureReason.Storage)
+            }
+            CheckStep.Staged(stagedPath, hash, size, originalHash)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -213,10 +233,9 @@ internal class AcquisitionWorker(
 
     /**
      * A single-file audiobook (an m4b, an mp3...): its first bytes must be an audio container, and
-     * that, not the name or the media type the server gave, picks the staged extension. The library's
-     * audiobook import then reads it.
+     * a suffix compatible with those bytes keeps the same fingerprint as a local import.
      */
-    private suspend fun checkAndStageAudio(partPath: String, representationKey: String): CheckStep {
+    private suspend fun checkAndStageAudio(partPath: String, representationKey: String, audioExtension: String?): CheckStep {
         val head = checker.readHead(partPath, BookKind.HEADER_BYTES)?.header
         // ID3v2 tags (cover art can make one megabytes; some taggers stack several) sit before the real audio:
         // skip them by their sizes and read only the bytes behind the last.
@@ -248,7 +267,13 @@ internal class AcquisitionWorker(
         return try {
             val hash = files.sha256(partPath)
             val size = files.size(partPath)
-            val stagedPath = CatalogueStagingFiles.stagedAudioPathFor(partPath, extension)
+            // Keep the existing fingerprints for previously offered M4A and Ogg links.
+            val suffix = when {
+                extension == "m4b" && audioExtension == "mp4" -> "mp4"
+                extension == "aiff" && audioExtension == "aif" -> "aif"
+                else -> extension
+            }
+            val stagedPath = CatalogueStagingFiles.stagedAudioPathFor(partPath, suffix)
             if (!files.rename(partPath, stagedPath)) return CheckStep.Failed(AcquisitionFailureReason.Storage)
             CheckStep.Staged(stagedPath, hash, size)
         } catch (cancelled: CancellationException) {

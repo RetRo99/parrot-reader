@@ -39,6 +39,33 @@ class TtsPreparedAacPumpTest {
     }
 
     @Test
+    fun `drains output to make room when the codec input queue fills up`() = runTest {
+        withInput { wav, pcm ->
+            var inputSlots = 1
+            var fullQueueDrains = 0
+            val delegate = FakeCodec()
+            val codec = object : PreparedAacCodec by delegate {
+                override fun inputBuffer(): Int? = if (inputSlots-- > 0) delegate.inputBuffer() else null
+
+                override fun drainOutput(): PreparedAacOutput {
+                    if (inputSlots < 0) {
+                        fullQueueDrains++
+                        inputSlots = 1
+                        return PreparedAacOutput.PROGRESS
+                    }
+                    return delegate.drainOutput()
+                }
+            }
+            assertEquals(317L, TtsPreparedAacPump().encode(wav, pcm, codec))
+            assertContentEquals(byteArrayOf(1, 2, 3, 4, 5, 6), delegate.bytes.toByteArray())
+            assertEquals(listOf(0L, 1_000L, 1_500L), delegate.timestamps)
+            assertEquals(listOf(false, false, true), delegate.endFlags)
+            assertEquals(2, fullQueueDrains)
+            assertTrue(delegate.closed)
+        }
+    }
+
+    @Test
     fun `cancellation releases codec and propagates`() = runTest {
         withInput { wav, pcm ->
             val codec = FakeCodec(onInput = { throw CancellationException("cancelled") })

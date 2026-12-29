@@ -35,7 +35,7 @@ data class RecapEndpoint(
 interface RecapAuthTokens {
     fun accountId(): String? = null
     fun observeAccountId(): Flow<String?> = flowOf(accountId())
-    fun isSignedIn(): Boolean
+    suspend fun isSignedIn(): Boolean
 
     fun observeSignedIn(): Flow<Boolean>
 
@@ -56,7 +56,7 @@ class SupabaseRecapAuthTokens(
         .map { it.id }.distinctUntilChanged()
     private data class Account(val id: String?)
 
-    override fun isSignedIn(): Boolean =
+    override suspend fun isSignedIn(): Boolean =
         clientProvider.isConfigured &&
             clientProvider.currentSessionState().status is SessionStatus.Authenticated
 

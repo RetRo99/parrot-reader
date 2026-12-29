@@ -26,7 +26,7 @@ class EveryEventKeyIsAllowListedTest {
         "tts_action" to "controls", "tts_outcome" to "failed", "tts_reason_code" to "player_error",
         "backup_error_category" to "rejected", "backup_scope" to "single", "failed_count_bucket" to "zero",
         "queued_count_bucket" to "zero", "feature_name" to "tts", "media_type" to "ebook",
-        "navigation_method" to "toc", "option" to "favorites", "previous_screen" to "reader",
+        "navigation_method" to "toc", "limit_type" to "cloud_storage", "plan" to "plus", "option" to "favorites", "previous_screen" to "reader",
         // Private on purpose (an identifier or free text; tests elsewhere assert they never leave): book_uuid, voice_id, error_message.
         "book_uuid" to DROPPED, "voice_id" to DROPPED, "error_message" to DROPPED,
         "completion_method" to "automatic", "consent_kind" to "account_terms", "content_access" to "on_device",

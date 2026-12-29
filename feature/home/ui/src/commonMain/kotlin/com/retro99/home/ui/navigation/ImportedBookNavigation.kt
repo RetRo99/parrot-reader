@@ -38,3 +38,12 @@ internal fun readerDestination(
  */
 internal fun libraryBookTypeToOpen(book: BookDomainModel?): BookType =
     book?.mediaResources?.firstOrNull { it.localPath != null }?.let { BookType.fromValue(it.mediaType) } ?: BookType.EBOOK
+
+/**
+ * The type a request to open a book in this phone's library opens as: what the book holds here. An opened file's request
+ * says "ebook" whatever it imported (Android, iPhone and web), so a narrated EPUB, stored as a read-along, was looked for
+ * as an ebook and said "Not on this phone" (QA-BUG-NEW-open-type-1). A book not found here, or on a server, keeps [linked].
+ */
+internal fun deepLinkTypeToOpen(serverId: String, linked: BookType, book: BookDomainModel?): BookType =
+    if (serverId == LOCAL_SERVER_ID && book?.mediaResources?.any { it.localPath != null } == true) libraryBookTypeToOpen(book) else linked
+

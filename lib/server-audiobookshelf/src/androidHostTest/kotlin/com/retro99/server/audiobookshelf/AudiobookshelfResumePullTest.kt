@@ -17,6 +17,7 @@ import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Audiobookshelf has no change feed: a whole-library sync reads every place, as Parrot Cloud's pull does. */
 class AudiobookshelfResumePullTest {
@@ -32,6 +33,14 @@ class AudiobookshelfResumePullTest {
         // Only book-1 is in the library; book-2's place is not taken.
         assertEquals("book-1", positions.remote?.bookUuid)
         assertEquals(30_000_000L, positions.remote?.bookTimeMs)
+    }
+
+    @Test
+    fun `an Audiobookshelf failure is its own issue and never the run's`() {
+        val adapter = adapter(Positions(Listening(bookTimeMs = 0L)))
+        assertTrue(adapter.isolatesFailures)
+        assertEquals("audiobookshelf", adapter.id)
+        assertEquals("Audiobookshelf", adapter.label)
     }
 
     @Test

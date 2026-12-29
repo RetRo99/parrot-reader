@@ -109,6 +109,7 @@ fun CatalogueDownloadAnnouncements() {
                     val reason = when (row.state.failureReason) {
                         AcquisitionFailureReason.Connection -> getString(connectionFailureText()).substringAfter(" · ")
                         AcquisitionFailureReason.TooLarge -> getString(StringRes.catalogue_failure_too_large, size, formatByteSize(CatalogueAcquisitionLimits.maxFileBytesFor(row.representationKey)))
+                        AcquisitionFailureReason.ConversionTooLarge -> getString(StringRes.catalogue_failure_conversion_too_large)
                         AcquisitionFailureReason.Storage -> getString(StringRes.catalogue_failure_storage, deviceName, row.neededBytes?.let(::formatByteSize) ?: unknown)
                         AcquisitionFailureReason.Invalid -> getString(StringRes.catalogue_failure_invalid)
                         AcquisitionFailureReason.Protected -> getString(StringRes.catalogue_failure_protected)

@@ -32,4 +32,12 @@ class ReaderOpeningLocatorTest {
         assertEquals("#p3", locator.locations.otherLocations["cssSelector"])
         assertEquals("", locator.text.highlight)
     }
+
+    @Test
+    fun `a place with no media type still opens at its chapter`() {
+        // An Audiobookshelf CFI place has a chapter but no media type; without a locator the reader opened on the cover.
+        val locator = saved.copy(type = "", progression = null, totalProgression = 0.5).toAndroidLocator()
+        assertEquals(Url(saved.href), locator!!.href)
+        assertEquals(0.5, locator.locations.totalProgression)
+    }
 }

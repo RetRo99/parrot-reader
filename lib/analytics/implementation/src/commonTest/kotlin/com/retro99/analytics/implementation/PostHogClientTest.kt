@@ -211,6 +211,29 @@ class PostHogClientTest {
     }
 
     @Test
+    fun `a firebase test lab run is internal and nothing else is`() {
+        assertTrue(isTestLabRun("true"))
+        assertFalse(isTestLabRun(null))
+        assertFalse(isTestLabRun(""))
+        assertFalse(isTestLabRun("false"))
+    }
+
+    @Test
+    fun `a test lab flag in any settings table makes the run internal`() {
+        assertTrue(isTestLabRun(null, null, "true"))
+        assertTrue(isTestLabRun(null, "true", null))
+        assertFalse(isTestLabRun(null, "false", ""))
+        assertFalse(isTestLabRun())
+    }
+
+    @Test
+    fun `firebase analytics is off on an internal device and follows the switch elsewhere`() {
+        assertFalse(firebaseAnalyticsOn(on = true, internalDevice = true))
+        assertFalse(firebaseAnalyticsOn(on = false, internalDevice = false))
+        assertTrue(firebaseAnalyticsOn(on = true, internalDevice = false))
+    }
+
+    @Test
     fun emulatorsAreRecognisedByTheirBuildFields() {
         assertTrue(looksLikeEmulator("google/sdk_gphone64_arm64/emu64a:17/CP21/1:userdebug/dev-keys", "sdk_gphone64_arm64", "Google", "ranchu", "sdk_gphone64_arm64"))
         assertTrue(looksLikeEmulator("generic/vbox86p/vbox86p:9/PI/1:userdebug/test-keys", "Custom Phone", "unknown", "vbox86", "vbox86p"))

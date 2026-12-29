@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.retro99.analytics.api.AppSettingsAnalyticsEvent
 import com.retro99.base.ui.BaseScreen
+import com.retro99.base.ui.compose.verticalScrollOnPage
 import com.retro99.base.ui.compose.dayAndTimeText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -187,7 +188,7 @@ internal fun DiagnosticsScreenContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScrollOnPage()
                 .padding(bottom = 24.dp)
                 // Wide: the scrolling area stays full width, its content centred at the reading-column width.
                 .then(if (LocalWindowWidthClass.current != WindowWidthClass.Compact) Modifier.centredMaxWidth(contentMaxWidth) else Modifier),

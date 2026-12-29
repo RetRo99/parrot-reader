@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.Flow
  */
 interface ServerRegistry {
 
+    /** The account's address salt ([AddressSalt]) as this phone holds it; null until Parrot Cloud has handed it over. */
+    suspend fun addressSalt(): ByteArray? = null
+
     // ==================== Server Management ====================
 
     /**

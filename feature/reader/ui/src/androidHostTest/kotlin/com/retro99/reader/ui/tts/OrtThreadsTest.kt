@@ -1,12 +1,57 @@
 package com.retro99.reader.ui.tts
 
+import ai.onnxruntime.OrtSession
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** Threads for the ONNX voices by big-core layout (run readaloud-kokoro-speed bench, NOTES.md). */
 class OrtThreadsTest {
+    @Test fun `voice workers stop spinning after an inference`() {
+        OrtSession.SessionOptions().use { options ->
+            options.configureVoiceThreads(numThreads = 4)
+            assertEquals("1", options.configEntries["session.force_spinning_stop"])
+        }
+    }
+
+    @Test fun `voice workers spin-wait only when the layout has a spare fast core`() {
+        OrtSession.SessionOptions().use { options ->
+            options.configureVoiceThreads(numThreads = 4, spins = true)
+            assertEquals(null, options.configEntries["session.intra_op.allow_spinning"]) // develop's behaviour
+        }
+        OrtSession.SessionOptions().use { options ->
+            options.configureVoiceThreads(numThreads = 4, spins = false)
+            assertEquals("0", options.configEntries["session.intra_op.allow_spinning"])
+        }
+    }
+
+    @Test fun `Fold 3, four threads on four fast cores, does not spin`() {
+        // measured: spinning on gave 14 s against 7.4 s when the scheduler left cpu6 unused (QA-BUG-2970)
+        assertFalse(voiceWorkersSpin(listOf(325, 325, 325, 325, 828, 828, 828, 1024), threads = 4))
+    }
+
+    @Test fun `S24, six fast cores for four threads, keeps spinning`() {
+        // measured: spinning off was 9 percent slower there (QA-BUG-2972)
+        assertTrue(voiceWorkersSpin(listOf(253, 253, 253, 253, 653, 653, 653, 730, 730, 1024), threads = 4))
+    }
+
+    @Test fun `four equal cores as on the emulators do not spin, no core is spare`() {
+        assertFalse(voiceWorkersSpin(List(4) { 1024 }, threads = 4))
+    }
+
+    @Test fun `one or two cores do not spin`() {
+        assertFalse(voiceWorkersSpin(listOf(1024), threads = 2))
+        assertFalse(voiceWorkersSpin(listOf(1024, 1024), threads = 2))
+    }
+
+    @Test fun `unknown capacities keep develop's spinning`() {
+        assertTrue(voiceWorkersSpin(emptyList(), threads = 4))
+        assertTrue(voiceWorkersSpin(List(8) { 0 }, threads = 4))
+    }
+
     @Test fun `Fold 3 and Lenovo, one prime and three big cores, use four threads`() {
         assertEquals(4, intraOpThreads(listOf(325, 325, 325, 325, 828, 828, 828, 1024)))
         assertEquals(4, intraOpThreads(listOf(313, 313, 313, 313, 777, 777, 777, 1024)))
@@ -85,6 +130,14 @@ class OrtThreadsTest {
         assertEquals(OrtThreads(4, "cpuinfo_max_freq", 8), ortThreads(root, processors = 8))
         val twoBig = cpus(*(0..5).map { it to (null to 1_400_000) }.toTypedArray(), 6 to (null to 3_000_000), 7 to (null to 3_000_000))
         assertEquals(OrtThreads(2, "cpuinfo_max_freq", 8), ortThreads(twoBig, processors = 8))
+    }
+
+    @Test fun `spin decision reads the same sysfs capacities as the thread count`() {
+        val fold = cpus(*(0..3).map { it to (325 to null) }.toTypedArray(), *(4..6).map { it to (828 to null) }.toTypedArray(), 7 to (1024 to null))
+        assertFalse(ortVoiceSpins(fold, threads = 4))
+        val s24 = cpus(*(0..3).map { it to (253 to null) }.toTypedArray(), *(4..6).map { it to (653 to null) }.toTypedArray(), 7 to (730 to null), 8 to (730 to null), 9 to (1024 to null))
+        assertTrue(ortVoiceSpins(s24, threads = 4))
+        assertTrue(ortVoiceSpins(tempDir(), threads = 4)) // nothing readable: develop's behaviour
     }
 
     private fun tempDir(): File = Files.createTempDirectory("ort-threads").toFile().apply { deleteOnExit() }

@@ -93,7 +93,7 @@ class PiperOnnxSynthesizer(
         language: String?,
     ): TtsSynthesisResult {
         @Suppress("NAME_SHADOWING") val outputFile = outputFile.toFile()
-        if (ensureLoaded() == null) {
+        if (ensureLoaded(warmUp = false) == null) {
             return TtsSynthesisResult(
                 status = TtsSynthesisStatus.ERROR,
                 error = "Piper model unavailable",
@@ -171,7 +171,7 @@ class PiperOnnxSynthesizer(
         outputFile: Path,
         language: String?,
     ): TtsSynthesisResult {
-        if (ensureLoadedIfDownloaded() == null) {
+        if (ensureLoadedIfDownloaded(warmUp = false) == null) {
             return TtsSynthesisResult(TtsSynthesisStatus.ERROR, error = "Piper model unavailable")
         }
         return synthesize(text, voiceId, rate, pitch, outputFile, language)
@@ -196,27 +196,30 @@ class PiperOnnxSynthesizer(
 
     private suspend fun ensureLoaded(
         onProgress: ((TtsPreparationProgress) -> Unit)? = null,
+        warmUp: Boolean = true,
     ): PiperOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.ensurePiperArturModel(onProgress) ?: return null
-        return loadEngine(files, onProgress)
+        return loadEngine(files, onProgress, warmUp)
     }
 
     /** Load-only variant for speak-word warm-up; can never reach the model download path. */
-    private suspend fun ensureLoadedIfDownloaded(): PiperOnnx? {
+    private suspend fun ensureLoadedIfDownloaded(warmUp: Boolean = true): PiperOnnx? {
         engine?.let { existing -> return existing }
         val files = modelManager.piperArturModelFilesIfPresent() ?: return null
-        return loadEngine(files, onProgress = null)
+        return loadEngine(files, onProgress = null, warmUp = warmUp)
     }
 
     private suspend fun loadEngine(
         files: PiperModelFiles,
         onProgress: ((TtsPreparationProgress) -> Unit)?,
+        warmUp: Boolean,
     ): PiperOnnx? {
         engine?.let { existing -> return existing }
         onProgress?.invoke(TtsPreparationProgress.Finalizing)
         return try {
-            holder.load(files.model.toString()) { files.voiceJson.toFile().readText() }.also { Log.i(TAG, "Piper loaded: sampleRate=${it.sampleRate}") }
+            holder.load(files.model.toString(), warmUp) { files.voiceJson.toFile().readText() }
+                .also { Log.i(TAG, "Piper loaded: sampleRate=${it.sampleRate} warmUp=$warmUp") }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
